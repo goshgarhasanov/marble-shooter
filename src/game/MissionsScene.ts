@@ -1,3 +1,4 @@
+import * as net from '../net/server'
 import Phaser from 'phaser'
 import { BALANCE } from '../core'
 import { ALL_DONE_BONUS, type MissionKind } from '../core/missions'
@@ -107,7 +108,10 @@ export class MissionsScene extends Phaser.Scene {
         enabled: !daily.claimedToday,
         label: daily.claimedToday ? t('claimed') : t('claim'),
         onClick: () => {
-          if (claimDaily() > 0) restart()
+          if (claimDaily() > 0) {
+            net.claimDaily()
+            restart()
+          }
         },
       }),
     )
@@ -122,7 +126,10 @@ export class MissionsScene extends Phaser.Scene {
           enabled: done && !m.claimed,
           label: m.claimed ? t('claimed') : done ? t('claim') : `${m.progress}/${m.target}`,
           onClick: () => {
-            if (claimMission(i) > 0) restart()
+            if (claimMission(i) > 0) {
+              net.claimMission(i)
+              restart()
+            }
           },
         }),
       )
@@ -137,7 +144,10 @@ export class MissionsScene extends Phaser.Scene {
         enabled: bonusReady,
         label: bonusReady ? t('claim') : allClaimed ? t('claimed') : '—',
         onClick: () => {
-          if (claimAllDoneBonus() > 0) restart()
+          if (claimAllDoneBonus() > 0) {
+            net.claimBonus()
+            restart()
+          }
         },
       }),
     )

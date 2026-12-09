@@ -38,6 +38,12 @@ export function currentStats(): AchievementStats {
   }
 }
 
+/** Server mode: adopt the server's unlock list. */
+export function replaceAchievements(ids: unknown): void {
+  if (!Array.isArray(ids)) return
+  storage.setItem(KEY, JSON.stringify(ids.filter((x) => typeof x === 'string')))
+}
+
 /** Unlocks and pays everything newly reached. Returns what was unlocked. */
 export function checkAchievements(): Achievement[] {
   const unlocked = load()

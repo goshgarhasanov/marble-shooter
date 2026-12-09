@@ -1,0 +1,602 @@
+/**
+ * HTTP API. Server-authoritative: the browser asks, the server decides.
+ *
+ * Security layers (see docs/SECURITY.md):
+ *  - Opaque 256-bit session token in an HttpOnly, Secure, SameSite=Strict
+ *    cookie; only its SHA-256 is stored, so a database leak leaks no sessions.
+ *  - Every mutating request needs the configured Origin and a custom header
+ *    (cross-site forms cannot send either) — CSRF defence on top of SameSite.
+ *  - Strict zod schemas: unknown fields are rejected, sizes are bounded.
+ *  - Per-IP and per-user rate limits; tiny body limit.
+ *  - Parameterised SQL only; atomic conditional updates for money.
+ *  - Rewards are computed here from validated counters; runs are single-use
+ *    tickets with a server-measured duration.
+ *  - Generic error bodies; cookies redacted from logs.
+ */
+import { createHash, randomBytes, randomInt } from 'node:crypto'
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
+import cookie from '@fastify/cookie'
+import helmet from '@fastify/helmet'
+import rateLimit from '@fastify/rate-limit'
+import { z } from 'zod'
+import { BALANCE, CATALOG, LEVEL_COUNT, itemById, starsFor } from '../src/core'
+import { ALL_DONE_BONUS, advance, dailyReward, missionsFor, type MissionDef } from '../src/core/missions'
+import { newlyUnlocked, type Achievement } from '../src/core/achievements'
+import type { Db, Queryable } from './db'
+import { validateRun } from './validate'
+
+export interface Config {
+  /** Exact site origin, e.g. https://marble.example.com. Mutations from other origins are refused. */
+  origin: string
+  /** Send cookies with the Secure flag (true in production behind TLS). */
+  secureCookies: boolean
+  /** Trust X-Forwarded-For from these proxies (nginx on localhost). */
+  trustProxy: string | boolean
+  /** Fastify logger on/off (off in tests). */
+  logger: boolean
+  /** Clock override for tests. */
+  now?: () => Date
+}
+
+const COOKIE = 'ms_sid'
+const SESSION_DAYS = 180
+const RUN_MAX_HOURS = 2
+const AD_REWARDS_PER_DAY = 10
+const DOUBLE_WINDOW_MIN = 10
+const NAME_RE = /^[\p{L}\p{N} _.-]{2,16}$/u
+const BOOSTER_IDS = CATALOG.filter((i) => i.kind === 'booster').map((i) => i.id)
+
+interface UserRow {
+  id: string
+  name: string
+  coins: number
+  level_reached: number
+  stats: Record<string, number>
+  owned: string[]
+  equipped_skin: string | null
+  inventory: Record<string, number>
+  banned: boolean
+  suspicion: number
+}
+
+interface MissionState extends MissionDef {
+  progress: number
+  claimed: boolean
+}
+
+const hashToken = (token: string): Buffer => createHash('sha256').update(token).digest()
+const dayOf = (d: Date): string => d.toISOString().slice(0, 10)
+
+// ------------------------------------------------------------ schemas
+
+const levelSchema = z.number().int().min(1).max(LEVEL_COUNT)
+const runStartSchema = z
+  .object({ level: levelSchema, boosters: z.array(z.enum(BOOSTER_IDS as [string, ...string[]])).max(3).default([]) })
+  .strict()
+const count = z.number().int().min(0).max(1_000_000)
+const runFinishSchema = z
+  .object({
+    cleared: z.boolean(),
+    levelScore: z.number().int().min(0).max(100_000_000),
+    shots: count,
+    ballsPopped: count,
+    longestCombo: count,
+    longestStreak: count,
+    powerUpsUsed: count,
+    coinsCollected: count,
+    gapShots: count,
+    durationMs: z.number().int().min(0).max(RUN_MAX_HOURS * 3_600_000),
+  })
+  .strict()
+const nameSchema = z.object({ name: z.string().trim().regex(NAME_RE) }).strict()
+const itemSchema = z.object({ itemId: z.string().max(32) }).strict()
+const equipSchema = z.object({ itemId: z.string().max(32).nullable() }).strict()
+const uuidParam = z.object({ id: z.uuid() }).strict()
+const indexParam = z.object({ index: z.coerce.number().int().min(0).max(9) }).strict()
+const levelParam = z.object({ level: z.coerce.number().int().min(1).max(LEVEL_COUNT) }).strict()
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(code)
+  }
+}
+
+/**
+ * Rate-limit bucket: the account when a session cookie is present, else the
+ * IP. Per-IP buckets alone would lock out whole mobile carriers (CGNAT puts
+ * thousands of players behind one address); per-IP flood control lives in
+ * nginx (`limit_req`), in front of this process.
+ */
+function accountKey(req: FastifyRequest): string {
+  const token = req.cookies?.[COOKIE]
+  if (token && token.length <= 128) return 'sid:' + hashToken(token).toString('hex').slice(0, 32)
+  return 'ip:' + req.ip
+}
+
+const limit = (max: number, timeWindow: string, keyGenerator = accountKey) => ({
+  config: { rateLimit: { max, timeWindow, keyGenerator } },
+})
+
+export async function buildApp(db: Db, config: Config): Promise<FastifyInstance> {
+  const now = config.now ?? (() => new Date())
+  const app = Fastify({
+    logger: config.logger
+      ? { redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'] }
+      : false,
+    bodyLimit: 16 * 1024,
+    trustProxy: config.trustProxy,
+    // Never echo internals in errors.
+    return503OnClosing: true,
+  })
+
+  await app.register(helmet, {
+    // JSON API: nothing to load, nothing to frame.
+    contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+    crossOriginResourcePolicy: { policy: 'same-origin' },
+  })
+  await app.register(cookie)
+  await app.register(rateLimit, {
+    global: true,
+    max: 300,
+    timeWindow: '1 minute',
+    keyGenerator: accountKey,
+  })
+
+  // --- CSRF: Origin + custom header on every state-changing request.
+  app.addHook('onRequest', async (req) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return
+    const origin = req.headers.origin
+    if (origin !== config.origin) throw new HttpError(403, 'bad_origin')
+    if (req.headers['x-requested-with'] !== 'marble') throw new HttpError(403, 'bad_request_header')
+  })
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof HttpError) return reply.code(err.status).send({ error: err.code })
+    if (err instanceof z.ZodError) return reply.code(400).send({ error: 'bad_request' })
+    const status = (err as { statusCode?: number }).statusCode
+    if (status === 429) return reply.code(429).send({ error: 'rate_limited' })
+    if (status && status >= 400 && status < 500) return reply.code(status).send({ error: 'bad_request' })
+    req.log.error(err)
+    return reply.code(500).send({ error: 'server_error' })
+  })
+  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not_found' }))
+
+  // ------------------------------------------------------------ sessions
+
+  async function userFromRequest(req: FastifyRequest): Promise<UserRow | null> {
+    const token = req.cookies[COOKIE]
+    if (!token || token.length > 128) return null
+    const { rows } = await db.query<UserRow & { last_seen: Date }>(
+      `SELECT u.*, s.last_seen FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = $1 AND s.expires_at > $2`,
+      [hashToken(token), now()],
+    )
+    const user = rows[0]
+    if (!user) return null
+    if (now().getTime() - new Date(user.last_seen).getTime() > 60_000) {
+      await db.query('UPDATE sessions SET last_seen = $2 WHERE token_hash = $1', [hashToken(token), now()])
+    }
+    return user
+  }
+
+  async function requireUser(req: FastifyRequest): Promise<UserRow> {
+    const user = await userFromRequest(req)
+    if (!user) throw new HttpError(401, 'no_session')
+    if (user.banned) throw new HttpError(403, 'banned')
+    return user
+  }
+
+  function setSessionCookie(reply: FastifyReply, token: string): void {
+    reply.setCookie(COOKIE, token, {
+      httpOnly: true,
+      secure: config.secureCookies,
+      sameSite: 'strict',
+      path: '/api',
+      maxAge: SESSION_DAYS * 86_400,
+    })
+  }
+
+  // ------------------------------------------------------------ helpers
+
+  async function loadMissions(q: Queryable, user: UserRow): Promise<{ day: string; state: MissionState[]; bonusClaimed: boolean }> {
+    const day = dayOf(now())
+    const { rows } = await q.query<{ state: MissionState[]; bonus_claimed: boolean }>(
+      'SELECT state, bonus_claimed FROM missions WHERE user_id = $1 AND day = $2',
+      [user.id, day],
+    )
+    if (rows[0]) return { day, state: rows[0].state, bonusClaimed: rows[0].bonus_claimed }
+    const state = missionsFor(day, user.level_reached).map((m) => ({ ...m, progress: 0, claimed: false }))
+    await q.query(
+      'INSERT INTO missions (user_id, day, state) VALUES ($1, $2, $3) ON CONFLICT (user_id, day) DO NOTHING',
+      [user.id, day, JSON.stringify(state)],
+    )
+    return { day, state, bonusClaimed: false }
+  }
+
+  async function profile(q: Queryable, userId: string): Promise<Record<string, unknown>> {
+    const { rows } = await q.query<UserRow>('SELECT * FROM users WHERE id = $1', [userId])
+    const user = rows[0]
+    const stars = await q.query<{ level: number; stars: number; best_score: number }>(
+      'SELECT level, stars, best_score FROM level_results WHERE user_id = $1',
+      [userId],
+    )
+    const missions = await loadMissions(q, user)
+    const daily = await q.query<{ claims: number; last_day: string | null }>(
+      'SELECT claims, last_day FROM daily_rewards WHERE user_id = $1',
+      [userId],
+    )
+    const ach = await q.query<{ id: string }>('SELECT id FROM achievements WHERE user_id = $1', [userId])
+    const claims = daily.rows[0]?.claims ?? 0
+    const claimedToday = daily.rows[0]?.last_day === dayOf(now())
+    return {
+      name: user.name,
+      coins: user.coins,
+      levelReached: user.level_reached,
+      stats: user.stats,
+      owned: user.owned,
+      equipped: { frogSkin: user.equipped_skin ?? undefined },
+      inventory: user.inventory,
+      levelStars: Object.fromEntries(stars.rows.map((r) => [r.level, r.stars])),
+      bestScores: Object.fromEntries(stars.rows.map((r) => [r.level, r.best_score])),
+      missions: { day: missions.day, list: missions.state, bonusClaimed: missions.bonusClaimed },
+      daily: { ...dailyReward(claimedToday ? claims - 1 : claims), claimedToday },
+      achievements: ach.rows.map((r) => r.id),
+    }
+  }
+
+  /**
+   * Locks the account row for the rest of the transaction and returns its
+   * fresh state. Every request that changes coins, progress or missions
+   * takes this lock first, so parallel requests of one player run one after
+   * another — no lost updates, no double claims.
+   */
+  async function lockUser(q: Queryable, userId: string): Promise<UserRow> {
+    const { rows } = await q.query<UserRow>('SELECT * FROM users WHERE id = $1 FOR UPDATE', [userId])
+    if (!rows[0]) throw new HttpError(401, 'no_session')
+    return rows[0]
+  }
+
+  async function addCoins(q: Queryable, userId: string, amount: number): Promise<void> {
+    if (amount <= 0) return
+    await q.query('UPDATE users SET coins = coins + $2 WHERE id = $1', [userId, amount])
+  }
+
+  /** Atomic spend: fails without touching the balance when it is too low. */
+  async function spendCoins(q: Queryable, userId: string, amount: number): Promise<boolean> {
+    const { rows } = await q.query(
+      'UPDATE users SET coins = coins - $2 WHERE id = $1 AND coins >= $2 RETURNING coins',
+      [userId, amount],
+    )
+    return rows.length === 1
+  }
+
+  // ------------------------------------------------------------ routes
+
+  app.post('/api/session', limit(10, '1 hour', (req) => 'ip:' + req.ip), async (req, reply) => {
+    const existing = await userFromRequest(req)
+    if (existing) return { profile: await profile(db, existing.id) }
+
+    const token = randomBytes(32).toString('base64url')
+    const userId = await db.tx(async (q) => {
+      const { rows } = await q.query<{ id: string }>('INSERT INTO users DEFAULT VALUES RETURNING id')
+      const expires = new Date(now().getTime() + SESSION_DAYS * 86_400_000)
+      await q.query('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)', [
+        hashToken(token),
+        rows[0].id,
+        expires,
+      ])
+      return rows[0].id
+    })
+    setSessionCookie(reply, token)
+    return { profile: await profile(db, userId) }
+  })
+
+  app.post('/api/session/logout', async (req, reply) => {
+    const token = req.cookies[COOKIE]
+    if (token) await db.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)])
+    reply.clearCookie(COOKIE, { path: '/api' })
+    return { ok: true }
+  })
+
+  app.get('/api/me', async (req) => {
+    const user = await requireUser(req)
+    return { profile: await profile(db, user.id) }
+  })
+
+  app.put('/api/me/name', limit(10, '1 hour'), async (req) => {
+    const user = await requireUser(req)
+    const { name } = nameSchema.parse(req.body)
+    await db.query('UPDATE users SET name = $2 WHERE id = $1', [user.id, name])
+    return { profile: await profile(db, user.id) }
+  })
+
+  app.post('/api/runs', limit(40, '1 minute'), async (req) => {
+    const session = await requireUser(req)
+    const body = runStartSchema.parse(req.body ?? {})
+    const boosters = [...new Set(body.boosters)]
+
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      if (body.level > user.level_reached) throw new HttpError(403, 'level_locked')
+      // One live ticket per account: starting a level abandons the previous one.
+      await q.query("UPDATE runs SET status = 'abandoned' WHERE user_id = $1 AND status = 'open'", [user.id])
+
+      // Boosters are consumed here, atomically, or not at all.
+      const granted: string[] = []
+      for (const id of boosters) {
+        const { rows } = await q.query(
+          `UPDATE users SET inventory = jsonb_set(inventory, ARRAY[$2::text], to_jsonb((inventory->>$2)::int - 1))
+           WHERE id = $1 AND COALESCE((inventory->>$2)::int, 0) > 0 RETURNING id`,
+          [user.id, id],
+        )
+        if (rows.length) granted.push(id)
+      }
+      const seed = randomInt(0, 2 ** 31 - 1)
+      const { rows } = await q.query<{ id: string }>(
+        'INSERT INTO runs (user_id, level, seed, boosters, started_at) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+        [user.id, body.level, seed, granted, now()],
+      )
+      return { runId: rows[0].id, seed, boosters: granted }
+    })
+  })
+
+  app.post('/api/runs/:id/finish', limit(40, '1 minute'), async (req) => {
+    const session = await requireUser(req)
+    const { id } = uuidParam.parse(req.params)
+    const sub = runFinishSchema.parse(req.body)
+
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      // Single use: only an OPEN ticket of THIS user can be closed, exactly once.
+      const { rows } = await q.query<{ level: number; started_at: Date }>(
+        `UPDATE runs SET status = 'done', finished_at = $3, result = $4
+         WHERE id = $1 AND user_id = $2 AND status = 'open' RETURNING level, started_at`,
+        [id, user.id, now(), JSON.stringify(sub)],
+      )
+      const run = rows[0]
+      if (!run) throw new HttpError(409, 'run_not_open')
+
+      const seconds = (now().getTime() - new Date(run.started_at).getTime()) / 1000
+      if (seconds > RUN_MAX_HOURS * 3600) throw new HttpError(409, 'run_expired')
+
+      const verdict = validateRun(run.level, sub, seconds)
+      if (!verdict.ok) {
+        await q.query("UPDATE runs SET status = 'rejected', flags = $2 WHERE id = $1", [id, verdict.reasons])
+        await q.query('UPDATE users SET suspicion = suspicion + 1 WHERE id = $1', [user.id])
+        req.log.warn({ user: user.id, run: id, reasons: verdict.reasons }, 'run rejected')
+        return { accepted: false, profile: await profile(q, user.id) }
+      }
+
+      // --- Rewards, computed here from the validated counters.
+      const level = run.level
+      const stars = starsFor(level, sub.shots, sub.cleared)
+      const { coinPerPickup, clearBase, clearPerLevel } = BALANCE.economy
+      const coinsEarned = sub.coinsCollected * coinPerPickup + (sub.cleared ? clearBase + clearPerLevel * level : 0)
+
+      const s = { ...user.stats } as Record<string, number>
+      const inc = (k: string, v: number): void => {
+        s[k] = (s[k] ?? 0) + v
+      }
+      inc('gamesPlayed', 1)
+      if (sub.cleared) inc('levelsCleared', 1)
+      inc('totalScore', sub.levelScore)
+      inc('ballsPopped', sub.ballsPopped)
+      inc('powerUpsUsed', sub.powerUpsUsed)
+      inc('coinsCollected', sub.coinsCollected)
+      inc('playSeconds', Math.round(seconds))
+      s.longestCombo = Math.max(s.longestCombo ?? 0, sub.longestCombo)
+      s.longestStreak = Math.max(s.longestStreak ?? 0, sub.longestStreak)
+      s.bestScore = Math.max(s.bestScore ?? 0, sub.levelScore)
+
+      const reached = sub.cleared ? Math.min(LEVEL_COUNT + 1, Math.max(user.level_reached, level + 1)) : user.level_reached
+      await q.query('UPDATE users SET stats = $2, level_reached = $3, coins = coins + $4 WHERE id = $1', [
+        user.id,
+        JSON.stringify(s),
+        reached,
+        coinsEarned,
+      ])
+      await q.query('UPDATE runs SET coins_paid = $2 WHERE id = $1', [id, coinsEarned])
+      await q.query(
+        `INSERT INTO level_results (user_id, level, stars, best_score) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (user_id, level) DO UPDATE
+         SET stars = GREATEST(level_results.stars, EXCLUDED.stars),
+             best_score = GREATEST(level_results.best_score, EXCLUDED.best_score)`,
+        [user.id, level, stars, sub.cleared ? sub.levelScore : 0],
+      )
+
+      // --- Missions.
+      const missions = await loadMissions(q, { ...user, level_reached: reached })
+      const tally = { ...sub, stars }
+      const completed: MissionState[] = []
+      for (const m of missions.state) {
+        const before = m.progress >= m.target
+        m.progress = Math.min(m.target, advance(m.kind, m.progress, tally))
+        if (!before && m.progress >= m.target) completed.push(m)
+      }
+      await q.query('UPDATE missions SET state = $3 WHERE user_id = $1 AND day = $2', [
+        user.id,
+        missions.day,
+        JSON.stringify(missions.state),
+      ])
+
+      // --- Achievements (auto-paid).
+      const totalStars = await q.query<{ sum: string | null }>(
+        'SELECT SUM(stars) AS sum FROM level_results WHERE user_id = $1',
+        [user.id],
+      )
+      const have = await q.query<{ id: string }>('SELECT id FROM achievements WHERE user_id = $1', [user.id])
+      const unlocked: Achievement[] = newlyUnlocked(
+        {
+          levelsCleared: s.levelsCleared ?? 0,
+          ballsPopped: s.ballsPopped ?? 0,
+          longestCombo: s.longestCombo ?? 0,
+          longestStreak: s.longestStreak ?? 0,
+          powerUpsUsed: s.powerUpsUsed ?? 0,
+          coinsCollected: s.coinsCollected ?? 0,
+          totalStars: Number(totalStars.rows[0]?.sum ?? 0),
+          levelReached: reached,
+        },
+        new Set(have.rows.map((r) => r.id)),
+      )
+      for (const a of unlocked) {
+        await q.query('INSERT INTO achievements (user_id, id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [user.id, a.id])
+        await addCoins(q, user.id, a.reward)
+      }
+
+      return {
+        accepted: true,
+        stars,
+        coinsEarned,
+        missionsCompleted: completed.length,
+        achievements: unlocked.map((a) => ({ id: a.id, reward: a.reward })),
+        profile: await profile(q, user.id),
+      }
+    })
+  })
+
+  /**
+   * Rewarded ad: "double the coins of this run". The server cannot see the
+   * ad, so this is capped: once per run, within minutes of finishing, and a
+   * daily limit per account.
+   */
+  app.post('/api/runs/:id/double', limit(10, '1 minute'), async (req) => {
+    const session = await requireUser(req)
+    const { id } = uuidParam.parse(req.params)
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      const { rows } = await q.query<{ coins_paid: number }>(
+        `UPDATE runs SET doubled = true
+         WHERE id = $1 AND user_id = $2 AND status = 'done' AND doubled = false
+           AND finished_at > $3 RETURNING coins_paid`,
+        [id, user.id, new Date(now().getTime() - DOUBLE_WINDOW_MIN * 60_000)],
+      )
+      if (!rows[0]) throw new HttpError(409, 'not_doublable')
+      const day = dayOf(now())
+      const cap = await q.query(
+        `INSERT INTO ad_rewards (user_id, day, count) VALUES ($1, $2, 1)
+         ON CONFLICT (user_id, day) DO UPDATE SET count = ad_rewards.count + 1
+         WHERE ad_rewards.count < $3 RETURNING count`,
+        [user.id, day, AD_REWARDS_PER_DAY],
+      )
+      if (!cap.rows.length) throw new HttpError(429, 'ad_cap')
+      const extra = rows[0].coins_paid * (BALANCE.economy.rewardedMultiplier - 1)
+      await addCoins(q, user.id, extra)
+      return { coins: extra, profile: await profile(q, user.id) }
+    })
+  })
+
+  app.post('/api/shop/buy', limit(30, '1 minute'), async (req) => {
+    const session = await requireUser(req)
+    const { itemId } = itemSchema.parse(req.body)
+    const item = itemById(itemId)
+    if (!item) throw new HttpError(404, 'no_item')
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      if (item.kind === 'frogSkin') {
+        // One statement: ownership check, payment and grant cannot be split by a parallel request.
+        const { rows } = await q.query(
+          `UPDATE users SET owned = array_append(owned, $2), coins = coins - $3
+           WHERE id = $1 AND NOT ($2 = ANY(owned)) AND coins >= $3 RETURNING id`,
+          [user.id, item.id, item.price],
+        )
+        if (!rows.length) {
+          const owned = await q.query('SELECT 1 FROM users WHERE id = $1 AND $2 = ANY(owned)', [user.id, item.id])
+          throw owned.rows.length ? new HttpError(409, 'already_owned') : new HttpError(402, 'not_enough_coins')
+        }
+      } else {
+        if (!(await spendCoins(q, user.id, item.price))) throw new HttpError(402, 'not_enough_coins')
+        await q.query(
+          `UPDATE users SET inventory = jsonb_set(inventory, ARRAY[$2::text], to_jsonb(COALESCE((inventory->>$2)::int, 0) + 1))
+           WHERE id = $1`,
+          [user.id, item.id],
+        )
+      }
+      return { profile: await profile(q, user.id) }
+    })
+  })
+
+  app.post('/api/shop/equip', async (req) => {
+    const session = await requireUser(req)
+    const { itemId } = equipSchema.parse(req.body)
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      if (itemId !== null && !user.owned.includes(itemId)) throw new HttpError(403, 'not_owned')
+      await q.query('UPDATE users SET equipped_skin = $2 WHERE id = $1', [user.id, itemId])
+      return { profile: await profile(q, user.id) }
+    })
+  })
+
+  app.post('/api/missions/:index/claim', async (req) => {
+    const session = await requireUser(req)
+    const { index } = indexParam.parse(req.params)
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      const day = dayOf(now())
+      await loadMissions(q, user)
+      const { rows } = await q.query<{ state: MissionState[] }>(
+        'SELECT state FROM missions WHERE user_id = $1 AND day = $2 FOR UPDATE',
+        [user.id, day],
+      )
+      const state = rows[0]?.state
+      const m = state?.[index]
+      if (!m || m.claimed || m.progress < m.target) throw new HttpError(409, 'not_claimable')
+      m.claimed = true
+      await q.query('UPDATE missions SET state = $3 WHERE user_id = $1 AND day = $2', [user.id, day, JSON.stringify(state)])
+      await addCoins(q, user.id, m.reward)
+      return { coins: m.reward, profile: await profile(q, user.id) }
+    })
+  })
+
+  app.post('/api/missions/bonus', async (req) => {
+    const session = await requireUser(req)
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      const day = dayOf(now())
+      await loadMissions(q, user)
+      const { rows } = await q.query<{ state: MissionState[] }>(
+        `UPDATE missions SET bonus_claimed = true
+         WHERE user_id = $1 AND day = $2 AND bonus_claimed = false RETURNING state`,
+        [user.id, day],
+      )
+      if (!rows[0] || !rows[0].state.every((m) => m.claimed)) throw new HttpError(409, 'not_claimable')
+      await addCoins(q, user.id, ALL_DONE_BONUS)
+      return { coins: ALL_DONE_BONUS, profile: await profile(q, user.id) }
+    })
+  })
+
+  app.post('/api/daily/claim', async (req) => {
+    const session = await requireUser(req)
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      const day = dayOf(now())
+      await q.query('INSERT INTO daily_rewards (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [user.id])
+      const { rows } = await q.query<{ claims: number }>(
+        `UPDATE daily_rewards SET claims = claims + 1, last_day = $2
+         WHERE user_id = $1 AND (last_day IS NULL OR last_day <> $2) RETURNING claims`,
+        [user.id, day],
+      )
+      if (!rows[0]) throw new HttpError(409, 'already_claimed')
+      const { coins } = dailyReward(rows[0].claims - 1)
+      await addCoins(q, user.id, coins)
+      return { coins, profile: await profile(q, user.id) }
+    })
+  })
+
+  app.get('/api/leaderboard/:level', async (req) => {
+    const { level } = levelParam.parse(req.params)
+    const { rows } = await db.query<{ name: string; best_score: number }>(
+      `SELECT u.name, r.best_score FROM level_results r JOIN users u ON u.id = r.user_id
+       WHERE r.level = $1 AND r.best_score > 0 AND u.banned = false AND u.suspicion < 5 AND u.name <> ''
+       ORDER BY r.best_score DESC LIMIT 20`,
+      [level],
+    )
+    return { level, top: rows.map((r) => ({ name: r.name, score: r.best_score })) }
+  })
+
+  app.get('/api/health', async () => ({ ok: true }))
+
+  return app
+}

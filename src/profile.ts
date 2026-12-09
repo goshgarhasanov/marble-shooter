@@ -417,6 +417,27 @@ function persist(): void {
   if (current) storage.setItem(KEY, JSON.stringify(current))
 }
 
+/**
+ * Server mode: the server's copy replaces the local one wholesale. Values
+ * are re-sanitised — the server is trusted, the transport is not assumed
+ * to be well-formed.
+ */
+export function replaceProfile(p: Omit<Profile, 'createdAt'>): void {
+  current = {
+    name: sanitizeName(p.name),
+    createdAt: current?.createdAt ?? new Date().toISOString(),
+    stats: sanitizeStats(p.stats),
+    levelReached: Math.max(1, safeInt(p.levelReached, 1)),
+    levelStars: sanitizeStars(p.levelStars),
+    coins: safeInt(p.coins),
+    owned: Array.isArray(p.owned) ? p.owned.filter((id) => typeof id === 'string') : [],
+    equipped: { frogSkin: typeof p.equipped?.frogSkin === 'string' ? p.equipped.frogSkin : undefined },
+    inventory: sanitizeInventory(p.inventory),
+  }
+  persist()
+  notifyCoins(current.coins)
+}
+
 /** "2s 14dk" gibi okunur süre. */
 export function formatPlayTime(seconds: number, locale: string): string {
   const h = Math.floor(seconds / 3600)

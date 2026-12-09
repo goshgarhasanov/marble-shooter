@@ -1,0 +1,174 @@
+/**
+ * Plausibility checks for a submitted level result.
+ *
+ * The client is never trusted for rewards: coins, stars and unlocks are
+ * computed on the server from the submitted counters, and the counters
+ * themselves must fit what the game's rules make physically possible within
+ * the SERVER-measured time between run start and finish. A result outside
+ * the bounds is rejected and the account's suspicion score goes up.
+ *
+ * The bounds are deliberately generous: a false positive punishes an honest
+ * player, a false negative only lets someone cheat inside the rules' limits.
+ */
+import { BALANCE, POWER_CONFIG, levelSpec } from '../src/core'
+
+export interface RunSubmission {
+  cleared: boolean
+  levelScore: number
+  shots: number
+  ballsPopped: number
+  longestCombo: number
+  longestStreak: number
+  powerUpsUsed: number
+  coinsCollected: number
+  gapShots: number
+  /** Client-measured play time (ms), informational. */
+  durationMs: number
+}
+
+export interface Verdict {
+  ok: boolean
+  /** Reasons for rejection (empty when ok). */
+  reasons: string[]
+}
+
+/** Fastest possible fire rate (accuracy power-up interval is 110 ms). */
+const MAX_SHOTS_PER_SECOND = 1000 / 110
+/** Seconds of play the fastest legitimate clear needs per marble in the level. */
+const MIN_SECONDS_PER_BALL = 0.1
+/** Minimum seconds between coin spawns (GameScene spawns every 9-15 s). */
+const COIN_INTERVAL = 9
+/** The first coin appears 6.5 s into a level. */
+const FIRST_COIN_AT = 6.5
+/** Longest chain reaction the scoring bound accepts (observed max is far lower). */
+const MAX_COMBO = 12
+/** Most gaps a single shot can cross in practice. */
+const MAX_GAPS_PER_SHOT = 4
+/** Track length in marbles is ~90; the distance bonus is 25 per marble of room left. */
+const MAX_DISTANCE_BONUS = 120 * 25
+/**
+ * Ceiling on points per second from pops, combos and streaks (coins, gap
+ * shots and the distance bonus are bounded separately). A perfect-aim bot
+ * peaks at ~275/s including coins (L100: 16710 in 61 s); 600 leaves >2x
+ * headroom for honest outliers.
+ */
+const SCORE_PER_SECOND = 600
+/** Safety margin on the feed-time bound (frame timing, rounding). */
+const FEED_SLACK = 0.85
+
+/**
+ * Seconds the chain needs to push every marble onto the track. The tail
+ * segment is the only one that feeds, and it never moves faster than
+ * `marchSpeed * spec.speed` (power-ups and the failure assist only slow it).
+ * A level clears either after this, or earlier when the score meter fills.
+ */
+export function feedSeconds(level: number): number {
+  const spec = levelSpec(level)
+  const fed = Math.max(0, spec.balls - spec.preFill)
+  return ((fed * BALANCE.spacing) / (BALANCE.marchSpeed * spec.speed)) * FEED_SLACK
+}
+
+/** Score reachable in `seconds` of play, whatever the counters claim. */
+export function maxScoreForTime(r: RunSubmission, seconds: number): number {
+  return Math.ceil(
+    seconds * SCORE_PER_SECOND +
+      r.coinsCollected * BALANCE.coinValue +
+      r.gapShots * BALANCE.gapBonus * MAX_GAPS_PER_SHOT +
+      MAX_DISTANCE_BONUS,
+  )
+}
+
+/** Coins that can have spawned in `seconds` of play. */
+export function maxCoins(seconds: number): number {
+  return seconds < FIRST_COIN_AT ? 0 : Math.floor((seconds - FIRST_COIN_AT) / COIN_INTERVAL) + 1
+}
+
+/**
+ * Shortest acceptable clear. A perfect-aim bot with zero reaction time needs
+ * 37 s on level 1 and 61 s on level 100 — about the feed time — so half the
+ * feed time can only be undercut by a forged result.
+ */
+export function minDurationSeconds(level: number): number {
+  return Math.max(6, levelSpec(level).balls * MIN_SECONDS_PER_BALL, feedSeconds(level) * 0.5)
+}
+
+/** Seconds needed to fill the score meter from pops alone (coins and gap shots count as instant). */
+export function meterSeconds(level: number, r: RunSubmission): number {
+  const instant = r.coinsCollected * BALANCE.coinValue + r.gapShots * BALANCE.gapBonus * MAX_GAPS_PER_SHOT
+  return Math.max(0, levelSpec(level).meterTarget - instant) / SCORE_PER_SECOND
+}
+
+/**
+ * Upper bound on the level score for the submitted counters. Mirrors the
+ * scoring in GameScene: per match `n * 10 * combo + 100 * (combo - 1)`,
+ * bombs/lightning `n * 20`, gap shots `250 * gaps`, coins `500`, streak bonus
+ * `streak * 10` per hit after the fifth, plus the end-of-level distance bonus.
+ */
+export function maxScore(r: RunSubmission): number {
+  const c = Math.max(1, r.longestCombo)
+  const matches = Math.ceil(r.ballsPopped / BALANCE.minMatch)
+  const pops = r.ballsPopped * BALANCE.scorePerBall * Math.max(c, 2) + matches * BALANCE.comboBonus * (c - 1)
+  const gaps = r.gapShots * BALANCE.gapBonus * MAX_GAPS_PER_SHOT
+  const coins = r.coinsCollected * BALANCE.coinValue
+  const streak = (BALANCE.chainScorePerShot * r.longestStreak * (r.longestStreak + 1)) / 2 + r.shots * BALANCE.chainScorePerShot * r.longestStreak
+  return Math.ceil(pops + gaps + coins + streak + MAX_DISTANCE_BONUS)
+}
+
+export function validateRun(level: number, r: RunSubmission, serverSeconds: number): Verdict {
+  const reasons: string[] = []
+  const spec = levelSpec(level)
+  const fail = (why: string): void => {
+    reasons.push(why)
+  }
+
+  const ints: Array<keyof RunSubmission> = [
+    'levelScore',
+    'shots',
+    'ballsPopped',
+    'longestCombo',
+    'longestStreak',
+    'powerUpsUsed',
+    'coinsCollected',
+    'gapShots',
+    'durationMs',
+  ]
+  for (const k of ints) {
+    const v = r[k] as number
+    if (!Number.isInteger(v) || v < 0) fail(`${k} not a non-negative integer`)
+  }
+  if (reasons.length) return { ok: false, reasons }
+
+  // Time: the server's own clock is the authority.
+  if (r.cleared && serverSeconds < minDurationSeconds(level)) fail('cleared too fast')
+  if (r.durationMs / 1000 > serverSeconds + 5) fail('claimed duration exceeds server time')
+
+  // Shots.
+  if (r.shots > Math.ceil(serverSeconds * MAX_SHOTS_PER_SECOND) + 2) fail('too many shots for the time')
+  if (r.cleared && r.shots < 1) fail('cleared without shooting')
+
+  // Marbles: every popped marble is either part of the level or a fired one.
+  const maxPopped = spec.balls + r.shots
+  if (r.ballsPopped > maxPopped) fail('popped more marbles than exist')
+  // No lower bound: when the Zuma meter fills, marbles still in the hole are
+  // dropped, so a legitimate clear can pop fewer than `spec.balls`.
+
+  // Counters bounded by other counters.
+  if (r.longestStreak > r.shots) fail('streak longer than shots')
+  if (r.gapShots > r.shots) fail('more gap shots than shots')
+  if (r.longestCombo > Math.min(MAX_COMBO, Math.ceil(r.ballsPopped / BALANCE.minMatch))) fail('combo too long')
+  if (r.powerUpsUsed > Math.floor(serverSeconds / POWER_CONFIG.spawnInterval) + 3) fail('too many power-ups')
+  if (r.coinsCollected > maxCoins(serverSeconds)) fail('too many coins')
+
+  // Score.
+  if (r.levelScore > maxScore(r)) fail('score above the maximum possible')
+  if (r.levelScore > maxScoreForTime(r, serverSeconds)) fail('score too high for the time')
+
+  // Clearing: the meter must be full, or the whole chain must have had time to come out.
+  if (r.cleared && serverSeconds < feedSeconds(level)) {
+    // Early clear is only possible through the meter — which itself takes time to fill.
+    if (r.levelScore < spec.meterTarget) fail('cleared before the chain could finish')
+    else if (serverSeconds < meterSeconds(level, r)) fail('meter filled too fast')
+  }
+
+  return { ok: reasons.length === 0, reasons }
+}

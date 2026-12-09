@@ -3,6 +3,7 @@ import { Audio } from '../audio'
 import { BALANCE } from '../core'
 import { t } from '../i18n'
 import { isGuest, isValidName, NAME_MAX, renameProfile, sanitizeName } from '../profile'
+import * as net from '../net/server'
 import { layoutOf, onResize } from './layout'
 import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
 import {
@@ -164,6 +165,7 @@ export class NameScene extends Phaser.Scene {
       }
       Audio.get().unlock()
       renameProfile(sanitizeName(value))
+      net.rename(sanitizeName(value))
       transitionTo(this, 'profile')
     }
 

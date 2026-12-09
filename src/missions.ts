@@ -147,6 +147,32 @@ export function dailyInfo(): { day: number; coins: number; claimedToday: boolean
   return { ...r, claimedToday }
 }
 
+/** Mission state as the server sends it. */
+export interface ServerMissions {
+  day: string
+  list: MissionState[]
+  bonusClaimed: boolean
+}
+
+/**
+ * Server mode: adopt the server's missions and login calendar. The server
+ * counts days in UTC; the cache is keyed to the LOCAL day so `load()` does
+ * not regenerate it — the next sync corrects any edge-of-midnight drift.
+ */
+export function replaceMissions(m: ServerMissions | undefined, daily: { day: number; claimedToday: boolean } | undefined): void {
+  if (!m || !Array.isArray(m.list) || !daily) return
+  const day = Math.max(1, Math.floor(Number(daily.day) || 1))
+  cache = {
+    day: dayKey(clock()),
+    missions: m.list,
+    bonusClaimed: Boolean(m.bonusClaimed),
+    // `dailyInfo` reads slot `claims - 1` once claimed, slot `claims` before.
+    dailyClaims: daily.claimedToday ? day : day - 1,
+    lastDailyDay: daily.claimedToday ? dayKey(clock()) : null,
+  }
+  persist()
+}
+
 export function claimDaily(): number {
   const s = load()
   if (s.lastDailyDay === s.day) return 0

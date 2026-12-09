@@ -5,6 +5,7 @@ import { CATALOG, type ItemKind, type ShopItem } from '../core/shop'
 import { getLocale, t } from '../i18n'
 import { addItem, equipSkin, getEquippedSkin, getItemCount, grantItem, isOwned } from '../profile'
 import { coins, onCoinsChanged, spendCoins } from '../wallet'
+import * as net from '../net/server'
 import { layoutOf, onResize, type Layout } from './layout'
 import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
 import { DEFAULT_THEME } from './theme'
@@ -634,6 +635,7 @@ export class ShopScene extends Phaser.Scene {
   private buyBooster(item: ShopItem, count: Phaser.GameObjects.Text): void {
     if (!spendCoins(item.price)) return
     addItem(item.id)
+    net.buy(item.id)
     Audio.get().sfx.match(3, 4)
     this.bump(count)
     this.refreshAll()
@@ -642,6 +644,7 @@ export class ShopScene extends Phaser.Scene {
   private buySkin(item: ShopItem, frog: Phaser.GameObjects.Image, frogBase: number): void {
     if (isOwned(item.id)) {
       equipSkin(item.id)
+      net.equip(item.id)
       this.bump(frog, frogBase)
       this.refreshAll()
       return
@@ -649,6 +652,8 @@ export class ShopScene extends Phaser.Scene {
 
     if (!spendCoins(item.price)) return
     grantItem(item.id)
+    net.buy(item.id)
+    net.equip(item.id)
     // Yeni alınan deri hemen kuşanılıyor: satın almanın karşılığı bir sonraki
     // tıklamada değil, o anda görünmeli.
     equipSkin(item.id)

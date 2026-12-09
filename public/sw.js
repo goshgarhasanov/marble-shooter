@@ -138,6 +138,9 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
+  // API answers are per-player and authoritative: never cache them (stale
+  // profiles, personal data left in CacheStorage). Let the network handle it.
+  if (url.pathname.includes('/api/')) return
 
   // Vite hash'li dosya adı üretiyor: içerik değişirse ad da değişir, yani
   // bu dosyalar sonsuza kadar önbellekten servis edilebilir. Eskiyenler

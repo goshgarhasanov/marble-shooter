@@ -31,6 +31,7 @@ import {
   setLevelReached,
 } from '../profile'
 import { addCoins } from '../wallet'
+import * as net from '../net/server'
 import { recordMissionRun } from '../missions'
 import { checkAchievements } from '../achievements'
 import { ChainView } from './ChainView'
@@ -714,6 +715,7 @@ export class GameScene extends Phaser.Scene {
   private applyBoosters(carry: Carry | null): void {
     const fresh = this.boosterLevel !== this.levelNumber
 
+    const used: string[] = []
     if (fresh) {
       this.boosterLevel = this.levelNumber
       this.boosters = { startBomb: false, extraLife: false, aimLine: false }
@@ -723,8 +725,11 @@ export class GameScene extends Phaser.Scene {
         if (getItemCount(item.id) <= 0) continue
         if (!consumeItem(item.id)) continue
         this.boosters[item.effect] = true
+        used.push(item.id)
       }
     }
+    // Server mode: open the attempt's ticket (no-op while one is open for this level).
+    net.startRun(this.levelNumber, used)
 
     // Yön değişimi sahneyi yeniden kuruyor ama bölüm aynı: taşınan bayrak
     // kazanır, yoksa envanterden düşmüş bir booster sessizce kaybolurdu.
@@ -1003,6 +1008,18 @@ export class GameScene extends Phaser.Scene {
 
     this.lastStars = result.stars
     this.lastCoinsEarned = result.coinsEarned
+    net.finishRun({
+      cleared,
+      levelScore: this.levelScore,
+      shots: this.shooter.shots,
+      ballsPopped: this.run.ballsPopped,
+      longestCombo: this.run.longestCombo,
+      longestStreak: this.run.longestStreak,
+      powerUpsUsed: this.run.powerUpsUsed,
+      coinsCollected: this.run.coinsCollected,
+      gapShots: this.run.gapShots,
+      durationMs: this.time.now - this.run.startedAt,
+    })
 
     // Daily missions: celebrate any that this level completed.
     const completed = recordMissionRun({
@@ -1163,6 +1180,7 @@ export class GameScene extends Phaser.Scene {
     // Ödül FARK kadar yazılıyor: kazanç zaten `recordGame` içinde cüzdana
     // girdi, toplamı bir kez daha eklemek üç kat ödeme olurdu.
     addCoins(total - this.lastCoinsEarned)
+    net.doubleLastRun()
     this.hud.resolveDoubleCoins(total)
   }
 

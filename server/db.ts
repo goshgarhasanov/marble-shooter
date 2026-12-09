@@ -1,0 +1,138 @@
+/**
+ * Minimal database layer: parameterised queries and transactions only.
+ *
+ * Every query goes through `$1, $2 ...` placeholders — string-built SQL is
+ * never used, which rules out SQL injection by construction. The same
+ * interface is backed by `pg` in production and by PGlite (real Postgres in
+ * WebAssembly) in tests.
+ */
+import pg from 'pg'
+
+export interface Queryable {
+  query<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<{ rows: T[] }>
+}
+
+export interface Db extends Queryable {
+  /** Runs `fn` in one transaction; rolls back if it throws. */
+  tx<T>(fn: (q: Queryable) => Promise<T>): Promise<T>
+  close(): Promise<void>
+}
+
+export function pgDb(connectionString: string): Db {
+  const pool = new pg.Pool({
+    connectionString,
+    max: 10,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
+    // Kill runaway queries instead of letting them pile up.
+    statement_timeout: 5_000,
+  })
+  return {
+    query: (sql, params) => pool.query(sql, params as unknown[]) as never,
+    async tx(fn) {
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        const out = await fn({ query: (sql, params) => client.query(sql, params as unknown[]) as never })
+        await client.query('COMMIT')
+        return out
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined)
+        throw err
+      } finally {
+        client.release()
+      }
+    },
+    close: () => pool.end(),
+  }
+}
+
+export const SCHEMA = /* sql */ `
+CREATE TABLE IF NOT EXISTS users (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name          text NOT NULL DEFAULT '',
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  coins         integer NOT NULL DEFAULT 0 CHECK (coins >= 0),
+  level_reached integer NOT NULL DEFAULT 1 CHECK (level_reached BETWEEN 1 AND 101),
+  stats         jsonb NOT NULL DEFAULT '{}'::jsonb,
+  owned         text[] NOT NULL DEFAULT '{}',
+  equipped_skin text,
+  inventory     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  banned        boolean NOT NULL DEFAULT false,
+  suspicion     integer NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash  bytea PRIMARY KEY,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  expires_at  timestamptz NOT NULL,
+  last_seen   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS runs (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  level       integer NOT NULL CHECK (level BETWEEN 1 AND 100),
+  seed        integer NOT NULL,
+  boosters    text[] NOT NULL DEFAULT '{}',
+  started_at  timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz,
+  status      text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'abandoned', 'rejected')),
+  result      jsonb,
+  coins_paid  integer NOT NULL DEFAULT 0,
+  doubled     boolean NOT NULL DEFAULT false,
+  flags       text[] NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS runs_user_status ON runs(user_id, status);
+-- At most one live ticket per account, enforced by the database itself.
+CREATE UNIQUE INDEX IF NOT EXISTS runs_one_open ON runs(user_id) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS level_results (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  level      integer NOT NULL CHECK (level BETWEEN 1 AND 100),
+  stars      integer NOT NULL DEFAULT 0 CHECK (stars BETWEEN 0 AND 3),
+  best_score integer NOT NULL DEFAULT 0 CHECK (best_score >= 0),
+  PRIMARY KEY (user_id, level)
+);
+CREATE INDEX IF NOT EXISTS level_results_board ON level_results(level, best_score DESC);
+
+CREATE TABLE IF NOT EXISTS missions (
+  user_id       uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day           text NOT NULL,
+  state         jsonb NOT NULL,
+  bonus_claimed boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (user_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS daily_rewards (
+  user_id   uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  claims    integer NOT NULL DEFAULT 0,
+  last_day  text
+);
+
+CREATE TABLE IF NOT EXISTS achievements (
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id          text NOT NULL,
+  unlocked_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, id)
+);
+
+-- Daily caps for actions the server cannot verify (rewarded ads).
+CREATE TABLE IF NOT EXISTS ad_rewards (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day     text NOT NULL,
+  count   integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, day)
+);
+`
+
+export async function migrate(db: Queryable): Promise<void> {
+  // One statement per call: works on every driver (PGlite's `query` is single-statement).
+  const statements = SCHEMA.split(/;\s*\n/)
+    .map((s) => s.replace(/--.*$/gm, '').trim())
+    .filter(Boolean)
+  for (const sql of statements) await db.query(sql)
+}

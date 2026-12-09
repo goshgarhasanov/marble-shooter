@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { createAdProvider, setAdProvider } from './ads'
+import * as net from './net/server'
 import { AboutScene } from './game/AboutScene'
 import { GameScene } from './game/GameScene'
 import { LevelSelectScene } from './game/LevelSelectScene'
@@ -21,6 +22,7 @@ async function boot(): Promise<void> {
   const ads = await createAdProvider()
   await ads.init()
   setAdProvider(ads)
+  net.boot()
 
   const game = new Phaser.Game({
     type: Phaser.AUTO,

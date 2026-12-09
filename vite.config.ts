@@ -21,5 +21,8 @@ export default defineConfig({
       },
     },
   },
-  server: { host: true, port: 5173 },
+  // Server mode (`npm run api:dev` + VITE_SERVER=1): same-origin /api, so
+  // the session cookie stays SameSite=Strict and no CORS is ever needed.
+  server: { host: true, port: 5173, proxy: { '/api': 'http://127.0.0.1:8787' } },
+  preview: { proxy: { '/api': 'http://127.0.0.1:8787' } },
 })

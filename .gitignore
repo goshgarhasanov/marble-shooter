@@ -9,3 +9,5 @@ dist
 public/icons
 public/og.jpg
 *.zip
+.data/
+dist-server/
