@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { clipSkin, FROG_STYLES, paintAura, type FrogStyle, type FrogStyleId } from './frogStyles'
 import { BALANCE, type Vec2 } from '../core'
 import { mix, paintMarble, shade } from './paint'
 import {
@@ -48,6 +49,7 @@ export const TEX = {
   cursorOf: (color: number) =>
     color === DEFAULT_THEME.frog ? 'cursor_frog' : `cursor_frog_${color.toString(16)}`,
   power: (kind: string) => `power_${kind}`,
+  premiumFrog: (id: string) => `frog_p_${id}`,
   coin: 'coin',
 } as const
 
@@ -204,16 +206,24 @@ function irisTone(color: number): [string, string, string] {
  * renkten türetiliyor (`shade`), böylece hangi renk verilirse verilsin hacim
  * ve koyu kontur korunuyor.
  */
-function drawFrog(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): void {
+function drawFrog(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog, style?: FrogStyle): void {
   const S = 220
-  const ctx = canvas(scene, TEX.frogOf(color), S, S)
+  const key = style ? TEX.premiumFrog(style.id) : TEX.frogOf(color)
+  const ctx = canvas(scene, key, S, S)
   if (!ctx) return
+  paintFrog(ctx, style ? style.base : color, style)
+  commit(scene, key)
+}
 
+/** The frog painter itself; engine-free so previews and icons share it. */
+export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: FrogStyle): void {
+  const S = 220
   const cx = S / 2
   const skin = (a: number, alpha = 1) => shade(color, a, alpha)
-  const [irisLight, irisMid, irisDark] = irisTone(color)
+  const [irisLight, irisMid, irisDark] = style ? style.eyes : irisTone(color)
 
   ctx.lineJoin = 'round'
+  if (style) paintAura(ctx, cx, style.aura)
 
   // --- Arka bacaklar (gövdenin altında kalsın diye önce) ---
   for (const side of [-1, 1]) {
@@ -296,6 +306,23 @@ function drawFrog(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): void
   ctx.lineWidth = 4.5
   ctx.stroke()
 
+  // --- Premium material, clipped to the skin ---
+  if (style) {
+    ctx.save()
+    clipSkin(ctx, cx)
+    style.surface(ctx, cx)
+    ctx.restore()
+    // Re-ink the outline the surface may have painted over.
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)'
+    ctx.lineWidth = 4.5
+    ctx.beginPath()
+    ctx.ellipse(cx, 112, 58, 66, 0, 0, TAU)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.ellipse(cx, 68, 48, 46, 0, 0, TAU)
+    ctx.stroke()
+  }
+
   // --- Ağız: topun çıktığı koyu açıklık ---
   const mouth = ctx.createRadialGradient(cx, 34, 2, cx, 36, 24)
   mouth.addColorStop(0, '#1a0d16')
@@ -310,7 +337,7 @@ function drawFrog(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): void
   ctx.stroke()
 
   // --- Gözler: kafanın üstünde kabarık ---
-  for (const side of [-1, 1]) {
+  for (const side of style?.replacesEyes ? [] : [-1, 1]) {
     const ex = cx + side * 30
     const ey = 42
 
@@ -334,9 +361,14 @@ function drawFrog(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): void
     iris.addColorStop(0.65, irisMid)
     iris.addColorStop(1, irisDark)
     ctx.fillStyle = iris
+    if (style?.eyeGlow) {
+      ctx.shadowColor = style.eyeGlow
+      ctx.shadowBlur = 14
+    }
     ctx.beginPath()
     ctx.arc(ex, ey, 13, 0, TAU)
     ctx.fill()
+    ctx.shadowBlur = 0
     ctx.strokeStyle = 'rgba(0,0,0,0.55)'
     ctx.lineWidth = 2.5
     ctx.stroke()
@@ -354,7 +386,7 @@ function drawFrog(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): void
     ctx.fill()
   }
 
-  commit(scene, TEX.frogOf(color))
+  style?.accessory?.(ctx, cx)
 }
 
 /** Kurbağa kafası biçiminde fare imleci (32x32, CSS için data URI). */
@@ -830,6 +862,12 @@ function drawCoin(scene: Phaser.Scene): void {
  * can simgeleri ve isim/profil ekranları onu bekliyor. Temanın kurbağası
  * varsa ek olarak çiziliyor; renk aynıysa `canvas()` zaten ikinci kez üretmez.
  */
+/** Premium frog texture (idempotent). */
+export function createPremiumFrog(scene: Phaser.Scene, id: FrogStyleId): string {
+  drawFrog(scene, FROG_STYLES[id].base, FROG_STYLES[id])
+  return TEX.premiumFrog(id)
+}
+
 export function createAllTextures(scene: Phaser.Scene, theme?: Theme): void {
   for (const color of BALANCE.colors) drawMarble(scene, color)
   drawGlow(scene)
