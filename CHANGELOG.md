@@ -2,6 +2,22 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.5.0 — 2026-12-09
+Online mode with a server-authoritative backend (see docs/SECURITY.md).
+- Fastify API + PostgreSQL: coins, progress, stars, missions, daily reward,
+  achievements and the ad double are decided by the server; the browser's copy
+  is overwritten on every sync (`VITE_SERVER=1` / `npm run build:online`).
+- Single-use run tickets timed by the server; result plausibility checks
+  calibrated on real bot play; daily coin cap for level results.
+- Row locks on every coin-moving request (no double spend / double claim).
+- HttpOnly SameSite=Strict session cookie (hash stored), Origin + header CSRF
+  check, zod schemas, per-account rate limits, security headers.
+- Service worker never caches /api/.
+- Ubuntu deployment: nginx (TLS, CSP, per-IP limits), sandboxed systemd unit,
+  two-role PostgreSQL (app role has no DDL), ufw, fail2ban, SSH keys only,
+  unattended upgrades, encrypted nightly backups, deploy script.
+- Red-team test suite against real Postgres; honest-run regression tests.
+
 ## 0.4.1 — 2026-12-09
 - Colour clustering falls with the level (0.55 → 0.28): playtests showed late
   levels collapsing in a dozen shots through giant chain reactions.

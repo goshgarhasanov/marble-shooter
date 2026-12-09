@@ -96,3 +96,8 @@ Check: `dur` must stay well above `minDurationSeconds(level)` for every level (�
 ## Auto-resume listener
 `scripts/resume-on-ac.sh` runs as the systemd user service `marble-resume.service` (enabled, starts at login). It waits for AC power, then runs `claude -p --permission-mode auto` with "read HANDOFF.md and continue". It fires once; marker file: `~/.cache/marble-resume.done`. Log: `~/.cache/marble-resume.log`.
 Disable it: `systemctl --user disable --now marble-resume.service`.
+
+## RESUME REPORT (2026-12-09, interactive session)
+All NEXT STEPS done: calibration ✔, deploy/ ✔ (nginx, snippets, systemd, postgres.sql verified on PGlite, setup-ubuntu.sh, backup, deploy.sh, bash -n clean), SECURITY.md ✔, npm audit 0 ✔, v0.5.0 + CHANGELOG + README + tag ✔.
+The auto-resume listener fired a duplicate session (11:04); its deploy/ writes were checked and replaced. Service is DISABLED now.
+Open: nginx -t not run locally (nginx not installed) — run on the server. "/us" question still unanswered.

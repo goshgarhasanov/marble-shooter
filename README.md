@@ -378,6 +378,21 @@ The self-hosted build is also an installable PWA: manifest, offline service
 worker, and icons generated at build time from the same marble-drawing code
 the game uses (`scripts/icons.ts` → `src/game/paint.ts`).
 
+## Online mode (server)
+
+`npm run build:online` builds the game plus a Node API (`dist-server/index.mjs`)
+for an Ubuntu server with PostgreSQL. In this mode the server owns coins,
+progress and rewards, so editing the browser's storage does nothing.
+Local try-out without installing Postgres:
+
+```bash
+npm run api:dev                  # API on 127.0.0.1:8787 (embedded Postgres)
+VITE_SERVER=1 npm run dev        # game, /api proxied to the API
+```
+
+Server install and hardening: `deploy/setup-ubuntu.sh`, then `deploy/deploy.sh`.
+Threat model, layers and runbook: [docs/SECURITY.md](docs/SECURITY.md).
+
 ## Roadmap
 
 - [ ] Grow 12 levels to 60+ — the hand-authored norm on portals is 60-150

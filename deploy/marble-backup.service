@@ -1,0 +1,9 @@
+[Unit]
+Description=Marble Shooter encrypted database backup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/marble-backup
+NoNewPrivileges=no
+PrivateTmp=yes
+ProtectHome=yes
