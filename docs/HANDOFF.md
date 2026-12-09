@@ -92,3 +92,7 @@ Check: `dur` must stay well above `minDurationSeconds(level)` for every level (â
 
 ## Background processes that were running (gone after a reboot)
 - vite dev on 5173; python http.server on 5174 (offline snapshot); vite preview on 5175 (online snapshot); dev API on 8787 (PGlite memory); two calibration bots.
+
+## Auto-resume listener
+`scripts/resume-on-ac.sh` runs as the systemd user service `marble-resume.service` (enabled, starts at login). It waits for AC power, then runs `claude -p --permission-mode auto` with "read HANDOFF.md and continue". It fires once; marker file: `~/.cache/marble-resume.done`. Log: `~/.cache/marble-resume.log`.
+Disable it: `systemctl --user disable --now marble-resume.service`.
