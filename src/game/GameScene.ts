@@ -19,7 +19,8 @@ import {
   type PowerUp,
   type Vec2,
 } from '../core'
-import { CATALOG } from '../core/shop'
+import { CATALOG, itemById, type ShopItem } from '../core/shop'
+import type { FrogStyleId } from './frogStyles'
 import { t } from '../i18n'
 import {
   consumeItem,
@@ -44,6 +45,7 @@ import { buildLevelPath } from './levelPath'
 import { Shooter } from './Shooter'
 import {
   createAllTextures,
+  createPremiumFrog,
   drawBackground,
   drawTrackTexture,
   frogCursorCss,
@@ -324,6 +326,8 @@ export class GameScene extends Phaser.Scene {
     // hem kurbağayı hem fare imlecini tek yerden kapsıyor.
     const frogColor = this.frogColor()
     createAllTextures(this, { ...this.theme, frog: frogColor })
+    const premium = this.premiumFrog()
+    const frogTexture = premium ? createPremiumFrog(this, premium.frogStyle as FrogStyleId) : TEX.frogOf(frogColor)
     drawBackground(this, l.w, l.h, this.theme)
     livelyBackdrop(this, l, this.theme)
     twinkles(this, l.w, l.h, l.isPortrait ? 22 : 34)
@@ -418,8 +422,9 @@ export class GameScene extends Phaser.Scene {
       l.shooter.x,
       l.shooter.y,
       this.cfg,
-      TEX.frogOf(frogColor),
+      frogTexture,
     )
+    if (premium?.color !== undefined) this.shooter.addAura(premium.color)
     // Kurbağaya dokunmak = takas. Mobilde takasın TEK erişilebilir yolu buydu;
     // HUD'daki takas düğmesi de aynı kapıdan geçiyor (bkz. `swapBall`).
     this.shooter.setSwapHandler(() => this.swapBall())
@@ -695,10 +700,17 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** The equipped skin when it is a premium (material) frog. */
+  private premiumFrog(): ShopItem | undefined {
+    const id = getEquippedSkin()
+    const item = id ? itemById(id) : undefined
+    return item?.frogStyle ? item : undefined
+  }
+
   /** Kuşanılmış derinin rengi; deri yoksa bölümün tema kurbağası. */
   private frogColor(): number {
     const id = getEquippedSkin()
-    const skin = id ? CATALOG.find((item) => item.id === id) : undefined
+    const skin = id ? itemById(id) : undefined
     return skin?.color ?? this.theme.frog
   }
 

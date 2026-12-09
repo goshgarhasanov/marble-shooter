@@ -40,8 +40,10 @@ export interface Profile {
   coins: number
   /** Satın alınmış ürün kimlikleri (`src/core/shop.ts`). */
   owned: string[]
+  /** Rare premium currency (💎). */
+  gems: number
   /** Kuşanılmış kozmetikler. */
-  equipped: { frogSkin?: string }
+  equipped: { frogSkin?: string; marbleSet?: string }
   /** Tüketilebilir booster kimliği → adet. */
   inventory: Record<string, number>
 }
@@ -141,7 +143,8 @@ export function loadProfile(): Profile | null {
       levelStars: sanitizeStars(parsed.levelStars),
       coins: safeInt(parsed.coins),
       owned: Array.isArray(parsed.owned) ? parsed.owned.filter((id) => typeof id === 'string') : [],
-      equipped: { frogSkin: parsed.equipped?.frogSkin },
+      gems: safeInt(parsed.gems),
+      equipped: { frogSkin: parsed.equipped?.frogSkin, marbleSet: parsed.equipped?.marbleSet },
       inventory: sanitizeInventory(parsed.inventory),
     }
     return current
@@ -190,6 +193,7 @@ export function createProfile(name: string): Profile {
     levelReached: 1,
     levelStars: {},
     coins: 0,
+    gems: 0,
     owned: [],
     equipped: {},
     inventory: {},
@@ -232,7 +236,7 @@ export function recordGame(run: {
   powerUpsUsed: number
   coinsCollected: number
   seconds: number
-}): { isRecord: boolean; stars: 0 | 1 | 2 | 3; coinsEarned: number } {
+}): { isRecord: boolean; stars: 0 | 1 | 2 | 3; coinsEarned: number; gemsEarned: number } {
   const p = getProfile()
   const s = p.stats
   const level = Math.max(1, safeInt(run.level, 1))
@@ -251,7 +255,9 @@ export function recordGame(run: {
   if (isRecord) s.bestScore = safeInt(run.score)
 
   const stars = starsFor(level, run.shotsFired, run.cleared)
+  const firstThree = stars === 3 && getLevelStars(level) < 3
   setLevelStars(level, stars)
+  if (firstThree) p.gems += BALANCE.economy.gems.firstThreeStars
   // Bölüm geçildiyse bir sonrakinin kilidi açılır; kaybedildiyse bu bölüme
   // "ulaşılmış" sayılır — oyuncu geri döndüğünde aynı yerden devam etsin.
   setLevelReached(run.cleared ? level + 1 : level)
@@ -263,7 +269,7 @@ export function recordGame(run: {
   creditCoins(coinsEarned)
 
   persist()
-  return { isRecord, stars, coinsEarned }
+  return { isRecord, stars, coinsEarned, gemsEarned: firstThree ? BALANCE.economy.gems.firstThreeStars : 0 }
 }
 
 /**
@@ -388,6 +394,41 @@ export function equipSkin(id: string | undefined): void {
   persist()
 }
 
+/** Equipped marble set id (e.g. `marbles_neon`); undefined = classic glass. */
+export function getEquippedMarbleSet(): string | undefined {
+  return loadProfile()?.equipped.marbleSet
+}
+
+export function equipMarbleSet(id: string | undefined): void {
+  const p = getProfile()
+  p.equipped.marbleSet = id
+  persist()
+}
+
+// ------------------------------------------------------ gems
+
+export function getGems(): number {
+  return loadProfile()?.gems ?? 0
+}
+
+export function creditGems(amount: number): number {
+  const p = getProfile()
+  p.gems += safeInt(amount)
+  persist()
+  notifyCoins(p.coins)
+  return p.gems
+}
+
+export function debitGems(amount: number): boolean {
+  const p = getProfile()
+  const n = safeInt(amount)
+  if (p.gems < n) return false
+  p.gems -= n
+  persist()
+  notifyCoins(p.coins)
+  return true
+}
+
 export function getItemCount(id: string): number {
   return loadProfile()?.inventory[id] ?? 0
 }
@@ -431,7 +472,11 @@ export function replaceProfile(p: Omit<Profile, 'createdAt'>): void {
     levelStars: sanitizeStars(p.levelStars),
     coins: safeInt(p.coins),
     owned: Array.isArray(p.owned) ? p.owned.filter((id) => typeof id === 'string') : [],
-    equipped: { frogSkin: typeof p.equipped?.frogSkin === 'string' ? p.equipped.frogSkin : undefined },
+    gems: safeInt(p.gems),
+    equipped: {
+      frogSkin: typeof p.equipped?.frogSkin === 'string' ? p.equipped.frogSkin : undefined,
+      marbleSet: typeof p.equipped?.marbleSet === 'string' ? p.equipped.marbleSet : undefined,
+    },
     inventory: sanitizeInventory(p.inventory),
   }
   persist()

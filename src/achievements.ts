@@ -4,7 +4,8 @@
  * a lifetime goal should feel like a surprise, not a chore to claim.
  */
 import { ACHIEVEMENTS, newlyUnlocked, type Achievement, type AchievementStats } from './core/achievements'
-import { getLevelReached, getProfile, getTotalStars } from './profile'
+import { BALANCE } from './core/balance'
+import { creditGems, getLevelReached, getProfile, getTotalStars } from './profile'
 import * as storage from './storage'
 import { addCoins } from './wallet'
 
@@ -52,6 +53,7 @@ export function checkAchievements(): Achievement[] {
   for (const a of fresh) {
     unlocked.add(a.id)
     addCoins(a.reward)
+    creditGems(BALANCE.economy.gems.perAchievement)
   }
   storage.setItem(KEY, JSON.stringify([...unlocked]))
   return fresh

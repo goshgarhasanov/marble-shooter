@@ -27,6 +27,54 @@ interface Projectile {
  */
 export class Shooter {
   private readonly frog: Phaser.GameObjects.Image
+
+  /**
+   * Premium frog presence: a pulsing aura under the frog, a soft glow on its
+   * outline (WebGL) and the odd sparkle drifting up. Purely cosmetic.
+   */
+  addAura(color: number): void {
+    const scene = this.frog.scene
+    const size = this.frog.displayWidth * 1.9
+    const aura = scene.add
+      .image(this.frog.x, this.frog.y, TEX.glow)
+      .setDisplaySize(size, size)
+      .setTint(color)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(this.frog.depth - 1)
+      .setAlpha(0.35)
+    scene.tweens.add({
+      targets: aura,
+      alpha: { from: 0.22, to: 0.55 },
+      scale: { from: aura.scale * 0.92, to: aura.scale * 1.08 },
+      duration: 1300,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    })
+    this.frog.preFX?.addGlow(color, 3, 0, false, 0.1, 10)
+    scene.time.addEvent({
+      delay: 380,
+      loop: true,
+      callback: () => {
+        const a = Math.random() * Math.PI * 2
+        const d = this.frog.displayWidth * (0.25 + Math.random() * 0.3)
+        const spark = scene.add
+          .image(this.frog.x + Math.cos(a) * d, this.frog.y + Math.sin(a) * d, TEX.spark)
+          .setTint(color)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setDepth(this.frog.depth + 1)
+          .setScale(0.15 + Math.random() * 0.2)
+        scene.tweens.add({
+          targets: spark,
+          y: spark.y - this.frog.displayWidth * 0.35,
+          alpha: 0,
+          scale: 0,
+          duration: 900 + Math.random() * 500,
+          onComplete: () => spark.destroy(),
+        })
+      },
+    })
+  }
   private readonly loaded: Phaser.GameObjects.Image
   private readonly nextPreview: Phaser.GameObjects.Image
   /** Topun kurbağanın ağzında durduğu, merkeze olan uzaklık. */
@@ -106,6 +154,18 @@ export class Shooter {
       useHandCursor: true,
     })
     this.frog.on('pointerdown', () => this.swapHandler?.())
+
+    // Alive: a slow breath across the body (scaleX only — the firing recoil
+    // squashes scaleY, so the two never fight).
+    const baseX = this.frog.scaleX
+    scene.tweens.add({
+      targets: this.frog,
+      scaleX: { from: baseX * 0.985, to: baseX * 1.025 },
+      duration: 1500,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    })
 
     this.loaded = scene.add
       .image(x, y, TEX.marble(this.currentColor))

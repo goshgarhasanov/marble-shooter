@@ -1,3 +1,5 @@
+import { itemById } from '../core/shop'
+import { getEquippedMarbleSet } from '../profile'
 import { BALANCE } from '../core'
 import type { ThemeId } from '../core/levels'
 import { getSettings, type ColorMode } from '../settings'
@@ -264,5 +266,12 @@ export function marbleSymbolOf(color: number): MarbleSymbol {
 export function marbleVariantKey(): string {
   const { colorMode, symbols } = getSettings()
   const mode = colorMode === 'default' ? '' : `_${colorMode}`
-  return symbols ? `${mode}_s` : mode
+  const set = equippedMarbleStyle()
+  return (symbols ? `${mode}_s` : mode) + (set ? `_m${set}` : '')
+}
+
+/** Material of the equipped premium marble set; undefined = classic glass. */
+export function equippedMarbleStyle(): string | undefined {
+  const id = getEquippedMarbleSet()
+  return id ? itemById(id)?.marbleStyle : undefined
 }

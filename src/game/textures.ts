@@ -2,7 +2,8 @@ import Phaser from 'phaser'
 import { FROG_STYLES, paintAura, type FrogStyle, type FrogStyleId } from './frogStyles'
 import { BALANCE, type Vec2 } from '../core'
 import { mix, paintMarble, shade } from './paint'
-import { DEFAULT_THEME, marbleColorOf, marbleSymbolOf, marbleVariantKey, type Theme } from './theme'
+import { paintStyledMarble, type MarbleStyleId } from './marbleStyles'
+import { DEFAULT_THEME, equippedMarbleStyle, marbleColorOf, marbleSymbolOf, marbleVariantKey, type Theme } from './theme'
 import { RS } from './dpr'
 
 /**
@@ -46,6 +47,7 @@ export const TEX = {
   power: (kind: string) => `power_${kind}`,
   premiumFrog: (id: string) => `frog_p_${id}`,
   coin: 'coin',
+  gem: 'gem_icon',
 } as const
 
 function canvas(
@@ -80,7 +82,12 @@ function drawMarble(scene: Phaser.Scene, color: number): void {
   const ctx = canvas(scene, key, MARBLE_RES, MARBLE_RES)
   if (!ctx) return
 
-  paintMarble(ctx, MARBLE_RES, marbleColorOf(color), marbleSymbolOf(color))
+  const style = equippedMarbleStyle() as MarbleStyleId | undefined
+  if (style && style !== 'classic') {
+    paintStyledMarble(ctx, MARBLE_RES, marbleColorOf(color), marbleSymbolOf(color), style)
+  } else {
+    paintMarble(ctx, MARBLE_RES, marbleColorOf(color), marbleSymbolOf(color))
+  }
   commit(scene, key)
 }
 
@@ -926,6 +933,90 @@ export function createPremiumFrog(scene: Phaser.Scene, id: FrogStyleId): string 
   return TEX.premiumFrog(id)
 }
 
+/** 💎 Gem icon: a brilliant-cut diamond, top view tilted, cyan→violet. */
+function drawGemIcon(scene: Phaser.Scene): void {
+  const S = 128
+  const ctx = canvas(scene, TEX.gem, S, S)
+  if (!ctx) return
+  const c = S / 2
+  const top = S * 0.22
+  const girdle = S * 0.42
+  const bottom = S * 0.9
+  const w = S * 0.42
+  ctx.save()
+  ctx.shadowColor = 'rgba(120,220,255,0.9)'
+  ctx.shadowBlur = 14
+  // Crown (upper part).
+  const crown: Array<[number, number, number, number, number, number, string]> = [
+    [c - w, girdle, c - w * 0.55, top, c - w * 0.15, girdle, '#7ae6ff'],
+    [c - w * 0.55, top, c + w * 0.55, top, c, girdle, '#c9f6ff'],
+    [c - w * 0.55, top, c - w * 0.15, girdle, c, girdle, '#a5eeff'],
+    [c + w * 0.55, top, c, girdle, c + w * 0.15, girdle, '#8fd8ff'],
+    [c + w, girdle, c + w * 0.55, top, c + w * 0.15, girdle, '#5fb6ff'],
+  ]
+  // Pavilion (lower part).
+  const pav: Array<[number, number, number, number, number, number, string]> = [
+    [c - w, girdle, c - w * 0.15, girdle, c, bottom, '#4f9dff'],
+    [c - w * 0.15, girdle, c + w * 0.15, girdle, c, bottom, '#7f7cff'],
+    [c + w * 0.15, girdle, c + w, girdle, c, bottom, '#5a3fd6'],
+  ]
+  for (const [x1, y1, x2, y2, x3, y3, col] of [...crown, ...pav]) {
+    ctx.fillStyle = col
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.lineTo(x3, y3)
+    ctx.closePath()
+    ctx.fill()
+    ctx.shadowBlur = 0
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+  }
+  ctx.strokeStyle = 'rgba(20,30,80,0.8)'
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.moveTo(c - w, girdle)
+  ctx.lineTo(c - w * 0.55, top)
+  ctx.lineTo(c + w * 0.55, top)
+  ctx.lineTo(c + w, girdle)
+  ctx.lineTo(c, bottom)
+  ctx.closePath()
+  ctx.stroke()
+  // Sparkle.
+  ctx.fillStyle = '#ffffff'
+  ctx.beginPath()
+  const sx = c - w * 0.3
+  const sy = top + 8
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU
+    const r = i % 2 ? 3 : 13
+    ctx.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r)
+  }
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+  commit(scene, TEX.gem)
+}
+
+/** Shop preview: three marbles of one premium set in a row. */
+export function createMarbleSetPreview(scene: Phaser.Scene, style: string): string {
+  const key = `shop_marbles_${style}`
+  const size = 96
+  const ctx = canvas(scene, key, size * 3, size)
+  if (!ctx) return key
+  const colors = [BALANCE.colors[0], BALANCE.colors[1], BALANCE.colors[3]]
+  colors.forEach((color, i) => {
+    ctx.save()
+    ctx.translate(i * size, 0)
+    if (style === 'classic') paintMarble(ctx, size, color, 'none')
+    else paintStyledMarble(ctx, size, color, 'none', style as Exclude<MarbleStyleId, 'classic'>)
+    ctx.restore()
+  })
+  commit(scene, key)
+  return key
+}
+
 export function createAllTextures(scene: Phaser.Scene, theme?: Theme): void {
   for (const color of BALANCE.colors) drawMarble(scene, color)
   drawGlow(scene)
@@ -940,4 +1031,5 @@ export function createAllTextures(scene: Phaser.Scene, theme?: Theme): void {
   }
   drawPowerIcons(scene)
   drawCoin(scene)
+  drawGemIcon(scene)
 }

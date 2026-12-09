@@ -14,7 +14,8 @@
 
 import { BALANCE } from './balance'
 
-export type ItemKind = 'booster' | 'frogSkin'
+export type ItemKind = 'booster' | 'frogSkin' | 'marbleSet'
+export type Currency = 'coins' | 'gems'
 
 export interface ShopItem {
   id: string
@@ -26,6 +27,12 @@ export interface ShopItem {
   color?: number
   /** booster ise: bölüm başında ne yapıyor. */
   effect?: 'startBomb' | 'extraLife' | 'aimLine'
+  /** Price currency; coins when omitted. Premium items cost gems. */
+  currency?: Currency
+  /** Premium frog material (src/game/frogStyles.ts). */
+  frogStyle?: string
+  /** Marble set material (src/game/marbleStyles.ts). */
+  marbleStyle?: string
 }
 
 const { prices } = BALANCE.economy
@@ -104,6 +111,47 @@ export const CATALOG: readonly ShopItem[] = [
   },
 ]
 
+// --- Premium: paid in gems ---------------------------------------------
+const { gemPrices } = BALANCE.economy
+const premiumFrog = (id: string, price: number, color: number): ShopItem => ({
+  id: `frog_${id}`,
+  kind: 'frogSkin',
+  price,
+  currency: 'gems',
+  nameKey: `frog_${id}`,
+  color,
+  frogStyle: id,
+})
+const marbleSet = (id: string, price: number): ShopItem => ({
+  id: `marbles_${id}`,
+  kind: 'marbleSet',
+  price,
+  currency: 'gems',
+  nameKey: `marbles_${id}`,
+  marbleStyle: id,
+})
+
+export const PREMIUM: readonly ShopItem[] = [
+  premiumFrog('crystal', gemPrices.frogCrystal, 0x7fd6f5),
+  premiumFrog('magma', gemPrices.frogMagma, 0xff6a1a),
+  premiumFrog('cyber', gemPrices.frogCyber, 0x00e5ff),
+  premiumFrog('galaxy', gemPrices.frogGalaxy, 0x9b5de5),
+  premiumFrog('prism', gemPrices.frogPrism, 0xff8fe0),
+  premiumFrog('king', gemPrices.frogKing, 0xffd75e),
+  marbleSet('swirl', gemPrices.marblesSwirl),
+  marbleSet('pearl', gemPrices.marblesPearl),
+  marbleSet('chrome', gemPrices.marblesChrome),
+  marbleSet('neon', gemPrices.marblesNeon),
+  marbleSet('gem', gemPrices.marblesGem),
+  marbleSet('galaxy', gemPrices.marblesGalaxy),
+]
+
+export const FULL_CATALOG: readonly ShopItem[] = [...CATALOG, ...PREMIUM]
+
+export function isPremium(item: ShopItem): boolean {
+  return item.currency === 'gems'
+}
+
 export function itemById(id: string): ShopItem | undefined {
-  return CATALOG.find((item) => item.id === id)
+  return FULL_CATALOG.find((item) => item.id === id)
 }

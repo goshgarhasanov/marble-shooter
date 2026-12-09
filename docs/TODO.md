@@ -14,6 +14,7 @@ Keep this list in sync. Each finished item = version bump + CHANGELOG + tag.
    - Archetypes: graveyard, ruins, underwater, volcano, haunted castle, jungle temple, desert pyramids, ice cave, night city, mushroom forest, sky islands, coral reef, crystal cave, steampunk factory, cherry-blossom Japan, aurora tundra, swamp, space station, candy land, pirate cove.
    - Each archetype has parallax silhouette layers plus animated life: flames, bubbles, fish, bats, fog, lightning, rain, snow, lava, fireflies, aurora.
    - `levelTheme` picks archetype and variant per level, so no two levels share both.
+2b. **Main menu: Egyptian mood**: pyramids, mummies in the background, an ancient/hieroglyph-style title font (Greek/Egyptian feel), sand, torches, a sun disc. This is the first impression.
 3. **Graphics "4K, 3D-like"**: the user says the graphics are not good. Needed:
    - Deeper 3D marble shading (specular highlight, reflection map, rim light, cast shadow on the track).
    - A 3D track with bevel and depth plus ambient occlusion; a 3D frog.

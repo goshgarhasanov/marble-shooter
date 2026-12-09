@@ -148,6 +148,25 @@ type Dict = {
   owned: string
   notEnoughCoins: string
   shopAllOwned: string
+  frogsTab: string
+  marblesTab: string
+  premium: string
+  notEnoughGems: string
+  classicMarbles: string
+  frog_crystal: string
+  frog_magma: string
+  frog_cyber: string
+  frog_galaxy: string
+  frog_prism: string
+  frog_king: string
+  marbles_swirl: string
+  marbles_pearl: string
+  marbles_chrome: string
+  marbles_neon: string
+  marbles_gem: string
+  marbles_galaxy: string
+  gemsEarned: string
+  playerId: string
   // Daily missions and login calendar ({n} = target)
   missions: string
   missionDone: string
@@ -283,6 +302,25 @@ const STRINGS: Record<Locale, Dict> = {
     owned: 'Elinde',
     notEnoughCoins: 'Yetersiz para',
     shopAllOwned: 'Hepsi senin!',
+    frogsTab: 'KURBAĞALAR',
+    marblesTab: 'TOPLAR',
+    premium: 'PREMIUM',
+    notEnoughGems: 'Yetersiz elmas',
+    classicMarbles: 'Klasik Cam',
+    frog_crystal: 'Kristal',
+    frog_magma: 'Magma',
+    frog_cyber: 'Siber',
+    frog_galaxy: 'Galaksi',
+    frog_prism: 'Prizma',
+    frog_king: 'Kral',
+    marbles_swirl: 'Kedi Gözü',
+    marbles_pearl: 'İnci',
+    marbles_chrome: 'Krom',
+    marbles_neon: 'Neon',
+    marbles_gem: 'Mücevher',
+    marbles_galaxy: 'Galaksi',
+    gemsEarned: '+{n} elmas!',
+    playerId: 'Oyuncu kimliği',
     missions: 'GÖREVLER',
     missionDone: 'GÖREV TAMAM',
     claim: 'AL',
@@ -415,6 +453,25 @@ const STRINGS: Record<Locale, Dict> = {
     owned: 'Əlində',
     notEnoughCoins: 'Pul çatmır',
     shopAllOwned: 'Hamısı sənindir!',
+    frogsTab: 'QURBAĞALAR',
+    marblesTab: 'TOPLAR',
+    premium: 'PREMİUM',
+    notEnoughGems: 'Almaz çatmır',
+    classicMarbles: 'Klassik Şüşə',
+    frog_crystal: 'Kristal',
+    frog_magma: 'Maqma',
+    frog_cyber: 'Kiber',
+    frog_galaxy: 'Qalaktika',
+    frog_prism: 'Prizma',
+    frog_king: 'Kral',
+    marbles_swirl: 'Pişik Gözü',
+    marbles_pearl: 'İnci',
+    marbles_chrome: 'Xrom',
+    marbles_neon: 'Neon',
+    marbles_gem: 'Cəvahir',
+    marbles_galaxy: 'Qalaktika',
+    gemsEarned: '+{n} almaz!',
+    playerId: 'Oyunçu ID',
     missions: 'TAPŞIRIQLAR',
     missionDone: 'TAPŞIRIQ TAMAM',
     claim: 'AL',
@@ -547,6 +604,25 @@ const STRINGS: Record<Locale, Dict> = {
     owned: 'В наличии',
     notEnoughCoins: 'Не хватает монет',
     shopAllOwned: 'Всё уже твоё!',
+    frogsTab: 'ЛЯГУШКИ',
+    marblesTab: 'ШАРИКИ',
+    premium: 'ПРЕМИУМ',
+    notEnoughGems: 'Не хватает кристаллов',
+    classicMarbles: 'Классика',
+    frog_crystal: 'Кристалл',
+    frog_magma: 'Магма',
+    frog_cyber: 'Кибер',
+    frog_galaxy: 'Галактика',
+    frog_prism: 'Призма',
+    frog_king: 'Король',
+    marbles_swirl: 'Кошачий глаз',
+    marbles_pearl: 'Жемчуг',
+    marbles_chrome: 'Хром',
+    marbles_neon: 'Неон',
+    marbles_gem: 'Самоцвет',
+    marbles_galaxy: 'Галактика',
+    gemsEarned: '+{n} кристаллов!',
+    playerId: 'ID игрока',
     missions: 'ЗАДАНИЯ',
     missionDone: 'ЗАДАНИЕ ВЫПОЛНЕНО',
     claim: 'ЗАБРАТЬ',
@@ -679,6 +755,25 @@ const STRINGS: Record<Locale, Dict> = {
     owned: 'Owned',
     notEnoughCoins: 'Not enough coins',
     shopAllOwned: 'Everything is yours!',
+    frogsTab: 'FROGS',
+    marblesTab: 'MARBLES',
+    premium: 'PREMIUM',
+    notEnoughGems: 'Not enough gems',
+    classicMarbles: 'Classic Glass',
+    frog_crystal: 'Crystal',
+    frog_magma: 'Magma',
+    frog_cyber: 'Cyber',
+    frog_galaxy: 'Galaxy',
+    frog_prism: 'Prism',
+    frog_king: 'King',
+    marbles_swirl: "Cat's Eye",
+    marbles_pearl: 'Pearl',
+    marbles_chrome: 'Chrome',
+    marbles_neon: 'Neon',
+    marbles_gem: 'Jewel',
+    marbles_galaxy: 'Galaxy',
+    gemsEarned: '+{n} gems!',
+    playerId: 'Player ID',
     missions: 'MISSIONS',
     missionDone: 'MISSION DONE',
     claim: 'CLAIM',

@@ -21,10 +21,11 @@ const TIMEOUT_MS = 8000
 export interface ServerProfile {
   name: string
   coins: number
+  gems: number
   levelReached: number
   stats: Profile['stats']
   owned: string[]
-  equipped: { frogSkin?: string }
+  equipped: { frogSkin?: string; marbleSet?: string }
   inventory: Record<string, number>
   levelStars: Record<number, number>
   missions: ServerMissions
@@ -45,6 +46,7 @@ function apply(p: ServerProfile | undefined): void {
     levelReached: p.levelReached,
     levelStars: p.levelStars,
     coins: p.coins,
+    gems: p.gems,
     owned: p.owned,
     equipped: p.equipped,
     inventory: p.inventory,
@@ -163,6 +165,8 @@ export function doubleLastRun(): void {
 export const buy = (itemId: string): void => void (SERVER_MODE && call('POST', '/shop/buy', { itemId }))
 export const equip = (itemId: string | undefined): void =>
   void (SERVER_MODE && call('POST', '/shop/equip', { itemId: itemId ?? null }))
+export const equipMarbles = (itemId: string | undefined): void =>
+  void (SERVER_MODE && call('POST', '/shop/equip-marbles', { itemId: itemId ?? null }))
 export const claimMission = (index: number): void => void (SERVER_MODE && call('POST', `/missions/${index}/claim`))
 export const claimBonus = (): void => void (SERVER_MODE && call('POST', '/missions/bonus'))
 export const claimDaily = (): void => void (SERVER_MODE && call('POST', '/daily/claim'))

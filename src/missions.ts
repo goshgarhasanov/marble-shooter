@@ -11,7 +11,8 @@ import {
   type MissionDef,
   type RunTally,
 } from './core/missions'
-import { getLevelReached } from './profile'
+import { BALANCE } from './core/balance'
+import { creditGems, getLevelReached } from './profile'
 import * as storage from './storage'
 import { addCoins } from './wallet'
 
@@ -120,6 +121,7 @@ export function claimAllDoneBonus(): number {
   const s = load()
   s.bonusClaimed = true
   addCoins(ALL_DONE_BONUS)
+  creditGems(BALANCE.economy.gems.allMissionsBonus)
   persist()
   return ALL_DONE_BONUS
 }
@@ -176,10 +178,11 @@ export function replaceMissions(m: ServerMissions | undefined, daily: { day: num
 export function claimDaily(): number {
   const s = load()
   if (s.lastDailyDay === s.day) return 0
-  const { coins } = dailyReward(s.dailyClaims)
+  const { coins, day } = dailyReward(s.dailyClaims)
   s.dailyClaims++
   s.lastDailyDay = s.day
   addCoins(coins)
+  if (day === 7) creditGems(BALANCE.economy.gems.dailyDay7)
   persist()
   return coins
 }

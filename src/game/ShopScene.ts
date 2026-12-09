@@ -1,13 +1,32 @@
 import Phaser from 'phaser'
 import { Audio } from '../audio'
 import { BALANCE } from '../core'
-import { CATALOG, type ItemKind, type ShopItem } from '../core/shop'
+import { CATALOG, FULL_CATALOG, isPremium, type ItemKind, type ShopItem } from '../core/shop'
 import { getLocale, t } from '../i18n'
-import { addItem, equipSkin, getEquippedSkin, getItemCount, grantItem, isOwned } from '../profile'
+import {
+  addItem,
+  debitGems,
+  equipMarbleSet,
+  equipSkin,
+  getEquippedMarbleSet,
+  getEquippedSkin,
+  getGems,
+  getItemCount,
+  grantItem,
+  isOwned,
+} from '../profile'
 import { coins, onCoinsChanged, spendCoins } from '../wallet'
 import * as net from '../net/server'
 import { layoutOf, onResize, type Layout } from './layout'
-import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
+import type { FrogStyleId } from './frogStyles'
+import {
+  createAllTextures,
+  createMarbleSetPreview,
+  createPremiumFrog,
+  drawBackground,
+  frogCursorCss,
+  TEX,
+} from './textures'
 import { DEFAULT_THEME } from './theme'
 import {
   appear,
@@ -39,6 +58,17 @@ import {
 /** Kart ölçüleri (ölçeklenmemiş). */
 const BOOSTER_ROW_H = 120
 const CARD_GAP = 12
+/** Collection cards per page (frogs / marbles). */
+const PER_PAGE = 6
+/** Pseudo item: going back to the classic glass marbles. */
+const CLASSIC_MARBLES: ShopItem = {
+  id: 'marbles_classic',
+  kind: 'marbleSet',
+  price: 0,
+  nameKey: 'classicMarbles',
+  marbleStyle: 'classic',
+}
+const PREMIUM_TINT = 0xb56cff
 
 /** Booster açıklamaları — anahtarlar katalog kimlikleriyle aynı. */
 const BOOSTER_DESC: Record<string, Parameters<typeof t>[0]> = {
@@ -72,6 +102,9 @@ export class ShopScene extends Phaser.Scene {
   private refreshers: Array<() => void> = []
 
   private coinText?: Phaser.GameObjects.Text
+  private gemText?: Phaser.GameObjects.Text
+  /** Open page per collection tab. */
+  private pages: Partial<Record<ItemKind, number>> = {}
   private tabs: Array<{ kind: ItemKind; setActive(value: boolean): void }> = []
 
   constructor() {
@@ -131,11 +164,13 @@ export class ShopScene extends Phaser.Scene {
       .setDepth(10)
 
     const balance = this.buildCoinBadge(right, headY, l.ui)
+    const gemBadge = this.buildGemBadge(right - balance.getBounds().width - 10 * l.ui, headY, l.ui)
 
     // Bakiye cüzdanı dinliyor: satın alma, ödüllü reklam ya da başka bir
     // sahnenin yazdığı coin anında burada görünür.
     const off = onCoinsChanged((value) => {
       this.coinText?.setText(value.toLocaleString(getLocale()))
+      this.gemText?.setText(getGems().toLocaleString(getLocale()))
       this.bump(balance)
       this.refreshAll()
     })
@@ -143,12 +178,13 @@ export class ShopScene extends Phaser.Scene {
 
     // --- Sekmeler ---
     const tabsY = headY + 44 * l.ui
-    const tabW = (this.panelW - 10 * l.ui) / 2
+    const tabW = (this.panelW - 20 * l.ui) / 3
     const tabH = 42 * l.ui
 
     const tabDefs: Array<[ItemKind, string]> = [
       ['booster', t('boosters')],
-      ['frogSkin', t('frogSkins')],
+      ['frogSkin', t('frogsTab')],
+      ['marbleSet', t('marblesTab')],
     ]
     const tabParts = tabDefs.map(([kind, label], i) => {
       const tab = this.makeTab(
@@ -169,7 +205,7 @@ export class ShopScene extends Phaser.Scene {
 
     this.showTab(this.tab)
 
-    appear(this, [title, balance], { delay: 0, step: 50, dy: -16 })
+    appear(this, [title, gemBadge, balance], { delay: 0, step: 50, dy: -16 })
     appear(this, tabParts, { delay: 120, step: 60, dy: 14 })
     appear(this, [back.container], { delay: 420, dy: 18 })
 
@@ -208,6 +244,30 @@ export class ShopScene extends Phaser.Scene {
     const container = this.add.container(right - w / 2, y, [bg, icon, text]).setDepth(10)
     countUp(this, text, value, (v) => v.toLocaleString(getLocale()), { delay: 180, duration: 700 })
     return container
+  }
+
+  /** 💎 balance, right-aligned at `right`. */
+  private buildGemBadge(right: number, y: number, ui: number): Phaser.GameObjects.Container {
+    const value = getGems()
+    const text = this.add
+      .text(0, 0, value.toLocaleString(getLocale()), {
+        fontFamily: FONT,
+        fontSize: `${Math.round(22 * ui)}px`,
+        fontStyle: 'bold',
+        color: '#bfe9ff',
+      })
+      .setOrigin(0, 0.5)
+    this.gemText = text
+    const iconSize = 26 * ui
+    const padX = 12 * ui
+    const w = Math.round(Math.max(text.width, 30 * ui) + iconSize + padX * 2)
+    const h = Math.round(38 * ui)
+    const key = `shop_gem_${w}x${h}`
+    panelTexture(this, key, w, h, PREMIUM_TINT, { radius: Math.round(10 * ui) })
+    const bg = this.add.image(0, 0, key)
+    const icon = this.add.image(-w / 2 + padX + iconSize / 2, 0, TEX.gem).setDisplaySize(iconSize, iconSize)
+    text.setPosition(-w / 2 + padX + iconSize + 6 * ui, 0)
+    return this.add.container(right - w / 2, y, [bg, icon, text]).setDepth(10)
   }
 
   /**
@@ -300,7 +360,7 @@ export class ShopScene extends Phaser.Scene {
     this.content = content
 
     const cards =
-      kind === 'booster' ? this.buildBoosterList(l, content) : this.buildSkinGrid(l, content)
+      kind === 'booster' ? this.buildBoosterList(l, content) : this.buildCollectionGrid(l, content, kind)
 
     appear(this, cards, { delay: 40, step: 55, dy: 18, duration: 280 })
     this.refreshAll()
@@ -444,26 +504,39 @@ export class ShopScene extends Phaser.Scene {
     return card
   }
 
-  /** Kurbağa derileri: kart ızgarası — burada asıl bilgi RENK. */
-  private buildSkinGrid(l: Layout, parent: Phaser.GameObjects.Container): Phaser.GameObjects.Container[] {
-    const items = CATALOG.filter((item) => item.kind === 'frogSkin')
-    const cols = l.isPortrait || l.w < 720 ? 2 : 3
-    const rows = Math.ceil(items.length / cols)
-    const gap = CARD_GAP * l.ui
+  /**
+   * Frogs / marble sets: a paged card grid. Coin items first, premium (gem)
+   * items after them — the cheap shelf at eye level, the treasure further in.
+   */
+  private buildCollectionGrid(
+    l: Layout,
+    parent: Phaser.GameObjects.Container,
+    kind: ItemKind,
+  ): Phaser.GameObjects.Container[] {
+    const all = [
+      ...(kind === 'marbleSet' ? [CLASSIC_MARBLES] : []),
+      ...FULL_CATALOG.filter((item) => item.kind === kind),
+    ]
+    const pageCount = Math.max(1, Math.ceil(all.length / PER_PAGE))
+    const page = Phaser.Math.Clamp(this.pages[kind] ?? 0, 0, pageCount - 1)
+    this.pages[kind] = page
+    const items = all.slice(page * PER_PAGE, (page + 1) * PER_PAGE)
 
-    const avail = this.contentBottom - this.contentTop
+    const cols = l.isPortrait || l.w < 720 ? 2 : 3
+    const rows = Math.ceil(PER_PAGE / cols)
+    const gap = CARD_GAP * l.ui
+    const navH = pageCount > 1 ? 44 * l.ui : 0
+
+    const avail = this.contentBottom - this.contentTop - navH
     const cw = (this.panelW - gap * (cols - 1)) / cols
-    // Sabit bir piksel tavanı yok: dikey telefonda kart 118 px'e sıkışıyor,
-    // fiyat ile düğme üst üste biniyordu. Sınır yalnızca ızgaranın kendisi.
     const ch = Math.min((avail - gap * (rows - 1)) / rows, cw * 1.15)
 
     const gridH = ch * rows + gap * (rows - 1)
     const startX = l.w / 2 - this.panelW / 2 + cw / 2
-    const gridSlack = Math.min(Math.max(0, (avail - gridH) / 2), 24 * l.ui)
-    const startY = this.contentTop + gridSlack + ch / 2
+    const startY = this.contentTop + ch / 2
 
     const cards = items.map((item, i) => {
-      const card = this.skinCard(
+      const card = this.collectionCard(
         item,
         startX + (i % cols) * (cw + gap),
         startY + Math.floor(i / cols) * (ch + gap),
@@ -474,26 +547,35 @@ export class ShopScene extends Phaser.Scene {
       return card
     })
 
-    // Alacak bir şey kalmadığında ızgara aynen duruyor (deriler kuşanılabilir
-    // kalmalı), ama ekran bunu SÖYLÜYOR — sessiz bir mağaza bozuk görünür.
-    if (items.every((item) => isOwned(item.id))) {
-      const note = this.add
-        .text(l.w / 2, Math.min(startY + gridH / 2 + 18 * l.ui, this.contentBottom - 8 * l.ui), t('shopAllOwned'), {
+    if (pageCount > 1) {
+      const y = this.contentTop + gridH + navH / 2 + 4 * l.ui
+      const label = this.add
+        .text(l.w / 2, y, `${page + 1} / ${pageCount}`, {
           fontFamily: FONT,
-          fontSize: `${Math.round(16 * l.ui)}px`,
+          fontSize: `${Math.round(18 * l.ui)}px`,
           fontStyle: 'bold',
-          color: PALETTE.gold,
+          color: PALETTE.text,
         })
         .setOrigin(0.5)
-      parent.add(note)
-      cards.push(note as unknown as Phaser.GameObjects.Container)
+      const go = (d: number) => () => {
+        this.pages[kind] = (page + d + pageCount) % pageCount
+        this.showTab(kind)
+      }
+      const bw = 64 * l.ui
+      const prev = makeButton(this, l.w / 2 - 90 * l.ui, y, bw, 36 * l.ui, '◀', go(-1), {
+        fontSize: Math.round(18 * l.ui),
+      })
+      const next = makeButton(this, l.w / 2 + 90 * l.ui, y, bw, 36 * l.ui, '▶', go(1), {
+        fontSize: Math.round(18 * l.ui),
+      })
+      parent.add([label, prev.container, next.container])
+      cards.push(prev.container, next.container)
     }
-
     return cards
   }
 
-  /** Tek deri kartı: kurbağanın kendisi, adı, fiyatı ve durum düğmesi. */
-  private skinCard(
+  /** One collection card: preview, name, price (coins or gems) and a state button. */
+  private collectionCard(
     item: ShopItem,
     x: number,
     y: number,
@@ -503,9 +585,10 @@ export class ShopScene extends Phaser.Scene {
     // Yazı ölçeği ekranın değil KARTIN boyutundan geliyor: dikey telefonda
     // `l.ui` 0,62'ye düşüyor ve koca kartın içindeki ad 10 px kalıyordu.
     const ui = Phaser.Math.Clamp(h / 175, 0.78, 1.3)
-    const color = item.color ?? DEFAULT_THEME.frog
-    const key = `shop_card_${Math.round(w)}x${Math.round(h)}`
-    panelTexture(this, key, w, h, PALETTE.borderInt, { radius: 14 })
+    const premium = isPremium(item)
+    const color = item.color ?? (premium ? PREMIUM_TINT : DEFAULT_THEME.frog)
+    const key = `shop_card_${premium ? 'p' : 'n'}_${Math.round(w)}x${Math.round(h)}`
+    panelTexture(this, key, w, h, premium ? PREMIUM_TINT : PALETTE.borderInt, { radius: 14 })
 
     const bg = this.add.image(0, 0, key)
 
@@ -516,17 +599,26 @@ export class ShopScene extends Phaser.Scene {
       .setDisplaySize(w * 0.8, h * 0.56)
       .setTint(color)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.14)
+      .setAlpha(premium ? 0.3 : 0.14)
+    if (premium && !reducedMotion()) {
+      this.tweens.add({ targets: halo, alpha: 0.12, duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
+    }
 
-    const frogSize = Math.min(w * 0.44, h * 0.34)
-    const frog = this.add
-      .image(0, -h * 0.3, TEX.frogOf(color))
-      .setDisplaySize(frogSize, frogSize)
+    const isMarbles = item.kind === 'marbleSet'
+    const frogSize = Math.min(w * 0.56, h * 0.44)
+    const previewKey = isMarbles
+      ? createMarbleSetPreview(this, item.marbleStyle ?? 'classic')
+      : item.frogStyle
+        ? createPremiumFrog(this, item.frogStyle as FrogStyleId)
+        : TEX.frogOf(color)
+    const frog = this.add.image(0, -h * 0.25, previewKey)
+    if (isMarbles) frog.setDisplaySize(Math.min(w * 0.8, h * 0.75), Math.min(w * 0.8, h * 0.75) / 3)
+    else frog.setDisplaySize(frogSize, frogSize)
     // Zıplama animasyonunun geri döneceği ölçek; bkz. `bump`.
     const frogBase = frog.scale
 
     const name = this.add
-      .text(0, -h * 0.05, t(item.nameKey as Parameters<typeof t>[0]), {
+      .text(0, h * 0.02, t(item.nameKey as Parameters<typeof t>[0]), {
         fontFamily: FONT,
         fontSize: `${Math.round(17 * ui)}px`,
         fontStyle: 'bold',
@@ -535,7 +627,17 @@ export class ShopScene extends Phaser.Scene {
       .setOrigin(0.5)
     if (name.width > w - 16) name.setScale((w - 16) / name.width)
 
-    const price = this.priceTag(0, h * 0.1, item.price, ui)
+    const price = this.priceTag(0, h * 0.14, item.price, ui, premium ? TEX.gem : TEX.coin)
+    const ribbon = this.add
+      .text(-w / 2 + 10 * ui, -h / 2 + 8 * ui, `★ ${t('premium')}`, {
+        fontFamily: FONT,
+        fontSize: `${Math.round(11 * ui)}px`,
+        fontStyle: 'bold',
+        color: '#ffe9ff',
+        backgroundColor: '#7a2fc2',
+        padding: { x: 5, y: 2 },
+      })
+      .setVisible(premium)
 
     const button = makeButton(
       this,
@@ -544,14 +646,14 @@ export class ShopScene extends Phaser.Scene {
       w - 22 * ui,
       Math.min(32 * ui, h * 0.2),
       t('buy'),
-      () => this.buySkin(item, frog, frogBase),
+      () => this.buyCollectible(item, frog, frogBase),
       { fontSize: Math.round(15 * ui) },
     )
 
     // Uyarı fiyatın DEĞİL, düğmenin üstünde: iki satır aynı yere yazılınca
     // üst üste biniyorlardı.
     const reason = this.add
-      .text(0, h * 0.23, t('notEnoughCoins'), {
+      .text(0, h * 0.245, premium ? t('notEnoughGems') : t('notEnoughCoins'), {
         fontFamily: FONT,
         fontSize: `${Math.round(12 * ui)}px`,
         color: PALETTE.red,
@@ -567,12 +669,15 @@ export class ShopScene extends Phaser.Scene {
       price.container,
       reason,
       button.container,
+      ribbon,
     ])
 
     this.refreshers.push(() => {
-      const owned = isOwned(item.id)
-      const equipped = getEquippedSkin() === item.id
-      const affordable = coins() >= item.price
+      const owned = item.price === 0 || isOwned(item.id)
+      const equipped = isMarbles
+        ? (getEquippedMarbleSet() ?? CLASSIC_MARBLES.id) === item.id
+        : getEquippedSkin() === item.id
+      const affordable = (premium ? getGems() : coins()) >= item.price
 
       button.setLabel(equipped ? t('equipped') : owned ? t('equip') : t('buy'))
       button.setEnabled(!equipped && (owned || affordable))
@@ -613,6 +718,7 @@ export class ShopScene extends Phaser.Scene {
     y: number,
     value: number,
     ui: number,
+    iconKey: string = TEX.coin,
   ): { container: Phaser.GameObjects.Container } {
     const size = 18 * ui
     const text = this.add
@@ -626,7 +732,7 @@ export class ShopScene extends Phaser.Scene {
 
     const total = size + 5 * ui + text.width
     const startX = -total / 2
-    const icon = this.add.image(startX + size / 2, 0, TEX.coin).setDisplaySize(size, size)
+    const icon = this.add.image(startX + size / 2, 0, iconKey).setDisplaySize(size, size)
     text.setPosition(startX + size + 5 * ui, 0)
 
     return { container: this.add.container(x, y, [icon, text]) }
@@ -641,23 +747,32 @@ export class ShopScene extends Phaser.Scene {
     this.refreshAll()
   }
 
-  private buySkin(item: ShopItem, frog: Phaser.GameObjects.Image, frogBase: number): void {
-    if (isOwned(item.id)) {
-      equipSkin(item.id)
-      net.equip(item.id)
+  private buyCollectible(item: ShopItem, frog: Phaser.GameObjects.Image, frogBase: number): void {
+    const equip = (): void => {
+      if (item.kind === 'marbleSet') {
+        const id = item.id === CLASSIC_MARBLES.id ? undefined : item.id
+        equipMarbleSet(id)
+        net.equipMarbles(id)
+      } else {
+        equipSkin(item.id)
+        net.equip(item.id)
+      }
+    }
+    if (item.price === 0 || isOwned(item.id)) {
+      equip()
       this.bump(frog, frogBase)
       this.refreshAll()
       return
     }
 
-    if (!spendCoins(item.price)) return
+    const paid = isPremium(item) ? debitGems(item.price) : spendCoins(item.price)
+    if (!paid) return
     grantItem(item.id)
     net.buy(item.id)
-    net.equip(item.id)
-    // Yeni alınan deri hemen kuşanılıyor: satın almanın karşılığı bir sonraki
-    // tıklamada değil, o anda görünmeli.
-    equipSkin(item.id)
+    // Bought = worn at once: the reward must show the moment you pay.
+    equip()
     Audio.get().sfx.win()
+    if (isPremium(item)) this.cameras.main.flash(260, 200, 140, 255)
     this.bump(frog, frogBase)
     this.refreshAll()
   }

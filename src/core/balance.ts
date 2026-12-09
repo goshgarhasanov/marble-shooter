@@ -85,6 +85,34 @@ export const BALANCE = {
     /** Ödüllü reklam "coin'i ikiye katla": kazancın bu katı kadar olur. */
     rewardedMultiplier: 2,
 
+    /**
+     * Gems 💎 — the rare currency. Earned only by achieving things, never by
+     * grinding: first 3-star clear of a level, the all-missions bonus, the
+     * 7th login day and every achievement. ~300+ reachable over 100 levels,
+     * so the whole premium shelf is a long-term collection goal.
+     */
+    gems: {
+      firstThreeStars: 1,
+      allMissionsBonus: 1,
+      dailyDay7: 5,
+      perAchievement: 1,
+    },
+    /** Premium prices in gems. */
+    gemPrices: {
+      frogCrystal: 15,
+      frogMagma: 20,
+      frogCyber: 25,
+      frogGalaxy: 30,
+      frogPrism: 40,
+      frogKing: 60,
+      marblesSwirl: 10,
+      marblesPearl: 12,
+      marblesChrome: 15,
+      marblesNeon: 20,
+      marblesGem: 25,
+      marblesGalaxy: 30,
+    },
+
     /** Mağaza fiyatları — anahtarlar `src/core/shop.ts` ürün kimlikleri. */
     prices: {
       aimLine: 40,
