@@ -3,9 +3,10 @@
  * patlatılırsa güç devreye girer. Süresi dolarsa top normale döner —
  * yani oyuncu onu zamanında vurmak zorunda.
  */
-export type PowerUp = 'bomb' | 'slow' | 'backwards' | 'accuracy'
+/** `lightning` clears every marble of the struck colour (Zuma's lightning ball). */
+export type PowerUp = 'bomb' | 'slow' | 'backwards' | 'accuracy' | 'lightning'
 
-export const POWER_UPS: readonly PowerUp[] = ['bomb', 'slow', 'backwards', 'accuracy']
+export const POWER_UPS: readonly PowerUp[] = ['bomb', 'slow', 'backwards', 'accuracy', 'lightning']
 
 export const POWER_CONFIG = {
   /** Güç topunun normale dönmeden önce ekranda kalma süresi (sn). */

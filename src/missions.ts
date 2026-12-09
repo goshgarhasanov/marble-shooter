@@ -1,0 +1,159 @@
+/**
+ * Daily missions and login calendar: persistence and payouts.
+ * The rules live in `src/core/missions.ts`.
+ */
+import {
+  ALL_DONE_BONUS,
+  advance,
+  dailyReward,
+  dayKey,
+  missionsFor,
+  type MissionDef,
+  type RunTally,
+} from './core/missions'
+import { getLevelReached } from './profile'
+import * as storage from './storage'
+import { addCoins } from './wallet'
+
+const KEY = 'ms.missions'
+
+export interface MissionState extends MissionDef {
+  progress: number
+  claimed: boolean
+}
+
+interface Saved {
+  day: string
+  missions: MissionState[]
+  bonusClaimed: boolean
+  /** Login calendar. */
+  dailyClaims: number
+  lastDailyDay: string | null
+}
+
+let cache: Saved | null = null
+let clock: () => Date = () => new Date()
+
+/** Tests only: freeze the clock. */
+export function setClock(fn: () => Date): void {
+  clock = fn
+  cache = null
+}
+
+function fresh(day: string, prev?: Saved): Saved {
+  return {
+    day,
+    missions: missionsFor(day, getLevelReached()).map((m) => ({ ...m, progress: 0, claimed: false })),
+    bonusClaimed: false,
+    dailyClaims: prev?.dailyClaims ?? 0,
+    lastDailyDay: prev?.lastDailyDay ?? null,
+  }
+}
+
+function load(): Saved {
+  const today = dayKey(clock())
+  if (cache && cache.day === today) return cache
+
+  let saved: Saved | null = null
+  try {
+    const raw = storage.getItem(KEY)
+    if (raw) saved = JSON.parse(raw) as Saved
+  } catch {
+    saved = null
+  }
+
+  if (!saved || !Array.isArray(saved.missions)) saved = fresh(today)
+  else if (saved.day !== today) saved = fresh(today, saved)
+
+  saved.dailyClaims = Math.max(0, Math.floor(Number(saved.dailyClaims) || 0))
+  cache = saved
+  persist()
+  return saved
+}
+
+function persist(): void {
+  if (cache) storage.setItem(KEY, JSON.stringify(cache))
+}
+
+export function dailyMissions(): readonly MissionState[] {
+  return load().missions
+}
+
+export function isDone(m: MissionState): boolean {
+  return m.progress >= m.target
+}
+
+/**
+ * Feed a finished level into the missions. Returns the missions that became
+ * complete with this run, so the game can celebrate them.
+ */
+export function recordMissionRun(run: RunTally): MissionState[] {
+  const s = load()
+  const completed: MissionState[] = []
+  for (const m of s.missions) {
+    const before = isDone(m)
+    m.progress = Math.min(m.target, advance(m.kind, m.progress, run))
+    if (!before && isDone(m)) completed.push(m)
+  }
+  persist()
+  return completed
+}
+
+/** Pays a finished mission's reward. Returns coins paid (0 if not claimable). */
+export function claimMission(index: number): number {
+  const s = load()
+  const m = s.missions[index]
+  if (!m || m.claimed || !isDone(m)) return 0
+  m.claimed = true
+  addCoins(m.reward)
+  persist()
+  return m.reward
+}
+
+export function allDoneBonusAvailable(): boolean {
+  const s = load()
+  return !s.bonusClaimed && s.missions.every((m) => m.claimed)
+}
+
+export function claimAllDoneBonus(): number {
+  if (!allDoneBonusAvailable()) return 0
+  const s = load()
+  s.bonusClaimed = true
+  addCoins(ALL_DONE_BONUS)
+  persist()
+  return ALL_DONE_BONUS
+}
+
+/** Missions waiting to be claimed (drives the menu badge). */
+export function claimableCount(): number {
+  const s = load()
+  let n = s.missions.filter((m) => isDone(m) && !m.claimed).length
+  if (allDoneBonusAvailable()) n++
+  return n
+}
+
+// ------------------------------------------------------------ login calendar
+
+export function dailyAvailable(): boolean {
+  const s = load()
+  return s.lastDailyDay !== s.day
+}
+
+/** Today's calendar slot, whether claimed yet or not. */
+export function dailyInfo(): { day: number; coins: number; claimedToday: boolean } {
+  const s = load()
+  const claimedToday = s.lastDailyDay === s.day
+  const r = dailyReward(claimedToday ? s.dailyClaims - 1 : s.dailyClaims)
+  return { ...r, claimedToday }
+}
+
+export function claimDaily(): number {
+  const s = load()
+  if (s.lastDailyDay === s.day) return 0
+  const { coins } = dailyReward(s.dailyClaims)
+  s.dailyClaims++
+  s.lastDailyDay = s.day
+  addCoins(coins)
+  persist()
+  return coins
+}

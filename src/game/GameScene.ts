@@ -26,10 +26,12 @@ import {
   getBestScore,
   getEquippedSkin,
   getItemCount,
+  getProfile,
   recordGame,
   setLevelReached,
 } from '../profile'
 import { addCoins } from '../wallet'
+import { recordMissionRun } from '../missions'
 import { ChainView } from './ChainView'
 import { Fx, reducedMotion } from './Fx'
 import { Hud } from './Hud'
@@ -46,7 +48,7 @@ import {
   TEX,
 } from './textures'
 import { levelTheme, themeOf, type Theme } from './theme'
-import { twinkles } from './ui'
+import { FONT, twinkles } from './ui'
 import { livelyBackdrop } from './backdrop'
 
 /**
@@ -77,12 +79,41 @@ const FALLBACK_COLORS = BALANCE.colors.slice(0, 5)
  * ORAN olarak taşınıyor: yeni yolun uzunluğu farklı, ama zincirin yolun
  * neresinde olduğu — yani oyuncunun ne kadar hayatta kaldığı — aynı kalmalı.
  */
+/**
+ * Hidden assist after repeated failures on the same level (dynamic
+ * difficulty). Kept moderate and invisible: each failure slows the chain by
+ * 6%, never more than 18%, and the first win resets it. Research on DDA
+ * warns that a visible or large rubber-band feels unfair.
+ */
+const assist = { level: 0, fails: 0 }
+const ASSIST_STEP = 0.06
+const ASSIST_MAX = 0.18
+
+function assistFactor(level: number): number {
+  if (assist.level !== level) return 1
+  return 1 - Math.min(ASSIST_MAX, assist.fails * ASSIST_STEP)
+}
+
+function noteResult(level: number, won: boolean): void {
+  if (won) {
+    assist.level = 0
+    assist.fails = 0
+    return
+  }
+  if (assist.level !== level) {
+    assist.level = level
+    assist.fails = 0
+  }
+  assist.fails++
+}
+
 interface RunStats {
   ballsPopped: number
   longestCombo: number
   longestStreak: number
   powerUpsUsed: number
   coinsCollected: number
+  gapShots: number
   startedAt: number
 }
 
@@ -184,6 +215,7 @@ export class GameScene extends Phaser.Scene {
     longestStreak: 0,
     powerUpsUsed: 0,
     coinsCollected: 0,
+    gapShots: 0,
     startedAt: 0,
   }
 
@@ -263,6 +295,7 @@ export class GameScene extends Phaser.Scene {
       longestStreak: 0,
       powerUpsUsed: 0,
       coinsCollected: 0,
+      gapShots: 0,
       startedAt: this.time.now,
     }
     this.dangerActive = false
@@ -273,7 +306,7 @@ export class GameScene extends Phaser.Scene {
     this.layout = l
     // Toplar ve hızlar ekran ölçeğiyle çarpılır: oynanış süresi her cihazda
     // aynı kalır, telefonda toplar devasa görünmez.
-    this.cfg = scaledConfig(l.scale, this.spec.speed)
+    this.cfg = scaledConfig(l.scale, this.spec.speed * assistFactor(this.levelNumber))
 
     this.audio = Audio.get()
     this.audio.unlock()
@@ -336,6 +369,14 @@ export class GameScene extends Phaser.Scene {
           )
           this.fx.popup(at.x, at.y, `+${gain}`, 0xffffff, 30 * l.ui)
         },
+        onLightning: (balls, at) => {
+          this.run.ballsPopped += balls.length
+          const gain = balls.length * BALANCE.scorePerBall * 2
+          this.addScore(gain)
+          const points = balls.map((b) => this.path.pointAt(b.d))
+          this.fx.lightning(at, points, balls[0].color)
+          this.fx.popup(at.x, at.y, `+${gain}`, 0xffffff, 30 * l.ui)
+        },
         onInsert: (_ball, matched) => {
           // Seri: ardışık her isabetli atış sayılır, ıskalayınca sıfırlanır.
           this.streak = matched ? this.streak + 1 : 0
@@ -395,6 +436,8 @@ export class GameScene extends Phaser.Scene {
       onAdBomb: () => void this.watchAdForBomb(),
     })
     this.hud.setLevel(this.levelNumber)
+    this.onTutorialShot = null
+    if (this.levelNumber === 1 && getProfile().stats.levelsCleared === 0) this.showTutorial(l)
 
     this.pause = new PauseOverlay(this, l, {
       onResume: () => this.closePause(),
@@ -729,6 +772,47 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Güç topu patlatıldı. Bomba/yavaşlatma/geri çekirdekte; nişan burada. */
+  /** First-shot coaching, cleared once the player has fired. */
+  private onTutorialShot: (() => void) | null = null
+
+  /**
+   * Two-step coaching on the very first level: how to shoot, then how to
+   * swap. Learn-by-doing: the hint sits under the frog and goes away as soon
+   * as the player does the thing, it never blocks play.
+   */
+  private showTutorial(l: Layout): void {
+    const make = (text: string): Phaser.GameObjects.Text =>
+      this.add
+        .text(l.shooter.x, l.shooter.y + 96 * l.ui, text, {
+          fontFamily: FONT,
+          fontSize: `${Math.round(22 * l.ui)}px`,
+          fontStyle: 'bold',
+          color: '#ffffff',
+          stroke: '#000000',
+          strokeThickness: 6 * l.ui,
+          align: 'center',
+          wordWrap: { width: Math.min(l.w * 0.8, 520 * l.ui) },
+        })
+        .setOrigin(0.5)
+        .setDepth(57)
+        .setAlpha(0)
+    const shoot = make(t('tutShoot'))
+    this.tweens.add({ targets: shoot, alpha: 1, duration: 400, delay: 2600 })
+    this.tweens.add({ targets: shoot, scale: 1.06, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
+
+    let shots = 0
+    this.onTutorialShot = () => {
+      shots++
+      if (shots === 1) {
+        this.tweens.killTweensOf(shoot)
+        this.tweens.add({ targets: shoot, alpha: 0, duration: 250, onComplete: () => shoot.destroy() })
+        const swap = make(t('tutSwap'))
+        this.tweens.add({ targets: swap, alpha: 1, duration: 300, delay: 600, hold: 3500, yoyo: true, onComplete: () => swap.destroy() })
+        this.onTutorialShot = null
+      }
+    }
+  }
+
   private onPowerActivated(power: PowerUp, at: Vec2): void {
     this.run.powerUpsUsed++
     if (power === 'accuracy') this.shooter.activateAccuracy()
@@ -738,6 +822,7 @@ export class GameScene extends Phaser.Scene {
       slow: t('powerSlow'),
       backwards: t('powerBackwards'),
       accuracy: t('powerAccuracy'),
+      lightning: t('powerLightning'),
     }
     this.fx.shockRing(at.x, at.y, 0xffffff, 1.6)
     this.hud.showBanner(label[power])
@@ -756,6 +841,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.finished = true
+    noteResult(this.levelNumber, false)
     // Sarsıntı hareket azaltmada atlanır; kaybı zaten banner, ses ve can
     // göstergesi anlatıyor, bilgi kaybolmuyor.
     if (!this.reduced) this.cameras.main.shake(420, 0.018)
@@ -835,6 +921,7 @@ export class GameScene extends Phaser.Scene {
     if (this.finished) return
     this.finished = true
     this.lastResult = kind
+    noteResult(this.levelNumber, kind === 'win')
 
     gameplay().stop()
     this.audio.music.setIntensity(0)
@@ -908,6 +995,21 @@ export class GameScene extends Phaser.Scene {
 
     this.lastStars = result.stars
     this.lastCoinsEarned = result.coinsEarned
+
+    // Daily missions: celebrate any that this level completed.
+    const completed = recordMissionRun({
+      ballsPopped: this.run.ballsPopped,
+      longestCombo: this.run.longestCombo,
+      cleared,
+      stars: result.stars,
+      coinsCollected: this.run.coinsCollected,
+      powerUpsUsed: this.run.powerUpsUsed,
+      gapShots: this.run.gapShots,
+      longestStreak: this.run.longestStreak,
+    })
+    if (completed.length > 0) {
+      this.time.delayedCall(900, () => this.hud.showBanner(`${t('missionDone')} ✓`))
+    }
   }
 
   /**
@@ -1136,6 +1238,7 @@ export class GameScene extends Phaser.Scene {
 
         this.shooter.aimAt(p.worldX, p.worldY)
         this.shooter.fire()
+        this.onTutorialShot?.()
         this.audio.sfx.shoot()
         // Oyuncu oynamaya başladı: bölüm başı reklam teklifi ekrandan çekilir.
         this.hud.hideBoosterOffer()
@@ -1175,6 +1278,7 @@ export class GameScene extends Phaser.Scene {
 
         // Boşluktan geçerek vurmak Zuma'nın en tatmin edici bonusu.
         if (gaps > 0) {
+          this.run.gapShots++
           const bonus = BALANCE.gapBonus * gaps
           this.addScore(bonus)
           this.fx.popup(x, y - this.cfg.spacing, `${t('gapShot')} +${bonus}`, 0x7ad6ff, 26 * this.layout.ui)

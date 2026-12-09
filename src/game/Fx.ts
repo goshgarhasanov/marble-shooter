@@ -387,6 +387,51 @@ export class Fx {
     }
   }
 
+  /**
+   * Lightning power: jagged bolts from the struck marble to every marble of
+   * the same colour, each target bursting as the bolt lands.
+   */
+  lightning(from: Vec2, targets: Vec2[], color: number): void {
+    const tint = marbleColorOf(color)
+    const g = this.scene.add.graphics().setDepth(34).setBlendMode(Phaser.BlendModes.ADD)
+    const jag = this.spacing * 0.45
+    const bolt = (a: Vec2, b: Vec2, width: number, c: number, alpha: number): void => {
+      g.lineStyle(width, c, alpha)
+      g.beginPath()
+      g.moveTo(a.x, a.y)
+      const steps = Math.max(3, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / (this.spacing * 0.9)))
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps
+        g.lineTo(
+          a.x + (b.x - a.x) * t + Phaser.Math.FloatBetween(-jag, jag),
+          a.y + (b.y - a.y) * t + Phaser.Math.FloatBetween(-jag, jag),
+        )
+      }
+      g.lineTo(b.x, b.y)
+      g.strokePath()
+    }
+    for (const p of targets) {
+      bolt(from, p, this.spacing * 0.28, tint, 0.55)
+      bolt(from, p, this.spacing * 0.1, 0xffffff, 1)
+    }
+    this.scene.tweens.add({
+      targets: g,
+      alpha: 0,
+      duration: 420,
+      ease: 'Quad.easeIn',
+      onComplete: () => g.destroy(),
+    })
+    // Burst every target, then one big blast at the origin.
+    targets.forEach((p, i) => {
+      this.scene.time.delayedCall(Math.min(i * 25, 300), () => this.matchExplosion([p], color, 1))
+    })
+    this.shockRing(from.x, from.y, 0xffffff, 2)
+    if (!reducedMotion()) {
+      const c = Phaser.Display.Color.IntegerToColor(tint)
+      this.scene.cameras.main.flash(140, c.red, c.green, c.blue, false)
+    }
+  }
+
   shockRing(x: number, y: number, color: number, scale = 1): void {
     const ring = this.takeImage(TEX.ring, 29)
     ring

@@ -2,6 +2,7 @@ import Phaser from 'phaser'
 import { Audio } from '../audio'
 import { BALANCE, LEVEL_COUNT } from '../core'
 import { LOCALES, getLocale, setLocale, t } from '../i18n'
+import { claimableCount, dailyAvailable } from '../missions'
 import { getBestScore, getLevelReached, getProfile, isGuest } from '../profile'
 import { coins } from '../wallet'
 import { layoutOf, onResize, type Layout } from './layout'
@@ -70,6 +71,12 @@ export class MenuScene extends Phaser.Scene {
     }
     entries.push({ label: t('play'), action: () => this.startGame() })
     entries.push({ label: t('levels'), action: () => transitionTo(this, 'levels') })
+    // Badge: daily reward or finished missions waiting to be claimed.
+    const pending = claimableCount() + (dailyAvailable() ? 1 : 0)
+    entries.push({
+      label: pending > 0 ? `${t('missions')} (${pending})` : t('missions'),
+      action: () => transitionTo(this, 'missions'),
+    })
     entries.push({ label: t('shop'), action: () => transitionTo(this, 'shop') })
     entries.push({ label: t('profile'), action: () => transitionTo(this, 'profile') })
     entries.push({ label: t('settings'), action: () => transitionTo(this, 'settings') })

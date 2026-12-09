@@ -148,6 +148,26 @@ type Dict = {
   owned: string
   notEnoughCoins: string
   shopAllOwned: string
+  // Daily missions and login calendar ({n} = target)
+  missions: string
+  missionDone: string
+  claim: string
+  claimed: string
+  dailyReward: string
+  day: string
+  allDoneBonus: string
+  missionPop: string
+  missionCombo: string
+  missionClear: string
+  missionStars3: string
+  missionCoins: string
+  missionPower: string
+  missionGap: string
+  missionStreak: string
+  tutShoot: string
+  tutSwap: string
+  powerLightning: string
+  allLevelsDone: string
 }
 
 const STRINGS: Record<Locale, Dict> = {
@@ -257,6 +277,25 @@ const STRINGS: Record<Locale, Dict> = {
     owned: 'Elinde',
     notEnoughCoins: 'Yetersiz para',
     shopAllOwned: 'Hepsi senin!',
+    missions: 'GÖREVLER',
+    missionDone: 'GÖREV TAMAM',
+    claim: 'AL',
+    claimed: 'ALINDI',
+    dailyReward: 'GÜNLÜK ÖDÜL',
+    day: 'GÜN',
+    allDoneBonus: 'Hepsini bitir bonusu',
+    missionPop: '{n} top patlat',
+    missionCombo: '{n}x kombo yap',
+    missionClear: '{n} bölüm geç',
+    missionStars3: '{n} bölümü 3 yıldızla geç',
+    missionCoins: 'Yoldan {n} para topla',
+    missionPower: '{n} güç topu kullan',
+    missionGap: '{n} boşluk atışı yap',
+    missionStreak: '{n} isabetli atış serisi yap',
+    tutShoot: 'Dokun ve ateş et — aynı renkten 3 top patlar',
+    tutSwap: 'Kurbağaya dokun: sıradaki topla değiştir',
+    powerLightning: 'ŞİMŞEK!',
+    allLevelsDone: 'TÜM BÖLÜMLER BİTTİ!',
   },
   az: {
     score: 'XAL',
@@ -364,6 +403,25 @@ const STRINGS: Record<Locale, Dict> = {
     owned: 'Əlində',
     notEnoughCoins: 'Pul çatmır',
     shopAllOwned: 'Hamısı sənindir!',
+    missions: 'TAPŞIRIQLAR',
+    missionDone: 'TAPŞIRIQ TAMAM',
+    claim: 'AL',
+    claimed: 'ALINDI',
+    dailyReward: 'GÜNDƏLİK HƏDİYYƏ',
+    day: 'GÜN',
+    allDoneBonus: 'Hamısını bitir bonusu',
+    missionPop: '{n} top partlat',
+    missionCombo: '{n}x kombo et',
+    missionClear: '{n} mərhələ keç',
+    missionStars3: '{n} mərhələni 3 ulduzla keç',
+    missionCoins: 'Yoldan {n} pul topla',
+    missionPower: '{n} güc topu işlət',
+    missionGap: '{n} boşluq atışı et',
+    missionStreak: '{n} dəqiq atış seriyası et',
+    tutShoot: 'Toxun və at — eyni rəngdən 3 top partlayır',
+    tutSwap: 'Qurbağaya toxun: növbəti topla dəyiş',
+    powerLightning: 'İLDIRIM!',
+    allLevelsDone: 'BÜTÜN MƏRHƏLƏLƏR BİTDİ!',
   },
   ru: {
     score: 'ОЧКИ',
@@ -471,6 +529,25 @@ const STRINGS: Record<Locale, Dict> = {
     owned: 'В наличии',
     notEnoughCoins: 'Не хватает монет',
     shopAllOwned: 'Всё уже твоё!',
+    missions: 'ЗАДАНИЯ',
+    missionDone: 'ЗАДАНИЕ ВЫПОЛНЕНО',
+    claim: 'ЗАБРАТЬ',
+    claimed: 'ПОЛУЧЕНО',
+    dailyReward: 'ЕЖЕДНЕВНАЯ НАГРАДА',
+    day: 'ДЕНЬ',
+    allDoneBonus: 'Бонус за все задания',
+    missionPop: 'Лопни {n} шаров',
+    missionCombo: 'Сделай комбо x{n}',
+    missionClear: 'Пройди {n} уровн.',
+    missionStars3: 'Пройди {n} уровн. на 3 звезды',
+    missionCoins: 'Собери {n} монет на дорожке',
+    missionPower: 'Используй {n} бонус-шаров',
+    missionGap: 'Сделай {n} выстрел. через просвет',
+    missionStreak: 'Серия из {n} точных выстрелов',
+    tutShoot: 'Нажми, чтобы стрелять — 3 шара одного цвета лопаются',
+    tutSwap: 'Нажми на лягушку: смена шара',
+    powerLightning: 'МОЛНИЯ!',
+    allLevelsDone: 'ВСЕ УРОВНИ ПРОЙДЕНЫ!',
   },
   en: {
     score: 'SCORE',
@@ -578,6 +655,25 @@ const STRINGS: Record<Locale, Dict> = {
     owned: 'Owned',
     notEnoughCoins: 'Not enough coins',
     shopAllOwned: 'Everything is yours!',
+    missions: 'MISSIONS',
+    missionDone: 'MISSION DONE',
+    claim: 'CLAIM',
+    claimed: 'CLAIMED',
+    dailyReward: 'DAILY REWARD',
+    day: 'DAY',
+    allDoneBonus: 'All-done bonus',
+    missionPop: 'Pop {n} marbles',
+    missionCombo: 'Make a {n}x combo',
+    missionClear: 'Clear {n} levels',
+    missionStars3: 'Clear {n} levels with 3 stars',
+    missionCoins: 'Collect {n} coins on the track',
+    missionPower: 'Use {n} power-ups',
+    missionGap: 'Make {n} gap shots',
+    missionStreak: 'Make a streak of {n} hits',
+    tutShoot: 'Tap to shoot — 3 of a colour pop',
+    tutSwap: 'Tap the frog to swap marbles',
+    powerLightning: 'LIGHTNING!',
+    allLevelsDone: 'ALL LEVELS CLEARED!',
   },
 }
 

@@ -49,6 +49,8 @@ export interface ChainEvents {
   onPower?(power: PowerUp, at: Vec2): void
   /** Bomba yarıçapındaki topları yok etti. */
   onBomb?(balls: Ball[], at: Vec2): void
+  /** Lightning removed every visible marble of one colour. */
+  onLightning?(balls: Ball[], at: Vec2): void
   onSpawn?(ball: Ball): void
   onInsert?(ball: Ball, matched: boolean): void
   onLose?(): void
@@ -473,6 +475,7 @@ export class Chain {
       const where = this.path.pointAt(ball.d)
       this.events.onPower?.(ball.power, where)
       if (ball.power === 'bomb') this.detonate(ball.d, where)
+      else if (ball.power === 'lightning') this.zap(ball.color, where)
       else if (ball.power === 'slow') this.slowUntil = this.time + POWER_CONFIG.slowSeconds
       else if (ball.power === 'backwards') {
         this.reverseUntil = this.time + POWER_CONFIG.backwardsSeconds
@@ -502,6 +505,15 @@ export class Chain {
         }
       }
     }
+  }
+
+  /** Lightning: removes every marble of `color` already out of the hole. */
+  private zap(color: number, at: Vec2): void {
+    const removed = this.removeBalls((b) => b.color === color && b.d >= 0)
+    if (removed.length === 0) return
+    this.knockbackRemaining += this.cfg.knockbackPerCombo * 2
+    this.pauseRemaining = Math.max(this.pauseRemaining, BALANCE.pausePerCombo * 2)
+    this.events.onLightning?.(removed, at)
   }
 
   /** Bomba: verilen mesafenin çevresindeki her rengi yok eder. */

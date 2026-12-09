@@ -4,6 +4,7 @@ import { AboutScene } from './game/AboutScene'
 import { GameScene } from './game/GameScene'
 import { LevelSelectScene } from './game/LevelSelectScene'
 import { MenuScene } from './game/MenuScene'
+import { MissionsScene } from './game/MissionsScene'
 import { NameScene } from './game/NameScene'
 import { ProfileScene } from './game/ProfileScene'
 import { SettingsScene } from './game/SettingsScene'
@@ -51,6 +52,7 @@ async function boot(): Promise<void> {
       ProfileScene,
       GameScene,
       LevelSelectScene,
+      MissionsScene,
       ShopScene,
       SettingsScene,
       AboutScene,

@@ -759,6 +759,18 @@ function drawPowerIcons(scene: Phaser.Scene): void {
     ctx.fill()
   })
 
+  draw('lightning', (ctx) => {
+    ctx.beginPath()
+    ctx.moveTo(c + 5, c - 22)
+    ctx.lineTo(c - 10, c + 3)
+    ctx.lineTo(c - 1, c + 3)
+    ctx.lineTo(c - 6, c + 22)
+    ctx.lineTo(c + 11, c - 5)
+    ctx.lineTo(c + 2, c - 5)
+    ctx.closePath()
+    ctx.fill()
+  })
+
   draw('accuracy', (ctx) => {
     ctx.beginPath()
     ctx.arc(c, c, 12, 0, TAU)
