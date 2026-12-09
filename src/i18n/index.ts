@@ -168,6 +168,7 @@ type Dict = {
   tutSwap: string
   powerLightning: string
   allLevelsDone: string
+  newColor: string
 }
 
 const STRINGS: Record<Locale, Dict> = {
@@ -296,6 +297,7 @@ const STRINGS: Record<Locale, Dict> = {
     tutSwap: 'Kurbağaya dokun: sıradaki topla değiştir',
     powerLightning: 'ŞİMŞEK!',
     allLevelsDone: 'TÜM BÖLÜMLER BİTTİ!',
+    newColor: 'YENİ RENK!',
   },
   az: {
     score: 'XAL',
@@ -422,6 +424,7 @@ const STRINGS: Record<Locale, Dict> = {
     tutSwap: 'Qurbağaya toxun: növbəti topla dəyiş',
     powerLightning: 'İLDIRIM!',
     allLevelsDone: 'BÜTÜN MƏRHƏLƏLƏR BİTDİ!',
+    newColor: 'YENİ RƏNG!',
   },
   ru: {
     score: 'ОЧКИ',
@@ -548,6 +551,7 @@ const STRINGS: Record<Locale, Dict> = {
     tutSwap: 'Нажми на лягушку: смена шара',
     powerLightning: 'МОЛНИЯ!',
     allLevelsDone: 'ВСЕ УРОВНИ ПРОЙДЕНЫ!',
+    newColor: 'НОВЫЙ ЦВЕТ!',
   },
   en: {
     score: 'SCORE',
@@ -674,6 +678,7 @@ const STRINGS: Record<Locale, Dict> = {
     tutSwap: 'Tap the frog to swap marbles',
     powerLightning: 'LIGHTNING!',
     allLevelsDone: 'ALL LEVELS CLEARED!',
+    newColor: 'NEW COLOUR!',
   },
 }
 

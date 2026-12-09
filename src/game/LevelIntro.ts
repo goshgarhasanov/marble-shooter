@@ -19,7 +19,7 @@ export class LevelIntro {
   static play(
     scene: Phaser.Scene,
     layout: Layout,
-    info: { number: number; title: string },
+    info: { number: number; title: string; note?: string },
     onDone: () => void,
   ): void {
     const ui = layout.ui
@@ -60,8 +60,24 @@ export class LevelIntro {
       })
       .setOrigin(0.5)
 
+    const parts: Phaser.GameObjects.GameObject[] = [glow, number, title]
+    // Optional call-out under the title, e.g. "NEW COLOUR!".
+    if (info.note) {
+      parts.push(
+        scene.add
+          .text(0, 64 * ui, info.note, {
+            fontFamily: FONT,
+            fontSize: `${Math.round(20 * ui)}px`,
+            color: '#7ee0a0',
+            fontStyle: 'bold',
+            stroke: '#000000',
+            strokeThickness: 5 * ui,
+          })
+          .setOrigin(0.5),
+      )
+    }
     const root = scene.add
-      .container(cx, layout.play.cy, [glow, number, title])
+      .container(cx, layout.play.cy, parts)
       .setDepth(DEPTH)
       .setAlpha(0)
 

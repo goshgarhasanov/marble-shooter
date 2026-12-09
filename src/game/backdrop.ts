@@ -120,6 +120,8 @@ export function livelyBackdrop(scene: Phaser.Scene, l: Layout, theme: Theme): vo
     })
     .setDepth(2)
 
+  themeAmbience(scene, w, h, theme)
+
   // --- Shooting stars every few seconds.
   const shoot = (): void => {
     if (!scene.sys.isActive()) return
@@ -149,4 +151,99 @@ export function livelyBackdrop(scene: Phaser.Scene, l: Layout, theme: Theme): vo
     scene.time.delayedCall(Phaser.Math.Between(2500, 6500), shoot)
   }
   scene.time.delayedCall(1800, shoot)
+}
+
+/**
+ * Theme-specific ambient particles: snow on ice, embers over the volcano,
+ * fireflies in the jungle and at dusk, bubbles in the abyss, gold dust in
+ * the temple. Same depth band as the bokeh, below the track.
+ */
+function themeAmbience(scene: Phaser.Scene, w: number, h: number, theme: Theme): void {
+  const base = {
+    blendMode: Phaser.BlendModes.ADD,
+    maxAliveParticles: 60,
+    advance: 6000,
+  }
+  let config: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig
+  let texture: string = TEX.spark
+
+  switch (theme.id) {
+    case 'ice':
+      config = {
+        ...base,
+        x: { min: -40, max: w + 40 },
+        y: -20,
+        speedY: { min: 30 * RS, max: 70 * RS },
+        speedX: { min: -25 * RS, max: 10 * RS },
+        scale: { min: 0.12 * RS, max: 0.32 * RS },
+        alpha: { start: 0.85, end: 0.2 },
+        tint: [0xffffff, 0xdff4ff],
+        lifespan: { min: (h / (50 * RS)) * 1000, max: (h / (30 * RS)) * 1000 },
+        frequency: 90,
+        maxAliveParticles: 120,
+      }
+      break
+    case 'volcano':
+      config = {
+        ...base,
+        x: { min: 0, max: w },
+        y: h + 10,
+        speedY: { min: -140 * RS, max: -60 * RS },
+        speedX: { min: -30 * RS, max: 30 * RS },
+        scale: { start: 0.3 * RS, end: 0 },
+        alpha: { values: [0, 1, 0.6, 0] },
+        tint: [0xff7a2b, 0xffb648, 0xd93b2b],
+        lifespan: { min: 3000, max: 6000 },
+        frequency: 70,
+        maxAliveParticles: 90,
+      }
+      break
+    case 'abyss':
+      texture = TEX.ring
+      config = {
+        ...base,
+        x: { min: 0, max: w },
+        y: h + 20,
+        speedY: { min: -60 * RS, max: -25 * RS },
+        speedX: { min: -8 * RS, max: 8 * RS },
+        scale: { min: 0.05 * RS, max: 0.14 * RS },
+        alpha: { values: [0, 0.55, 0.4, 0] },
+        tint: [0x66e8d8, 0x9fd8ff],
+        lifespan: { min: 6000, max: 11000 },
+        frequency: 260,
+      }
+      break
+    case 'jungle':
+    case 'dusk':
+      texture = TEX.glow
+      config = {
+        ...base,
+        x: { min: 0, max: w },
+        y: { min: 0, max: h },
+        speed: { min: 6 * RS, max: 26 * RS },
+        angle: { min: 0, max: 360 },
+        scale: { values: [0.02 * RS, 0.1 * RS, 0.04 * RS, 0.09 * RS, 0.02 * RS] },
+        alpha: { values: [0, 1, 0.3, 1, 0] },
+        tint: theme.id === 'jungle' ? [0xc8e07a, 0x8fd94a, 0xfff2a8] : [0xffc46b, 0xe0a05a],
+        lifespan: { min: 4000, max: 8000 },
+        frequency: 220,
+        maxAliveParticles: 40,
+      }
+      break
+    default:
+      config = {
+        ...base,
+        x: { min: 0, max: w },
+        y: { min: 0, max: h },
+        speedY: { min: -10 * RS, max: 6 * RS },
+        speedX: { min: 4 * RS, max: 18 * RS },
+        scale: { min: 0.06 * RS, max: 0.16 * RS },
+        alpha: { values: [0, 0.7, 0] },
+        tint: [0xe2be60, 0xfff2a8],
+        lifespan: { min: 5000, max: 9000 },
+        frequency: 160,
+      }
+  }
+
+  scene.add.particles(0, 0, texture, config).setDepth(2)
 }

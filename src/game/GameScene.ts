@@ -490,7 +490,14 @@ export class GameScene extends Phaser.Scene {
       LevelIntro.play(
         this,
         l,
-        { number: this.levelNumber, title: themeTitle(this.spec.theme) },
+        {
+          number: this.levelNumber,
+          title: themeTitle(this.spec.theme),
+          note:
+            this.levelNumber > 1 && this.spec.colors > levelSpec(this.levelNumber - 1).colors
+              ? t('newColor')
+              : undefined,
+        },
         () => this.flushBoosterBanners(),
       )
     }

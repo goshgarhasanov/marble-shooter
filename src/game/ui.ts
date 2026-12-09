@@ -295,7 +295,11 @@ export function makeButton(
     .setOrigin(0.5)
   // Long labels (translations, narrow side column) must not spill out of
   // the button: shrink to fit instead of clipping at the screen edge.
-  const fit = (w * 0.9) / Math.max(1, text.width)
+  // Wrap to two lines first (keeps the font readable), then shrink if needed.
+  if (text.width > w * 0.9) {
+    text.setWordWrapWidth(w * 0.86).setAlign('center').setLineSpacing(-2)
+  }
+  const fit = Math.min((w * 0.9) / Math.max(1, text.width), (h * 0.92) / Math.max(1, text.height))
   if (fit < 1) text.setScale(fit)
 
   const visual = scene.add.container(0, 0, [bg, glow, flash, text])
