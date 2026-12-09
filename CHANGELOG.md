@@ -2,6 +2,10 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.4.1 — 2026-12-09
+- Colour clustering falls with the level (0.55 → 0.28): playtests showed late
+  levels collapsing in a dozen shots through giant chain reactions.
+
 ## 0.4.0 — 2026-12-09
 - Achievements: 22 lifetime goals in 8 families, paid automatically on unlock,
   with an Achievements screen (progress bars and tier pips) and an in-game banner.

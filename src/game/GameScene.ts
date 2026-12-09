@@ -1348,7 +1348,7 @@ export class GameScene extends Phaser.Scene {
    * tekrar etme eğilimi vererek doğal 2'li-3'lü kümeler oluşturuyoruz.
    */
   private nextSpawnColor(): number {
-    if (Math.random() < 0.5) return this.lastSpawnColor
+    if (Math.random() < this.spec.cluster) return this.lastSpawnColor
     this.lastSpawnColor = this.palette[Math.floor(Math.random() * this.palette.length)]
     return this.lastSpawnColor
   }

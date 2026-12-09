@@ -47,6 +47,13 @@ export interface LevelSpec {
   theme: ThemeId
   /** Marbles already on the track when the level starts. */
   preFill: number
+  /**
+   * Chance that a new marble repeats the previous colour. High values make
+   * long single-colour runs and huge chain reactions (easy); low values make
+   * a mixed chain (hard). Playtests showed late levels collapsing in a dozen
+   * shots at a flat 0.5, so this falls with the level too.
+   */
+  cluster: number
 }
 
 /** Total number of levels. The game ends after the last one. */
@@ -90,6 +97,7 @@ const CURVE = {
   balls: [62, 230],
   meter: [1800, 9000],
   preFill: [24, 44],
+  cluster: [0.55, 0.28],
 } as const
 
 /**
@@ -137,6 +145,7 @@ export function levelSpec(n: number): LevelSpec {
   const balls = Math.round(lerp(CURVE.balls, t))
   const meterTarget = Math.round(lerp(CURVE.meter, t) / 10) * 10
   const preFill = Math.round(lerp(CURVE.preFill, t))
+  const cluster = Math.round(lerp(CURVE.cluster, t) * 1000) / 1000
   const colors = colorsFor(number)
 
   return {
@@ -147,6 +156,7 @@ export function levelSpec(n: number): LevelSpec {
     balls,
     meterTarget,
     preFill,
+    cluster,
     parShots: parFor(balls, colors),
   }
 }

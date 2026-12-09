@@ -35,6 +35,7 @@ test('every level is harder than the one before', () => {
     assert.ok(cur.meterTarget > prev.meterTarget, `level ${n}: meter target did not rise`)
     assert.ok(cur.colors >= prev.colors, `level ${n}: colour count dropped`)
     assert.ok(cur.preFill >= prev.preFill, `level ${n}: pre-fill dropped`)
+    assert.ok(cur.cluster < prev.cluster, `level ${n}: colour clustering did not fall`)
   }
 })
 
