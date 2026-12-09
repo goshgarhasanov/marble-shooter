@@ -27,7 +27,7 @@ export type MarbleSymbol = 'none' | 'dot' | 'triangle' | 'diamond' | 'plus' | 'r
  * Yalnızca yol kurar, boyamaz: aynı yol hem açık hem koyu geçişte iki kez
  * kullanılıyor (oyma etkisi) — iki kere yazmamak için ayrıldı.
  */
-function symbolPath(
+export function symbolPath(
   ctx: CanvasRenderingContext2D,
   symbol: MarbleSymbol,
   cx: number,
