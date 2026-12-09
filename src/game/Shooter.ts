@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
 import { BALANCE, POWER_CONFIG, type Chain, type GameConfig, type Polyline } from '../core'
-import type { Fx } from './Fx'
+import { reducedMotion, type Fx } from './Fx'
 import { TEX } from './textures'
 
 interface Projectile {
@@ -45,6 +45,27 @@ export class Shooter {
   private lastShotAt = -Infinity
   private readonly sight: Phaser.GameObjects.Graphics
 
+  /**
+   * Nişan çizgisi booster'ı: bölüm boyunca açık kalır.
+   *
+   * Bilerek `accuracyUntil`'den AYRI: o güç atış hızını da üçe katlıyor,
+   * bölüm boyunca sürseydi booster oyunu tek başına çözerdi. Booster sadece
+   * görüşü verir, tempoyu değil.
+   */
+  private aimLineAlways = false
+
+  /** Bu bölümde yapılan atış sayısı — yıldız ölçütü buna bakıyor. */
+  private shotCount = 0
+
+  /** Kurbağaya dokunulduğunda çağrılır; sahne takası orada yönetir. */
+  private swapHandler: (() => void) | null = null
+
+  /** Kurbağanın dokunma yarıçapı (dünya birimi) — bkz. `hitsSwapZone`. */
+  private readonly tapRadius: number
+
+  /** Hareket azaltma açıkken geri tepme gibi süslemeler atlanır. */
+  private readonly reduced = reducedMotion()
+
   /** Zincir boşsa kullanılacak yedek palet. */
   private readonly fallbackColors = [...BALANCE.colors]
 
@@ -56,6 +77,8 @@ export class Shooter {
     readonly x: number,
     readonly y: number,
     private readonly cfg: GameConfig,
+    /** Bölümün kurbağa dokusu. Tema her bölümde rengi değiştiriyor. */
+    private readonly frogTexture: string = TEX.frog,
   ) {
     this.currentColor = this.pickColor()
     this.nextColor = this.pickColor()
@@ -65,9 +88,24 @@ export class Shooter {
     this.mouthOffset = frogSize * 0.34
     this.backOffset = frogSize * 0.19
     this.frog = scene.add
-      .image(x, y, TEX.frog)
+      .image(x, y, this.frogTexture)
       .setDisplaySize(frogSize, frogSize)
       .setDepth(18)
+
+    // Kurbağanın kendisi TAKAS düğmesi. Takas türün temel mekaniğiydi ama
+    // yalnızca sağ tık ve SPACE'e bağlıydı: dokunmatikte hiç erişilemiyordu.
+    // Daire, dönen gövdeden bağımsız olduğu için nişan alırken kaymıyor.
+    this.tapRadius = frogSize * 0.55
+    this.frog.setInteractive({
+      hitArea: new Phaser.Geom.Circle(
+        this.frog.width / 2,
+        this.frog.height / 2,
+        this.frog.width * 0.55,
+      ),
+      hitAreaCallback: Phaser.Geom.Circle.Contains,
+      useHandCursor: true,
+    })
+    this.frog.on('pointerdown', () => this.swapHandler?.())
 
     this.loaded = scene.add
       .image(x, y, TEX.marble(this.currentColor))
@@ -119,8 +157,52 @@ export class Shooter {
     this.accuracyUntil = this.scene.time.now + POWER_CONFIG.accuracySeconds * 1000
   }
 
+  /** `aimLine` booster'ı: nişangâh bölüm boyunca açık kalır. */
+  enableAimLine(): void {
+    this.aimLineAlways = true
+  }
+
   get hasAccuracy(): boolean {
     return this.scene.time.now < this.accuracyUntil
+  }
+
+  /** Bu bölümde kaç atış yapıldı. Yıldız hesabı bunu kullanır. */
+  get shots(): number {
+    return this.shotCount
+  }
+
+  /**
+   * Kurbağaya dokunma geri çağrısı. Sahne bunu "takas" olarak yorumlar;
+   * duraklatma/oyun sonu kontrolü orada, çünkü nişancı oyun durumunu bilmez.
+   */
+  setSwapHandler(handler: () => void): void {
+    this.swapHandler = handler
+  }
+
+  /**
+   * Nokta kurbağanın dokunma alanında mı? Sahne bunu iki şey için sorar:
+   * takas dokunuşu ATIŞ SAYILMASIN ve o dokunuşla nişan açısı sıçramasın.
+   */
+  hitsSwapZone(px: number, py: number): boolean {
+    return Phaser.Math.Distance.Between(px, py, this.x, this.y) <= this.tapRadius
+  }
+
+  /**
+   * Zamanlayıcıları ileri kaydırır. Duraklatma sırasında sahne saati akmaya
+   * devam ediyor; panelden çıkınca nişan gücünün süresi yenmiş olmamalı.
+   */
+  deferTimers(ms: number): void {
+    if (this.accuracyUntil > 0) this.accuracyUntil += ms
+    if (Number.isFinite(this.lastShotAt)) this.lastShotAt += ms
+  }
+
+  /** Yön değişiminde sahne yeniden kuruluyor; taşınan iki top geri yazılır. */
+  restoreColors(current: number, next: number, shots: number): void {
+    this.currentColor = current
+    this.nextColor = next
+    this.shotCount = shots
+    this.loaded.setTexture(TEX.marble(current))
+    this.nextPreview.setTexture(TEX.marble(next))
   }
 
   /** Atışlar arası en az süre (ms). Nişan gücü bunu belirgin şekilde kısaltır. */
@@ -135,6 +217,7 @@ export class Shooter {
   fire(): void {
     if (!this.canFire) return
     this.lastShotAt = this.scene.time.now
+    this.shotCount++
 
     const mx = this.x + Math.cos(this.angle) * this.mouthOffset
     const my = this.y + Math.sin(this.angle) * this.mouthOffset
@@ -157,14 +240,17 @@ export class Shooter {
       crossedNearBalls: false,
     })
 
-    // Kurbağa topu tükürürken hafifçe geri sarsılır.
-    this.scene.tweens.add({
-      targets: this.frog,
-      scaleY: this.frog.scaleY * 0.88,
-      duration: 70,
-      yoyo: true,
-      ease: 'Quad.easeOut',
-    })
+    // Kurbağa topu tükürürken hafifçe geri sarsılır. Hareket azaltma açıkken
+    // atlanıyor: bilgi taşımıyor, sadece his katıyor.
+    if (!this.reduced) {
+      this.scene.tweens.add({
+        targets: this.frog,
+        scaleY: this.frog.scaleY * 0.88,
+        duration: 70,
+        yoyo: true,
+        ease: 'Quad.easeOut',
+      })
+    }
 
     this.reload()
   }
@@ -252,10 +338,10 @@ export class Shooter {
     }
   }
 
-  /** Nişan gücü açıkken merminin gideceği yolu gösteren lazer çizgisi. */
+  /** Nişan gücü ya da booster açıkken merminin yolunu gösteren lazer çizgisi. */
   private drawSight(): void {
     this.sight.clear()
-    if (!this.hasAccuracy) return
+    if (!this.hasAccuracy && !this.aimLineAlways) return
 
     const length = Math.max(this.scene.scale.width, this.scene.scale.height)
     const ex = this.x + Math.cos(this.angle) * length

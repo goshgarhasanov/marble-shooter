@@ -6,8 +6,46 @@
  * Gerçek müzik/ses varlıklarına geçmek istersen sadece bu klasör değişir.
  */
 
-const MUTE_KEY = 'ms.muted'
+import { getSettings, updateSettings, type Settings } from '../settings'
+import * as storage from '../storage'
+
+/**
+ * Sessizliğin ESKİ yeri. Artık tek kaynak `Settings`: sessizlik ile ses
+ * kaydırıcıları aynı ekranda görünüp aynı yerden yazılabilsin diye.
+ *
+ * Bu anahtar yalnızca göç için duruyor — bir kez okunup ayarlara taşınıyor.
+ */
+const LEGACY_MUTE_KEY = 'ms.muted'
 const MASTER_LEVEL = 0.85
+
+/**
+ * `settings.ts`'e `muted` alanı eklenene kadarki geçiş dönemi tipi.
+ *
+ * Alan oraya eklendiği anda bu yardımcı tip kendiliğinden doğru şeyi
+ * yapar (`s.muted` gerçek alanı okur) ve buradaki eski anahtar yolu bir daha
+ * hiç çalışmaz. Böylece iki ajan aynı anda çalışırken hiçbir derleme hatası
+ * çıkmıyor ama hedef tasarım şimdiden yürürlükte.
+ */
+type MuteAware = Partial<Settings> & { muted?: boolean }
+
+/** Sessizlik tercihini ayarlardan okur; yoksa eski anahtardan göç ettirir. */
+export function readMuted(): boolean {
+  const s = getSettings() as MuteAware
+  if (typeof s.muted === 'boolean') return s.muted
+
+  const legacy = storage.getItem(LEGACY_MUTE_KEY) === '1'
+  writeMuted(legacy)
+  return legacy
+}
+
+/** Sessizlik tercihini ayarlara yazar. */
+export function writeMuted(value: boolean): void {
+  updateSettings({ muted: value } as Partial<Settings>)
+  // Ayarlarda alan henüz yokken `loadSettings` onu düşürüyor; sayfa
+  // yenilendiğinde tercih kaybolmasın diye eski anahtar da yazılıyor.
+  // `muted` alanı eklendiğinde bu satır zararsız bir artığa dönüşür.
+  storage.setItem(LEGACY_MUTE_KEY, value ? '1' : '0')
+}
 
 export class AudioEngine {
   readonly ctx: AudioContext
@@ -34,7 +72,7 @@ export class AudioEngine {
 
     this.noiseBuffer = this.buildNoise()
 
-    this.muted = localStorage.getItem(MUTE_KEY) === '1'
+    this.muted = readMuted()
     this.master.gain.value = this.muted ? 0 : MASTER_LEVEL
   }
 
@@ -66,8 +104,27 @@ export class AudioEngine {
   }
 
   setMuted(value: boolean): void {
+    writeMuted(value)
+    this.applyMute(value)
+  }
+
+  toggleMute(): boolean {
+    this.setMuted(!this.muted)
+    return this.muted
+  }
+
+  /**
+   * Ayarlar ekranı sessizliği kendi yolundan (updateSettings) değiştirdiğinde
+   * motoru ona eşitler. HUD'daki 🔇 düğmesiyle Ayarlar'daki satır böylece
+   * aynı değeri gösterir — ikisi ayrı dünyalar olduğunda oyuncu sesi neden
+   * duymadığını göremiyordu.
+   */
+  syncMuted(): void {
+    this.applyMute(readMuted())
+  }
+
+  private applyMute(value: boolean): void {
     this.muted = value
-    localStorage.setItem(MUTE_KEY, value ? '1' : '0')
     // Ani kesme yerine kısa rampa: "tık" sesini önler.
     const now = this.ctx.currentTime
     this.master.gain.cancelScheduledValues(now)
@@ -75,9 +132,12 @@ export class AudioEngine {
     this.master.gain.linearRampToValueAtTime(value ? 0 : MASTER_LEVEL, now + 0.08)
   }
 
-  toggleMute(): boolean {
-    this.setMuted(!this.muted)
-    return this.muted
+  /**
+   * Sekme arka plana alındığında çağrılır. `suspend` yalnızca sesi kısmaz,
+   * ses saatini de durdurur: geri dönüldüğünde birikmiş nota yığını çalmaz.
+   */
+  suspend(): void {
+    if (this.ctx.state === 'running') void this.ctx.suspend()
   }
 
   get now(): number {

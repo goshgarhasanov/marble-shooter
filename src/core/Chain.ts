@@ -222,6 +222,21 @@ export class Chain {
     }
   }
 
+  /**
+   * Kaybedilen bölümü yeniden oynanır kılar — ödüllü reklamla "devam et".
+   *
+   * Zinciri geriye iter ve kısa bir duraklama verir: bunlar olmadan oyuncu
+   * reklamı izleyip yarım saniye sonra aynı yerde tekrar kaybederdi.
+   */
+  revive(distance: number, pauseSeconds: number): void {
+    if (!this.lost) return
+
+    this.lost = false
+    this.knockbackRemaining = 0
+    this.shiftAll(-distance)
+    this.pauseRemaining = Math.max(this.pauseRemaining, pauseSeconds)
+  }
+
   /** Görünür rastgele bir topa güç iliştirir. Uygun top yoksa false döner. */
   attachPower(power: PowerUp): boolean {
     const candidates: Ball[] = []

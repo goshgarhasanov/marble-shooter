@@ -26,11 +26,6 @@ export const BALANCE = {
   /** Bu süre içinde gerçekleşen ardışık patlamalar combo sayılır (saniye). */
   comboWindow: 0.9,
 
-  /**
-   * Bir seviyedeki toplam top sayısı. Hepsi başta kuyruğa dizilir ve
-   * zincir yürüdükçe delikten çıkar.
-   */
-  levelBallCount: 78,
   /** Bölüm başlarken yola hazır çıkmış top sayısı. */
   preFillBalls: 26,
 
@@ -63,10 +58,88 @@ export const BALANCE = {
   /** Combo başına duraklama süresi (sn) — oyuncuya nefes aldırır. */
   pausePerCombo: 0.32,
 
-  /** Zuma çubuğu bu puana ulaşınca top beslemesi kesilir. */
-  meterTarget: 2600,
   /** Başlangıç can sayısı. */
   startingLives: 3,
   /** Bu puanın her katında bir can kazanılır. */
   extraLifeEvery: 12000,
+
+  /**
+   * Cüzdan ekonomisi.
+   *
+   * İki ayrı "para" var ve karıştırılmamalı: `coinValue` YOLDAKİ paranın
+   * SKOR karşılığı (Zuma'daki gibi, sadece puan), `coinPerPickup` ise aynı
+   * paranın CÜZDANA düşen karşılığı. Skor bir turun performansı, coin ise
+   * turlar arası kalıcı kazanç — biri şişerse diğerinin anlamı kaybolur.
+   *
+   * Fiyatlar rakip taramasıyla belirlendi: booster'lar tekrar tekrar
+   * tüketildiği için asıl gider kalemi onlar (bir oturumun kazancının
+   * yarısı kadar); deriler ise hedef — ilki iki oturumda, prestijlisi
+   * haftalarca oynayınca alınacak şekilde konumlandı.
+   */
+  economy: {
+    /** Yoldan toplanan her para cüzdana bu kadar coin yazar. */
+    coinPerPickup: 1,
+    /** Bölüm bitirme ödülü: clearBase + clearPerLevel * bölüm. */
+    clearBase: 10,
+    clearPerLevel: 2,
+    /** Ödüllü reklam "coin'i ikiye katla": kazancın bu katı kadar olur. */
+    rewardedMultiplier: 2,
+
+    /** Mağaza fiyatları — anahtarlar `src/core/shop.ts` ürün kimlikleri. */
+    prices: {
+      aimLine: 40,
+      startBomb: 60,
+      extraLife: 80,
+      skinCoral: 200,
+      skinAzure: 500,
+      skinViolet: 800,
+      skinGold: 2000,
+      skinFrost: 3000,
+    },
+  },
+
+  /**
+   * Yıldız ölçütü: SÜRE DEĞİL, ATIŞ VERİMLİLİĞİ.
+   *
+   * Süreye bağlamak oyuncuyu acele ettirir ve Zuma'nın nişan alma anını
+   * cezalandırır; rakiplerin hepsi bu yüzden atış sayısına bakıyor. Par,
+   * bölümün top sayısından türetiliyor: bir atış zincirden ortalama
+   * `ballsPerShot` top eksiltir (üçlü patlama bir top ekleyip üç götürür),
+   * `parSlack` de ustalık payı — par teorik minimumun altına inemez, yoksa
+   * 3 yıldız matematiksel olarak imkânsız olurdu.
+   */
+  stars: {
+    /** Bir atışın zincirden net eksilttiği ortalama top. */
+    ballsPerShot: 2,
+    /** Par = teorik minimum * bu kat. 1'in altına ASLA inmemeli. */
+    parSlack: 1.15,
+    /** Her ek renk parı bu oranda artırır — renk arttıkça eşleşme zorlaşır. */
+    parPerColor: 0.06,
+    /**
+     * 2 yıldız eşiği: par * bu kat. Bunun ötesindeki her bitiriş 1 yıldız —
+     * ayrı bir "1 yıldız eşiği" yok, çünkü bitirilen bölüm 0 alamıyor.
+     */
+    twoStar: 1.3,
+  },
+
+  /**
+   * Reklam sıklığı ve ödülleri.
+   *
+   * Kural: reklam yalnızca oyunun ZATEN durduğu anlarda çıkar ve hiçbir zaman
+   * oyun ekranının üstüne binmez — banner yok, HUD'ın önünde hiçbir şey yok.
+   * Geçiş reklamı sadece bölüm KAZANILDIKTAN sonra; kaybettikten sonra asla,
+   * çünkü kaybetmenin üstüne zorunlu reklam oyunu kapattıran şeydir.
+   */
+  ads: {
+    /** İlk bu kadar bölüm boyunca hiç geçiş reklamı gösterilmez. */
+    interstitialSkipLevels: 2,
+    /** İki geçiş reklamı arasındaki en az süre (sn). */
+    interstitialMinGap: 180,
+    /** Bir oturumda en fazla geçiş reklamı. */
+    interstitialMaxPerSession: 4,
+    /** Ödüllü "devam et": zincir kaç top boyu geri itilir. */
+    continuePullbackBalls: 9,
+    /** Devam sonrası zincirin durduğu süre (sn) — oyuncu toparlansın. */
+    continuePauseSeconds: 1.6,
+  },
 } as const

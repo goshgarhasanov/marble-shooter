@@ -5,14 +5,30 @@ import { formatPlayTime, getProfile, resetStats } from '../profile'
 import { layoutOf, onResize } from './layout'
 import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
 import {
+  appear,
+  countUp,
   driftingMarbles,
+  fadeInScene,
   FONT,
   makeButton,
   nebula,
   panelTexture,
   PALETTE,
+  transitionTo,
   twinkles,
 } from './ui'
+
+/** Bir istatistik satırının ölçeklenmemiş yüksekliği. */
+const STAT_ROW = 42
+const PANEL_PAD = 24
+
+/** Sayacı olan istatistik satırı: değer sayıyla dolduğu için ham sayı tutulur. */
+interface StatRow {
+  label: string
+  value: number
+  format: (v: number) => string
+  highlight: boolean
+}
 
 export class ProfileScene extends Phaser.Scene {
   /** Sıfırlama iki adımlı: yanlışlıkla istatistik silinmesin. */
@@ -38,116 +54,172 @@ export class ProfileScene extends Phaser.Scene {
       l.h,
     )
     this.input.setDefaultCursor(frogCursorCss(this))
+    fadeInScene(this)
 
     const profile = getProfile()
     const s = profile.stats
     const locale = getLocale()
     const num = (v: number): string => v.toLocaleString(locale)
+    /** Hiç kaydı olmayan istatistik: sıfır yerine kısa çizgi, ama SÖNÜK. */
+    const times = (v: number): string => (v > 0 ? `x${v}` : '—')
 
     const cx = l.w / 2
-    const panelW = Math.min(l.w * 0.94, 700 * l.ui)
-    const panelH = Math.min(l.h * 0.6, 400 * l.ui)
-    const panelCy = l.h * 0.52
-    const key = `panel_profile_${Math.round(panelW)}x${Math.round(panelH)}`
-    panelTexture(this, key, panelW, panelH, PALETTE.goldInt, { radius: 22 })
-    this.add.image(cx, panelCy, key).setDepth(5)
+    const buttons = this.buildButtons(l, cx)
 
-    // --- Avatar + isim ---
-    const avatarY = l.h * 0.14
-    this.add
-      .image(cx - panelW * 0.28, avatarY, TEX.frog)
-      .setDisplaySize(74 * l.ui, 74 * l.ui)
-      .setDepth(10)
-
-    this.add
-      .text(cx - panelW * 0.18, avatarY - 14 * l.ui, profile.name, {
-        fontFamily: FONT,
-        fontSize: `${Math.round(34 * l.ui)}px`,
-        fontStyle: 'bold',
-        color: PALETTE.gold,
-        stroke: '#1a1206',
-        strokeThickness: 6 * l.ui,
-      })
-      .setOrigin(0, 0.5)
-      .setDepth(10)
-
-    const joined = new Date(profile.createdAt).toLocaleDateString(locale)
-    this.add
-      .text(cx - panelW * 0.18, avatarY + 18 * l.ui, `${t('joined')}: ${joined}`, {
-        fontFamily: FONT,
-        fontSize: `${Math.round(15 * l.ui)}px`,
-        color: PALETTE.dim,
-      })
-      .setOrigin(0, 0.5)
-      .setDepth(10)
-
-    // --- İstatistik ızgarası ---
-    const rows: Array<[string, string, boolean]> = [
-      [t('statBest'), num(s.bestScore), true],
-      [t('statGames'), num(s.gamesPlayed), false],
-      [t('statCleared'), num(s.levelsCleared), false],
-      [t('statTotalScore'), num(s.totalScore), false],
-      [t('statBalls'), num(s.ballsPopped), false],
-      [t('statCombo'), s.longestCombo > 0 ? `x${s.longestCombo}` : '—', true],
-      [t('statStreak'), s.longestStreak > 0 ? `x${s.longestStreak}` : '—', false],
-      [t('statPowers'), num(s.powerUpsUsed), false],
-      [t('statCoins'), num(s.coinsCollected), false],
-      [t('statTime'), formatPlayTime(s.playSeconds, locale), false],
+    const rows: StatRow[] = [
+      { label: t('statBest'), value: s.bestScore, format: num, highlight: true },
+      { label: t('statGames'), value: s.gamesPlayed, format: num, highlight: false },
+      { label: t('statCleared'), value: s.levelsCleared, format: num, highlight: false },
+      { label: t('statTotalScore'), value: s.totalScore, format: num, highlight: false },
+      { label: t('statBalls'), value: s.ballsPopped, format: num, highlight: false },
+      { label: t('statCombo'), value: s.longestCombo, format: times, highlight: true },
+      { label: t('statStreak'), value: s.longestStreak, format: times, highlight: false },
+      { label: t('statPowers'), value: s.powerUpsUsed, format: num, highlight: false },
+      { label: t('statCoins'), value: s.coinsCollected, format: num, highlight: false },
+      {
+        label: t('statTime'),
+        value: s.playSeconds,
+        format: (v) => formatPlayTime(v, locale),
+        highlight: false,
+      },
     ]
 
     // Dar ekranda tek sütun, geniş ekranda iki sütun.
     const cols = l.isPortrait || l.w < 620 ? 1 : 2
     const perCol = Math.ceil(rows.length / cols)
-    const rowH = (panelH - 56 * l.ui) / perCol
-    const colW = (panelW - 60 * l.ui) / cols
-    const startX = cx - panelW / 2 + 30 * l.ui
-    const startY = panelCy - panelH / 2 + 34 * l.ui
 
-    rows.forEach(([label, value, highlight], i) => {
+    // --- Başlık öbeği + panel TEK BLOK olarak ortalanıyor ---
+    // Panel yüksekliği satır sayısından türetiliyor: sabit oran, dikey
+    // telefonda panelin altında kocaman ölü boşluk bırakıyordu.
+    const headerH = 86 * l.ui
+    const gap = 26 * l.ui
+    const areaTop = l.h * 0.05
+    const areaBottom = buttons[0].y - 46 * l.ui
+    const needed = PANEL_PAD * 2 + STAT_ROW * perCol
+    const u = Math.min(Math.max(l.ui, 0.86), (areaBottom - areaTop - headerH - gap) / needed)
+
+    const panelW = Math.min(l.w * 0.94, 700 * l.ui)
+    const panelH = needed * u
+    const blockTop = areaTop + Math.max(0, (areaBottom - areaTop - headerH - gap - panelH) / 2)
+    const panelCy = blockTop + headerH + gap + panelH / 2
+
+    const key = `panel_profile_${Math.round(panelW)}x${Math.round(panelH)}`
+    panelTexture(this, key, panelW, panelH, PALETTE.goldInt, { radius: 22 })
+    const panel = this.add.image(cx, panelCy, key).setDepth(5)
+
+    const header = this.buildHeader(profile, locale, cx, blockTop + headerH / 2, panelW, l.ui)
+
+    // --- İstatistik ızgarası ---
+    const colW = (panelW - 56 * u) / cols
+    const startX = cx - panelW / 2 + 28 * u
+    const startY = panelCy - panelH / 2 + PANEL_PAD * u
+
+    const cells = rows.map((row, i) => {
       const col = Math.floor(i / perCol)
-      const row = i % perCol
+      const line = i % perCol
       const x = startX + col * colW
-      const y = startY + row * rowH + rowH / 2
+      const y = startY + line * STAT_ROW * u + STAT_ROW * u * 0.5
 
-      this.add
-        .text(x, y, label, {
-          fontFamily: FONT,
-          fontSize: `${Math.round(16 * l.ui)}px`,
-          color: PALETTE.dim,
-        })
-        .setOrigin(0, 0.5)
-        .setDepth(10)
+      const cell = this.add.container(x, y).setDepth(10)
 
-      this.add
-        .text(x + colW - 26 * l.ui, y, value, {
+      cell.add(
+        this.add
+          .text(0, 0, row.label, {
+            fontFamily: FONT,
+            fontSize: `${Math.round(17 * u)}px`,
+            // Eski `dim` gri koyu panelde neredeyse okunmuyordu.
+            color: PALETTE.muted,
+          })
+          .setOrigin(0, 0.5),
+      )
+
+      const value = this.add
+        .text(colW - 24 * u, 0, row.format(row.value), {
           fontFamily: FONT,
-          fontSize: `${Math.round(highlight ? 22 : 19) * l.ui}px`,
+          fontSize: `${Math.round((row.highlight ? 22 : 19) * u)}px`,
           fontStyle: 'bold',
-          color: highlight ? PALETTE.gold : PALETTE.text,
+          // Sıfır değer altın vurgu almasın: "en uzun kombo yok" bir başarı
+          // değil, boş bir kutu.
+          color: row.highlight && row.value > 0 ? PALETTE.gold : PALETTE.text,
         })
         .setOrigin(1, 0.5)
-        .setDepth(10)
+      cell.add(value)
 
-      // İnce ayırıcı.
-      if (row < perCol - 1) {
-        this.add
-          .rectangle(x + colW / 2 - 13 * l.ui, y + rowH / 2, colW - 26 * l.ui, 1, 0xffffff, 0.07)
-          .setDepth(9)
+      // Sayılar 0'dan hedefe dolar — istatistik "kazanılmış" hissettirsin.
+      countUp(this, value, row.value, row.format, { delay: 320 + i * 45, duration: 780 })
+
+      // İnce ayırıcı; eski 0.07 alfa koyu panelde görünmüyordu.
+      if (line < perCol - 1) {
+        cell.add(
+          this.add.rectangle(colW / 2 - 12 * u, STAT_ROW * u * 0.5, colW - 24 * u, 1, 0xffffff, 0.13),
+        )
       }
+      return cell
     })
 
-    // --- Düğmeler ---
+    appear(this, header, { delay: 0, step: 60, dy: -20 })
+    appear(this, [panel], { delay: 120, dy: 24 })
+    appear(this, cells, { delay: 210, step: 26, dy: 14, duration: 260 })
+    appear(this, buttons, { delay: 420, step: 70, dy: 22 })
+
+    onResize(this, () => this.scene.restart())
+  }
+
+  /** Avatar + ad + katılım tarihi. */
+  private buildHeader(
+    profile: ReturnType<typeof getProfile>,
+    locale: string,
+    cx: number,
+    cy: number,
+    panelW: number,
+    ui: number,
+  ): Array<Phaser.GameObjects.Image | Phaser.GameObjects.Text> {
+    const avatar = this.add
+      .image(cx - panelW * 0.28, cy, TEX.frog)
+      .setDisplaySize(74 * ui, 74 * ui)
+      .setDepth(10)
+
+    const name = this.add
+      .text(cx - panelW * 0.18, cy - 14 * ui, profile.name, {
+        fontFamily: FONT,
+        fontSize: `${Math.round(34 * ui)}px`,
+        fontStyle: 'bold',
+        color: PALETTE.gold,
+        stroke: '#1a1206',
+        strokeThickness: 6 * ui,
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(10)
+
+    const joined = new Date(profile.createdAt).toLocaleDateString(locale)
+    const since = this.add
+      .text(cx - panelW * 0.18, cy + 18 * ui, `${t('joined')}: ${joined}`, {
+        fontFamily: FONT,
+        fontSize: `${Math.round(15 * ui)}px`,
+        color: PALETTE.muted,
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(10)
+
+    return [avatar, name, since]
+  }
+
+  /** Alt sıra: ad değiştir · sıfırla · geri. */
+  private buildButtons(
+    l: ReturnType<typeof layoutOf>,
+    cx: number,
+  ): Phaser.GameObjects.Container[] {
     const btnW = Math.min(l.w * 0.28, 190 * l.ui)
     const btnY = l.h - 52 * l.ui
 
-    makeButton(
+    const rename = makeButton(
       this,
       cx - btnW * 1.1,
       btnY,
       btnW,
       52 * l.ui,
       t('changeName'),
-      () => this.scene.start('name', { rename: true }),
+      () => transitionTo(this, 'name'),
       { fontSize: Math.round(16 * l.ui) },
     )
 
@@ -176,17 +248,18 @@ export class ProfileScene extends Phaser.Scene {
       { fontSize: Math.round(16 * l.ui), accent: 0xe5484d },
     )
 
-    makeButton(
+    const back = makeButton(
       this,
       cx + btnW * 1.1,
       btnY,
       btnW,
       52 * l.ui,
       t('back'),
-      () => this.scene.start('menu'),
-      { fontSize: Math.round(16 * l.ui), accent: 0x8b97ad },
+      () => transitionTo(this, 'menu'),
+      { fontSize: Math.round(16 * l.ui), accent: PALETTE.borderInt },
     )
 
-    onResize(this, () => this.scene.restart())
+    // Derinlik 10: süzülen mermerler (derinlik 1) düğmelerin üstüne çiziliyordu.
+    return [rename.container, resetBtn.container, back.container].map((c) => c.setDepth(10))
   }
 }

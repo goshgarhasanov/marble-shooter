@@ -1,5 +1,6 @@
-import { getSettings } from '../settings'
+import { getSettings, updateSettings } from '../settings'
 import { AudioEngine } from './AudioEngine'
+import { installLifecycle } from './lifecycle'
 import { Music } from './Music'
 import { Sfx } from './Sfx'
 import { Voice } from './Voice'
@@ -20,6 +21,10 @@ export class Audio {
     this.music = new Music(this.engine)
     this.voice = new Voice()
     this.applySettings()
+    // Sekme gizlenince sesi kesen dinleyici. Burada kuruluyor ki ses
+    // sistemini kim ilk uyandırırsa dinleyici de o anda kesin olarak var
+    // olsun — hiçbir sahnenin bunu hatırlaması gerekmiyor.
+    installLifecycle(this)
   }
 
   private static instance: Audio | null = null
@@ -29,16 +34,61 @@ export class Audio {
     return Audio.instance
   }
 
-  /** Ayarlardaki ses seviyelerini bus'lara uygular. */
+  /**
+   * Ayarlardaki ses seviyelerini bus'lara uygular.
+   *
+   * Sessizlik de ayarların bir alanı: kaydırıcıyı sonuna kadar açıp hiç ses
+   * duymamanın sebebi eskiden görünmez bir sessizlik anahtarıydı. Ayarlar her
+   * uygulandığında motor o alana da eşitleniyor.
+   */
   applySettings(): void {
     const s = getSettings()
-    this.engine.musicBus.gain.value = 0.34 * s.music
-    this.engine.sfxBus.gain.value = 0.55 * s.sfx
+    this.engine.musicBus.gain.value = s.musicOff ? 0 : 0.34 * s.music
+    this.engine.sfxBus.gain.value = s.sfxOff ? 0 : 0.55 * s.sfx
+    if (s.sfxOff) this.voice.stop()
+    this.engine.syncMuted()
   }
 
   /** İlk kullanıcı etkileşiminde çağrılmalı — tarayıcı kuralı. */
   unlock(): void {
     this.engine.unlock()
+  }
+
+  /** Sessizlik tercihi — HUD düğmesi ve Ayarlar ekranı aynı yeri kullanır. */
+  get muted(): boolean {
+    return this.engine.isMuted
+  }
+
+  setMuted(value: boolean): void {
+    this.engine.setMuted(value)
+  }
+
+  toggleMute(): boolean {
+    return this.engine.toggleMute()
+  }
+
+  /** Music on/off, independent of sound effects. Returns true when on. */
+  toggleMusic(): boolean {
+    const off = !getSettings().musicOff
+    updateSettings({ musicOff: off })
+    this.applySettings()
+    return !off
+  }
+
+  /** Sound effects (and voice) on/off, independent of music. Returns true when on. */
+  toggleSfx(): boolean {
+    const off = !getSettings().sfxOff
+    updateSettings({ sfxOff: off })
+    this.applySettings()
+    return !off
+  }
+
+  get musicOn(): boolean {
+    return !getSettings().musicOff
+  }
+
+  get sfxOn(): boolean {
+    return !getSettings().sfxOff
   }
 
   /**
@@ -55,6 +105,23 @@ export class Audio {
     if (getSettings().voice) {
       // Kısa gecikme: anons patlamanın üstüne binmesin.
       window.setTimeout(() => this.voice.say(text, getSettings().sfx), 90)
+    }
+  }
+
+  /**
+   * Reklam süresince sesi kıs, sonra ayarlardaki seviyeye dön.
+   *
+   * Sessize alma düğmesini (engine.setMuted) KULLANMIYOR: o, oyuncunun
+   * tercihini kalıcı olarak yazar. Reklam bittiğinde oyuncu kendi ayarını
+   * bulmalı, bizim geçici kısmamızı değil.
+   */
+  duck(on: boolean): void {
+    if (on) {
+      this.voice.stop()
+      this.engine.musicBus.gain.value = 0
+      this.engine.sfxBus.gain.value = 0
+    } else {
+      this.applySettings()
     }
   }
 

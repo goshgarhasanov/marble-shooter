@@ -319,3 +319,44 @@ test('distanceToEnd kafatasına kalan mesafeyi verir', () => {
   run(chain, 5)
   assert.ok(chain.distanceToEnd < 1000)
 })
+
+// --------------------------------------------------------- ödüllü "devam et"
+
+test('revive kaybedilmiş zinciri geri iter ve oyunu sürdürülebilir kılar', () => {
+  const path = straight(600)
+  const chain = new Chain(path, {})
+
+  // Zincirin sona ulaşıp kaybetmesini bekle.
+  feed(chain, [RED, BLUE, GREEN, RED, BLUE])
+  let guard = 0
+  while (!chain.isLost) {
+    chain.update(1 / 60)
+    if (++guard > 20000) throw new Error('zincir sona ulaşmadı')
+  }
+
+  const lostProgress = chain.progress
+  chain.revive(160, 1.5)
+
+  assert.equal(chain.isLost, false, 'devam ettikten sonra kayıp durumu kalkmalı')
+  assert.ok(chain.progress < lostProgress, 'zincir geriye itilmeli')
+
+  // Duraklama süresi boyunca zincir ilerlemiyor: oyuncu toparlanacak zaman
+  // bulmalı, aksi halde reklamı izleyip anında yeniden kaybederdi.
+  const afterRevive = chain.progress
+  run(chain, 1)
+  assert.equal(chain.progress, afterRevive, 'duraklama sırasında zincir durmalı')
+
+  run(chain, 1)
+  assert.ok(chain.progress > afterRevive, 'duraklama bitince zincir yeniden yürümeli')
+})
+
+test('revive yalnızca kaybedilmiş zincirde çalışır', () => {
+  const path = straight()
+  const chain = new Chain(path, {})
+  feed(chain, [RED, BLUE, GREEN])
+  run(chain, 1)
+
+  const before = chain.progress
+  chain.revive(160, 1.5)
+  assert.equal(chain.progress, before, 'oyun sürerken revive hiçbir şey yapmamalı')
+})

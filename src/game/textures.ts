@@ -1,5 +1,14 @@
 import Phaser from 'phaser'
 import { BALANCE, type Vec2 } from '../core'
+import { mix, paintMarble, shade } from './paint'
+import {
+  DEFAULT_THEME,
+  marbleColorOf,
+  marbleSymbolOf,
+  marbleVariantKey,
+  type Theme,
+} from './theme'
+import { RS } from './dpr'
 
 /**
  * Tüm görseller çalışma anında canvas ile üretiliyor — projede tek bir resim
@@ -8,6 +17,10 @@ import { BALANCE, type Vec2 } from '../core'
  * Kalite için Graphics yerine canvas 2D kullanılıyor: gradyan, gölge ve desen
  * (pattern) desteği sayesinde cam mermer ve oyulmuş taş kanal gibi şeyler
  * düz renk çizimlerle kıyaslanamayacak kadar gerçekçi çıkıyor.
+ *
+ * Zemin, kanal ve kurbağa artık bölümün temasından besleniyor (`theme.ts`).
+ * Tema parametresi her yerde İSTEĞE BAĞLI: verilmezse açılış teması kullanılır,
+ * yani menü sahneleri tek satır değişmeden eski görüntüyü almaya devam eder.
  */
 
 const TAU = Math.PI * 2
@@ -15,27 +28,28 @@ const TAU = Math.PI * 2
 const MARBLE_RES = 160
 
 export const TEX = {
-  marble: (color: number) => `marble_${color.toString(16)}`,
+  /**
+   * Mermer dokusu anahtarı. Erişilebilirlik varyantı (renk körlüğü paleti +
+   * işaretler) anahtarın PARÇASI: ayar değişince Phaser'ın önbelleğinden eski
+   * doku dönmesin. Varsayılan ayarda ek boş kalır, yani eski anahtarların
+   * birebir aynısı üretilir.
+   */
+  marble: (color: number) => `marble_${color.toString(16)}${marbleVariantKey()}`,
   glow: 'fx_glow',
   spark: 'fx_spark',
   ring: 'fx_ring',
   hole: 'hole',
+  /** Varsayılan (yeşil) kurbağa — HUD, isim ve profil ekranları bunu kullanır. */
   frog: 'frog',
+  /** Bölüm temasının kurbağası. Varsayılan renkte `frog` anahtarına düşer. */
+  frogOf: (color: number) =>
+    color === DEFAULT_THEME.frog ? 'frog' : `frog_${color.toString(16)}`,
   cursor: 'cursor_frog',
+  cursorOf: (color: number) =>
+    color === DEFAULT_THEME.frog ? 'cursor_frog' : `cursor_frog_${color.toString(16)}`,
   power: (kind: string) => `power_${kind}`,
   coin: 'coin',
 } as const
-
-/** Rengi açar (amount > 0) veya karartır (amount < 0). CSS rgba dizesi döner. */
-function shade(color: number, amount: number, alpha = 1): string {
-  const c = Phaser.Display.Color.IntegerToColor(color)
-  const target = amount < 0 ? 0 : 255
-  const p = Math.abs(amount)
-  const r = Math.round((target - c.red) * p + c.red)
-  const g = Math.round((target - c.green) * p + c.green)
-  const b = Math.round((target - c.blue) * p + c.blue)
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`
-}
 
 function canvas(
   scene: Phaser.Scene,
@@ -56,107 +70,20 @@ function commit(scene: Phaser.Scene, key: string): void {
 // ---------------------------------------------------------------- mermerler
 
 /**
- * Cam mermer. Yedi katman: gövde küresi, iç saçılma, alt-sağ sekme ışığı,
- * koyu kenar, camdan geçen ışığın alt kenarda yaptığı parlak hilal (kostik),
- * ana parlama ve keskin ikincil parlama.
+ * Cam mermer. Çizimin kendisi `paint.ts` içinde, motordan bağımsız duruyor —
+ * aynı kod ikon üretiminde de kullanılıyor. Burada sadece Phaser dokusuna
+ * bağlanıyor.
  *
- * Bu katmanların hepsi gerçek camın davranışı: düz renk + tek beyaz nokta
- * plastik düğme gibi duruyordu.
+ * `color` OYUN MANTIĞININ renk kimliği; ekrana çizilen renk ondan
+ * türetiliyor (renk körlüğü modunda başka bir palet). Çeviri tek nokta
+ * burası: zincir, atıcı ve efektler kimlikle çalışmaya devam ediyor.
  */
 function drawMarble(scene: Phaser.Scene, color: number): void {
   const key = TEX.marble(color)
   const ctx = canvas(scene, key, MARBLE_RES, MARBLE_RES)
   if (!ctx) return
 
-  const R = MARBLE_RES / 2
-  const r = R - 4
-
-  // 1) Gövde küresi — ışık kaynağı üst-solda.
-  const body = ctx.createRadialGradient(R * 0.62, R * 0.56, r * 0.04, R, R, r)
-  body.addColorStop(0.0, shade(color, 0.68))
-  body.addColorStop(0.22, shade(color, 0.3))
-  body.addColorStop(0.52, shade(color, 0.0))
-  body.addColorStop(0.8, shade(color, -0.3))
-  body.addColorStop(1.0, shade(color, -0.62))
-  ctx.fillStyle = body
-  ctx.beginPath()
-  ctx.arc(R, R, r, 0, TAU)
-  ctx.fill()
-
-  // Bundan sonraki her şey topun içinde kalsın.
-  ctx.save()
-  ctx.beginPath()
-  ctx.arc(R, R, r, 0, TAU)
-  ctx.clip()
-
-  // 2) İç saçılma: cam kürenin ortasında kalan yumuşak renk yoğunluğu.
-  const core = ctx.createRadialGradient(R * 0.9, R * 1.05, r * 0.05, R, R, r * 0.9)
-  core.addColorStop(0.0, shade(color, 0.25, 0.55))
-  core.addColorStop(1.0, shade(color, 0.25, 0))
-  ctx.fillStyle = core
-  ctx.fillRect(0, 0, MARBLE_RES, MARBLE_RES)
-
-  // 3) Sekme ışığı: alt-sağ kenardan içeri vuran yansıma.
-  const rim = ctx.createRadialGradient(R * 1.38, R * 1.42, r * 0.06, R * 1.38, R * 1.42, r * 1.05)
-  rim.addColorStop(0.0, shade(color, 0.85, 0.6))
-  rim.addColorStop(0.55, shade(color, 0.6, 0.12))
-  rim.addColorStop(1.0, 'rgba(255,255,255,0)')
-  ctx.fillStyle = rim
-  ctx.fillRect(0, 0, MARBLE_RES, MARBLE_RES)
-
-  // 4) Kostik: camdan geçen ışığın alt kenarda topladığı parlak hilal.
-  ctx.save()
-  ctx.translate(R, R)
-  ctx.rotate(Math.PI * 0.72)
-  const caustic = ctx.createLinearGradient(0, r * 0.4, 0, r)
-  caustic.addColorStop(0, shade(color, 0.95, 0))
-  caustic.addColorStop(0.75, shade(color, 0.95, 0.5))
-  caustic.addColorStop(1, shade(color, 1, 0.75))
-  ctx.strokeStyle = caustic
-  ctx.lineWidth = r * 0.16
-  ctx.beginPath()
-  ctx.arc(0, 0, r * 0.78, -0.85, 0.85)
-  ctx.stroke()
-  ctx.restore()
-
-  // 5) İç kenar karartması — kürenin hacmini bitirir.
-  const inner = ctx.createRadialGradient(R, R, r * 0.72, R, R, r)
-  inner.addColorStop(0, 'rgba(0,0,0,0)')
-  inner.addColorStop(1, 'rgba(0,0,0,0.45)')
-  ctx.fillStyle = inner
-  ctx.fillRect(0, 0, MARBLE_RES, MARBLE_RES)
-
-  ctx.restore()
-
-  // 6) Dış kenar çizgisi: topu zeminden ayırır.
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)'
-  ctx.lineWidth = 3.5
-  ctx.beginPath()
-  ctx.arc(R, R, r - 1, 0, TAU)
-  ctx.stroke()
-
-  // 7) Ana parlama — yumuşak, hafif basık elips.
-  ctx.save()
-  ctx.translate(R * 0.62, R * 0.48)
-  ctx.rotate(-0.4)
-  ctx.scale(1, 0.66)
-  const spec = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.46)
-  spec.addColorStop(0.0, 'rgba(255,255,255,0.98)')
-  spec.addColorStop(0.35, 'rgba(255,255,255,0.55)')
-  spec.addColorStop(0.72, 'rgba(255,255,255,0.14)')
-  spec.addColorStop(1.0, 'rgba(255,255,255,0)')
-  ctx.fillStyle = spec
-  ctx.beginPath()
-  ctx.arc(0, 0, r * 0.46, 0, TAU)
-  ctx.fill()
-  ctx.restore()
-
-  // 8) Keskin ikincil parlama — cam hissini kilitler.
-  ctx.fillStyle = 'rgba(255,255,255,0.95)'
-  ctx.beginPath()
-  ctx.ellipse(R * 0.5, R * 0.32, r * 0.12, r * 0.075, -0.5, 0, TAU)
-  ctx.fill()
-
+  paintMarble(ctx, MARBLE_RES, marbleColorOf(color), marbleSymbolOf(color))
   commit(scene, key)
 }
 
@@ -255,16 +182,36 @@ function drawHole(scene: Phaser.Scene): void {
 // ------------------------------------------------------------------ kurbağa
 
 /**
+ * Gövde rengi sarıya kaçınca altın iris gövdeye karışıyor ve kurbağa gözsüz
+ * görünüyor. Bu yüzden iris rengi elle listelenmiyor, TEN RENGİNDEN türüyor:
+ * sıcak gövdede soğuk gümüş göz, diğer her yerde klasik altın.
+ */
+function irisTone(color: number): [string, string, string] {
+  const r = (color >> 16) & 0xff
+  const g = (color >> 8) & 0xff
+  const b = color & 0xff
+  const warm = r > b + 40 && g > b + 20
+  return warm
+    ? ['#e8f6ff', '#8fb6d6', '#2c4a63']
+    : ['#ffe680', '#f0b429', '#a86b12']
+}
+
+/**
  * Tepeden görünen kurbağa — Zuma'nın klasik atıcısı. Yukarı (-Y) bakacak
  * şekilde çizilir; nişan alırken `rotation = angle + PI/2` ile döndürülür.
+ *
+ * Temaya göre değişen tek şey `color`: gölgeler, benekler ve ağız hep bu
+ * renkten türetiliyor (`shade`), böylece hangi renk verilirse verilsin hacim
+ * ve koyu kontur korunuyor.
  */
-function drawFrog(scene: Phaser.Scene): void {
+function drawFrog(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): void {
   const S = 220
-  const ctx = canvas(scene, TEX.frog, S, S)
+  const ctx = canvas(scene, TEX.frogOf(color), S, S)
   if (!ctx) return
 
   const cx = S / 2
-  const skin = (a: number, alpha = 1) => shade(0x53c14f, a, alpha)
+  const skin = (a: number, alpha = 1) => shade(color, a, alpha)
+  const [irisLight, irisMid, irisDark] = irisTone(color)
 
   ctx.lineJoin = 'round'
 
@@ -380,15 +327,19 @@ function drawFrog(scene: Phaser.Scene): void {
     ctx.lineWidth = 4
     ctx.stroke()
 
-    // Sarı iris.
+    // İris. Çevresindeki ince koyu halka, iris ile tenin yakın olduğu
+    // temalarda (kehribar, limon) gözün sınırını koruyor.
     const iris = ctx.createRadialGradient(ex - 3, ey - 4, 1, ex, ey, 13)
-    iris.addColorStop(0, '#ffe680')
-    iris.addColorStop(0.65, '#f0b429')
-    iris.addColorStop(1, '#a86b12')
+    iris.addColorStop(0, irisLight)
+    iris.addColorStop(0.65, irisMid)
+    iris.addColorStop(1, irisDark)
     ctx.fillStyle = iris
     ctx.beginPath()
     ctx.arc(ex, ey, 13, 0, TAU)
     ctx.fill()
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)'
+    ctx.lineWidth = 2.5
+    ctx.stroke()
 
     // Dikey gözbebeği.
     ctx.fillStyle = '#0a0a0a'
@@ -403,17 +354,18 @@ function drawFrog(scene: Phaser.Scene): void {
     ctx.fill()
   }
 
-  commit(scene, TEX.frog)
+  commit(scene, TEX.frogOf(color))
 }
 
 /** Kurbağa kafası biçiminde fare imleci (32x32, CSS için data URI). */
-function drawCursor(scene: Phaser.Scene): void {
+function drawCursor(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): void {
   const S = 40
-  const ctx = canvas(scene, TEX.cursor, S, S)
+  const ctx = canvas(scene, TEX.cursorOf(color), S, S)
   if (!ctx) return
 
   const cx = S / 2
-  const skin = (a: number) => shade(0x53c14f, a)
+  const skin = (a: number) => shade(color, a)
+  const [, irisMid] = irisTone(color)
 
   // Kafa.
   const head = ctx.createRadialGradient(cx - 4, 20, 2, cx, 24, 15)
@@ -438,7 +390,7 @@ function drawCursor(scene: Phaser.Scene): void {
     ctx.lineWidth = 2
     ctx.stroke()
 
-    ctx.fillStyle = '#f0b429'
+    ctx.fillStyle = irisMid
     ctx.beginPath()
     ctx.arc(ex, 14, 4, 0, TAU)
     ctx.fill()
@@ -448,15 +400,19 @@ function drawCursor(scene: Phaser.Scene): void {
     ctx.fill()
   }
 
-  commit(scene, TEX.cursor)
+  commit(scene, TEX.cursorOf(color))
 }
 
 /**
  * İmleci CSS değeri olarak döner. Sahne `input.setDefaultCursor()` ile uygular;
  * düğmelerin üzerinde Phaser otomatik olarak "pointer"a geçer.
+ *
+ * Doku burada gerekirse üretiliyor: imleç bölüm temasıyla değişebildiği için
+ * çağıranın önce `createAllTextures` çağırmış olmasına güvenmiyoruz.
  */
-export function frogCursorCss(scene: Phaser.Scene): string {
-  const tex = scene.textures.get(TEX.cursor)
+export function frogCursorCss(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): string {
+  drawCursor(scene, color)
+  const tex = scene.textures.get(TEX.cursorOf(color))
   if (!(tex instanceof Phaser.Textures.CanvasTexture)) return 'crosshair'
   return `url(${tex.getCanvas().toDataURL()}) 20 20, crosshair`
 }
@@ -464,14 +420,14 @@ export function frogCursorCss(scene: Phaser.Scene): string {
 // ------------------------------------------------------------------ zeminler
 
 /** Küçük, tekrarlanabilir taş grenli desen — büyük yüzeylerde doku verir. */
-function stonePattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
+function stonePattern(ctx: CanvasRenderingContext2D, stone: number): CanvasPattern | null {
   const tile = document.createElement('canvas')
   tile.width = 64
   tile.height = 64
   const t = tile.getContext('2d')
   if (!t) return null
 
-  t.fillStyle = '#3a4256'
+  t.fillStyle = shade(stone, 0)
   t.fillRect(0, 0, 64, 64)
   for (let i = 0; i < 900; i++) {
     const v = Math.random()
@@ -482,38 +438,149 @@ function stonePattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
 }
 
 /**
+ * Faint per-level pattern over the floor, so levels sharing a theme still
+ * look like different places. Kept at very low alpha: it must never compete
+ * with the marbles or the track for contrast.
+ */
+function drawMotif(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  motif: number,
+  tint: number,
+): void {
+  ctx.save()
+  // Draw in CSS pixels so the pattern keeps its size on HiDPI canvases.
+  ctx.scale(RS, RS)
+  w /= RS
+  h /= RS
+  const cx = w / 2
+  const cy = h * 0.46
+  const big = Math.hypot(w, h)
+  ctx.strokeStyle = shade(tint, 0.35, 0.07)
+  ctx.fillStyle = shade(tint, 0.35, 0.07)
+  ctx.lineWidth = 2
+
+  switch (motif) {
+    case 0: // concentric rings
+      for (let r = 60; r < big; r += 70) {
+        ctx.beginPath()
+        ctx.arc(cx, cy, r, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      break
+    case 1: // diagonal stripes
+      ctx.lineWidth = 14
+      for (let x = -h; x < w + h; x += 64) {
+        ctx.beginPath()
+        ctx.moveTo(x, 0)
+        ctx.lineTo(x + h, h)
+        ctx.stroke()
+      }
+      break
+    case 2: // dot grid
+      for (let y = 20; y < h; y += 44) {
+        for (let x = 20 + ((y / 44) % 2) * 22; x < w; x += 44) {
+          ctx.beginPath()
+          ctx.arc(x, y, 3.2, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
+      break
+    case 3: { // hexagon lattice
+      const r = 34
+      const dx = r * Math.sqrt(3)
+      for (let row = 0, y = 0; y < h + r; row++, y += r * 1.5) {
+        for (let x = (row % 2) * (dx / 2); x < w + dx; x += dx) {
+          ctx.beginPath()
+          for (let k = 0; k < 6; k++) {
+            const a = Math.PI / 6 + (k * Math.PI) / 3
+            const px = x + Math.cos(a) * r
+            const py = y + Math.sin(a) * r
+            if (k === 0) ctx.moveTo(px, py)
+            else ctx.lineTo(px, py)
+          }
+          ctx.closePath()
+          ctx.stroke()
+        }
+      }
+      break
+    }
+    case 4: // waves
+      ctx.lineWidth = 3
+      for (let y = 0; y < h + 40; y += 38) {
+        ctx.beginPath()
+        for (let x = 0; x <= w; x += 8) {
+          const py = y + Math.sin(x / 46 + y / 90) * 12
+          if (x === 0) ctx.moveTo(x, py)
+          else ctx.lineTo(x, py)
+        }
+        ctx.stroke()
+      }
+      break
+    default: // sun rays
+      for (let k = 0; k < 36; k += 2) {
+        const a0 = (k * Math.PI) / 18
+        const a1 = ((k + 1) * Math.PI) / 18
+        ctx.beginPath()
+        ctx.moveTo(cx, cy)
+        ctx.lineTo(cx + Math.cos(a0) * big, cy + Math.sin(a0) * big)
+        ctx.lineTo(cx + Math.cos(a1) * big, cy + Math.sin(a1) * big)
+        ctx.closePath()
+        ctx.fill()
+      }
+  }
+  ctx.restore()
+}
+
+/**
  * Taş zemin: koyu taban + büyük ölçekli lekelenme + kenarlara doğru koyulaşan
  * vinyet + ince gren. Düz radyal gradyan plastik görünüyordu.
  */
-export function drawBackground(scene: Phaser.Scene, w: number, h: number): void {
-  const key = `bg_${Math.round(w)}x${Math.round(h)}`
+export function drawBackground(
+  scene: Phaser.Scene,
+  w: number,
+  h: number,
+  theme: Theme = DEFAULT_THEME,
+): void {
+  // Anahtarda tema var: bölüm değişince aynı ölçüdeki eski zemin dönmesin.
+  const key = `bg_${theme.id}${theme.variant ?? ''}_${Math.round(w)}x${Math.round(h)}`
 
   if (!scene.textures.exists(key)) {
     const ctx = canvas(scene, key, w, h)
     if (ctx) {
-      // Taban.
+      // Taban. Ara durak iki uçtan türetiliyor — tema başına üçüncü bir renk
+      // tanımlamak gerekmesin diye.
+      // Per-level themes get a brighter, more colourful floor: the inner glow
+      // is pulled towards the theme's light colour. Safe for contrast — the
+      // marbles sit in the dark track channel, not on the floor.
+      const lift = theme.variant ? 0.3 : 0
+      const inner = mix(theme.background.inner, theme.nebula[0] ?? theme.background.inner, lift)
+      const outer = mix(theme.background.outer, theme.nebula[1] ?? theme.background.outer, lift * 0.4)
       const base = ctx.createRadialGradient(w / 2, h * 0.44, 40, w / 2, h / 2, Math.max(w, h) * 0.7)
-      base.addColorStop(0, '#243149')
-      base.addColorStop(0.45, '#18202f')
-      base.addColorStop(1, '#0a0d15')
+      base.addColorStop(0, shade(inner, 0))
+      base.addColorStop(0.45, shade(mix(inner, outer, 0.5), 0))
+      base.addColorStop(1, shade(outer, 0))
       ctx.fillStyle = base
       ctx.fillRect(0, 0, w, h)
 
-      // Büyük ölçekli lekelenme: taşın düzensizliği.
+      // Büyük ölçekli lekelenme: taşın düzensizliği. Açık lekeler temanın
+      // nebula renklerinden geliyor, ortamın rengi zemine de sinsin.
       for (let i = 0; i < 46; i++) {
         const bx = Math.random() * w
         const by = Math.random() * h
-        const br = 90 + Math.random() * 240
+        const br = (90 + Math.random() * 240) * RS
         const dark = Math.random() > 0.5
+        const tint = theme.nebula[i % theme.nebula.length]
         const blob = ctx.createRadialGradient(bx, by, 0, bx, by, br)
-        blob.addColorStop(0, dark ? 'rgba(0,0,0,0.14)' : 'rgba(120,150,200,0.07)')
+        blob.addColorStop(0, dark ? 'rgba(0,0,0,0.14)' : shade(tint, 0, 0.07))
         blob.addColorStop(1, 'rgba(0,0,0,0)')
         ctx.fillStyle = blob
         ctx.fillRect(bx - br, by - br, br * 2, br * 2)
       }
 
       // İnce gren.
-      const pattern = stonePattern(ctx)
+      const pattern = stonePattern(ctx, theme.track.stone)
       if (pattern) {
         ctx.save()
         ctx.globalAlpha = 0.14
@@ -522,6 +589,8 @@ export function drawBackground(scene: Phaser.Scene, w: number, h: number): void 
         ctx.fillRect(0, 0, w, h)
         ctx.restore()
       }
+
+      if (theme.motif !== undefined) drawMotif(ctx, w, h, theme.motif, theme.nebula[1] ?? theme.accent)
 
       // Vinyet: gözü ortadaki oyun alanına toplar.
       const vig = ctx.createRadialGradient(
@@ -533,7 +602,7 @@ export function drawBackground(scene: Phaser.Scene, w: number, h: number): void 
         Math.max(w, h) * 0.72,
       )
       vig.addColorStop(0, 'rgba(0,0,0,0)')
-      vig.addColorStop(1, 'rgba(0,0,0,0.72)')
+      vig.addColorStop(1, theme.variant ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.72)')
       ctx.fillStyle = vig
       ctx.fillRect(0, 0, w, h)
 
@@ -542,6 +611,15 @@ export function drawBackground(scene: Phaser.Scene, w: number, h: number): void 
   }
 
   scene.add.image(0, 0, key).setOrigin(0).setDepth(0)
+}
+
+/** Yolun parmak izi — doku önbelleğinde iki farklı yolu ayırt etmeye yeter. */
+function pathHash(points: Vec2[]): string {
+  let acc = points.length
+  for (let i = 0; i < points.length; i += 7) {
+    acc = (acc * 31 + Math.round(points[i].x * 3 + points[i].y * 7)) % 0x7fffffff
+  }
+  return acc.toString(36)
 }
 
 /**
@@ -555,10 +633,17 @@ export function drawTrackTexture(
   channelWidth: number,
   w: number,
   h: number,
+  theme: Theme = DEFAULT_THEME,
 ): string {
-  const key = `track_${Math.round(w)}x${Math.round(h)}_${Math.round(channelWidth)}`
+  // Anahtar temayı ve yolun kimliğini taşımalı: aynı ölçüdeki iki bölümün
+  // yolu farklı, aynı yolun teması farklı olabiliyor. Yol için ucuz bir
+  // parmak izi yeterli — birkaç örnek noktanın toplamı.
+  const size = `${Math.round(w)}x${Math.round(h)}_${Math.round(channelWidth)}`
+  const key = `track_${theme.id}_${size}_${pathHash(points)}`
   const ctx = canvas(scene, key, w, h)
   if (!ctx) return key
+
+  const { stone, channel, guide } = theme.track
 
   const trace = (): void => {
     ctx.beginPath()
@@ -581,14 +666,14 @@ export function drawTrackTexture(
   ctx.restore()
 
   // 2) Taş bordür — dokulu desenle.
-  const pattern = stonePattern(ctx)
-  ctx.strokeStyle = pattern ?? '#3a4256'
+  const pattern = stonePattern(ctx, stone)
+  ctx.strokeStyle = pattern ?? shade(stone, 0)
   ctx.lineWidth = channelWidth + 26
   trace()
   ctx.stroke()
 
-  // 3) Bordürün üst kenarındaki ışık.
-  ctx.strokeStyle = 'rgba(190, 215, 255, 0.22)'
+  // 3) Bordürün üst kenarındaki ışık — taşın kendi renginin açığı.
+  ctx.strokeStyle = shade(stone, 0.78, 0.22)
   ctx.lineWidth = channelWidth + 26
   ctx.save()
   ctx.translate(0, -2.5)
@@ -597,22 +682,23 @@ export function drawTrackTexture(
   ctx.restore()
 
   // 4) Kanalın içi: koyu oyuk.
-  ctx.strokeStyle = '#0e1420'
+  ctx.strokeStyle = shade(channel, 0)
   ctx.lineWidth = channelWidth + 6
   trace()
   ctx.stroke()
 
-  // 5) Oyuğun iç gölgesi — kenarlarda koyu, ortada açık.
+  // 5) Oyuğun iç gölgesi — kenarlarda koyu, ortada açık. Oluğa düşen ışık
+  // ortamdan sekiyor: rengi taş ile temanın hava rengi arasında.
   ctx.save()
   ctx.globalCompositeOperation = 'source-atop'
-  ctx.strokeStyle = 'rgba(70, 96, 140, 0.5)'
+  ctx.strokeStyle = shade(mix(stone, theme.nebula[0], 0.45), 0, 0.5)
   ctx.lineWidth = channelWidth * 0.42
   trace()
   ctx.stroke()
   ctx.restore()
 
-  // 6) İnce altın rehber çizgi — yolu okunur kılar.
-  ctx.strokeStyle = 'rgba(226, 190, 96, 0.3)'
+  // 6) İnce rehber çizgi — yolu okunur kılar.
+  ctx.strokeStyle = shade(guide, 0, 0.3)
   ctx.lineWidth = 2
   trace()
   ctx.stroke()
@@ -727,7 +813,12 @@ function drawCoin(scene: Phaser.Scene): void {
   commit(scene, TEX.coin)
 }
 
-export function createAllTextures(scene: Phaser.Scene): void {
+/**
+ * Varsayılan kurbağa (`TEX.frog`) tema ne olursa olsun üretiliyor: HUD'daki
+ * can simgeleri ve isim/profil ekranları onu bekliyor. Temanın kurbağası
+ * varsa ek olarak çiziliyor; renk aynıysa `canvas()` zaten ikinci kez üretmez.
+ */
+export function createAllTextures(scene: Phaser.Scene, theme?: Theme): void {
   for (const color of BALANCE.colors) drawMarble(scene, color)
   drawGlow(scene)
   drawSpark(scene)
@@ -735,6 +826,10 @@ export function createAllTextures(scene: Phaser.Scene): void {
   drawHole(scene)
   drawFrog(scene)
   drawCursor(scene)
+  if (theme) {
+    drawFrog(scene, theme.frog)
+    drawCursor(scene, theme.frog)
+  }
   drawPowerIcons(scene)
   drawCoin(scene)
 }

@@ -1,8 +1,16 @@
 import Phaser from 'phaser'
+import { ads, gameplay, interstitials } from '../ads'
 import { Audio } from '../audio'
 import {
+  type Ball,
   BALANCE,
   Chain,
+  LEVEL_COUNT,
+  isLastLevel,
+  levelSpec,
+  type LevelSpec,
+  type Segment,
+  type ThemeId,
   POWER_UPS,
   POWER_CONFIG,
   scaledConfig,
@@ -11,13 +19,24 @@ import {
   type PowerUp,
   type Vec2,
 } from '../core'
+import { CATALOG } from '../core/shop'
 import { t } from '../i18n'
-import { recordGame } from '../profile'
+import {
+  consumeItem,
+  getBestScore,
+  getEquippedSkin,
+  getItemCount,
+  recordGame,
+  setLevelReached,
+} from '../profile'
+import { addCoins } from '../wallet'
 import { ChainView } from './ChainView'
-import { Fx } from './Fx'
+import { Fx, reducedMotion } from './Fx'
 import { Hud } from './Hud'
 import { layoutOf, onResize, type Layout } from './layout'
-import { spiralPath } from './levelPath'
+import { LevelIntro } from './LevelIntro'
+import { PauseOverlay } from './PauseOverlay'
+import { buildLevelPath } from './levelPath'
 import { Shooter } from './Shooter'
 import {
   createAllTextures,
@@ -26,10 +45,69 @@ import {
   frogCursorCss,
   TEX,
 } from './textures'
-import { nebula, twinkles } from './ui'
+import { levelTheme, themeOf, type Theme } from './theme'
+import { twinkles } from './ui'
+import { livelyBackdrop } from './backdrop'
 
-/** Bu seviyede kullanılacak renkler. Az renk = kolay bölüm. */
-const LEVEL_PALETTE = BALANCE.colors.slice(0, 5)
+/**
+ * Tema kimliğinden çeviri anahtarı. Sözlük tipli olduğu için yeni bir tema
+ * eklendiğinde burada karşılığı yoksa derleme hata verir.
+ */
+const THEME_TITLES = {
+  temple: 'themeTemple',
+  jungle: 'themeJungle',
+  ice: 'themeIce',
+  volcano: 'themeVolcano',
+  dusk: 'themeDusk',
+  abyss: 'themeAbyss',
+} as const
+
+function themeTitle(id: ThemeId): string {
+  return t(THEME_TITLES[id])
+}
+
+/** Bölüm tanımı yokken (olmamalı) çökmemek için makul bir varsayılan. */
+const FALLBACK_COLORS = BALANCE.colors.slice(0, 5)
+
+/**
+ * Yön değişiminde taşınan oyun durumu.
+ *
+ * Yeniden boyutlanma sahneyi BAŞTAN kuruyor (yol, toplar, HUD hepsi yeni
+ * ekrana göre ölçekleniyor); bu nesne aradaki köprü. Konumlar piksel değil
+ * ORAN olarak taşınıyor: yeni yolun uzunluğu farklı, ama zincirin yolun
+ * neresinde olduğu — yani oyuncunun ne kadar hayatta kaldığı — aynı kalmalı.
+ */
+interface RunStats {
+  ballsPopped: number
+  longestCombo: number
+  longestStreak: number
+  powerUpsUsed: number
+  coinsCollected: number
+  startedAt: number
+}
+
+interface Carry {
+  segments: Array<{
+    /** Öndeki topun yol üzerindeki oransal konumu (0..1). */
+    leadT: number
+    balls: Array<{ color: number; power?: PowerUp }>
+    retreating: boolean
+  }>
+  /** Zuma çubuğu dolmuş muydu (yeni top gelmiyor muydu)? */
+  feeding: boolean
+  levelScore: number
+  streak: number
+  /** Bölüm sonu bonusu için son ölçüm — o da oransal. */
+  lastDistanceT: number
+  shots: number
+  loadedColor: number
+  nextColor: number
+  aimLine: boolean
+  continueUsed: boolean
+  /** Duraklatma paneli açıktı: yeni sahnede de açık gelmeli. */
+  paused: boolean
+  run: RunStats
+}
 
 export class GameScene extends Phaser.Scene {
   private path!: Polyline
@@ -38,19 +116,50 @@ export class GameScene extends Phaser.Scene {
   private fx!: Fx
   private hud!: Hud
   private shooter!: Shooter
+  private pause!: PauseOverlay
   private audio!: Audio
   private cfg!: GameConfig
   private layout!: Layout
 
   private score = 0
-  private lastSpawnColor = LEVEL_PALETTE[0]
+  private lastSpawnColor: number = FALLBACK_COLORS[0]
+  /** Bu bölümde kullanılan renkler — bölüm ilerledikçe genişler. */
+  private palette: readonly number[] = FALLBACK_COLORS
   private finished = false
+  /** Bu bölüm profile yazıldı mı? Ödüllü devam, kaydı sona erteliyor. */
+  private recorded = false
+  /** Ödüllü "devam et" bu bölümde kullanıldı mı? Bölüm başına bir kez. */
+  private continueUsed = false
+  /**
+   * Ödüllü reklam isteği havada mı?
+   *
+   * `continueUsed`'dan AYRI olmak zorunda: hak ancak reklam GERÇEKTEN
+   * izlendiğinde yanar. Bu bayrak yalnızca çift dokunuşu engeller.
+   */
+  private continueRequested = false
+  /** "Coin'i ikiye katla" isteği havada mı / kullanıldı mı? */
+  private doubleRequested = false
+  private coinsDoubled = false
+  /** "Bombayla başla" ödüllü reklamı bu bölümde kullanıldı mı? */
+  private adBombRequested = false
+  /** Son kaydın sonuçları — oyun sonu paneli bunları gösteriyor. */
+  private lastStars: 0 | 1 | 2 | 3 = 0
+  private lastCoinsEarned = 0
+  private lastResult: 'lose' | 'win' | null = null
+  /** Duraklatma paneli açıkken zincir yürümez, atış yapılmaz. */
+  private paused = false
   private dangerActive = false
   private lastDangerBeep = 0
+  /** Bu bölümün görsel teması — zemin, taş kanal ve kurbağa rengi. */
+  private theme: Theme = themeOf('temple')
+
+  /** Kaçıncı bölümdeyiz (1'den başlar). */
+  private levelNumber = 1
+  private spec: LevelSpec = levelSpec(1)
 
   /** Bölümler arasında korunan durum. */
-  private lives = BALANCE.startingLives
-  private nextExtraLifeAt = BALANCE.extraLifeEvery
+  private lives: number = BALANCE.startingLives
+  private nextExtraLifeAt: number = BALANCE.extraLifeEvery
 
   /**
    * Bu BÖLÜMDE kazanılan puan. Zuma çubuğu buna bakar.
@@ -69,7 +178,7 @@ export class GameScene extends Phaser.Scene {
   private coins: Array<{ sprite: Phaser.GameObjects.Image; x: number; y: number }> = []
 
   /** Bu turun istatistikleri; bölüm bitince profile tek seferde yazılır. */
-  private run = {
+  private run: RunStats = {
     ballsPopped: 0,
     longestCombo: 0,
     longestStreak: 0,
@@ -77,6 +186,29 @@ export class GameScene extends Phaser.Scene {
     coinsCollected: 0,
     startedAt: 0,
   }
+
+  /** `prefers-reduced-motion` açık mı? Sarsıntı ve sonsuz döngüler kısılır. */
+  private reduced = false
+
+  /**
+   * Booster'ların tüketildiği bölüm. Can kaybında sahne yeniden kuruluyor;
+   * envanteri her denemede yeniden harcamak booster'ı üç kat pahalı yapardı.
+   */
+  private boosterLevel = 0
+  private boosters = { startBomb: false, extraLife: false, aimLine: false }
+
+  /** Bölüm girişi bitince gösterilecek booster bildirimleri. */
+  private boosterBanners: string[] = []
+
+  /** Yön değişiminden taşınan durum — `create()` bunu okuyup temizler. */
+  private carry: Carry | null = null
+  /**
+   * Panel/oyun sonu ekranı açıkken gelen yeniden boyutlanma. Sahneyi o anda
+   * kurmak oyuncunun önündeki paneli siler; güvenli ana erteleniyor.
+   */
+  private pendingResize = false
+  /** Duraklatmanın başladığı an — zamanlayıcıları ileri kaydırmak için. */
+  private pausedAt = 0
 
   constructor() {
     super('game')
@@ -86,23 +218,46 @@ export class GameScene extends Phaser.Scene {
    * `fresh` yalnızca menüden gelirken true olur. Can kaybedip bölümü
    * yeniden başlatırken can ve toplam puan korunmalı.
    */
-  init(data?: { fresh?: boolean }): void {
+  init(data?: { fresh?: boolean; level?: number }): void {
     if (data?.fresh !== false) {
       this.lives = BALANCE.startingLives
       this.nextExtraLifeAt = BALANCE.extraLifeEvery
       this.score = 0
+      this.levelNumber = 1
     }
+    // Bölüm kazanıldığında bir sonrakine geçiliyor; can kaybında aynı bölüm
+    // yeniden kuruluyor, o yüzden `level` yalnızca ilerlerken gönderiliyor.
+    if (data?.level !== undefined) this.levelNumber = Phaser.Math.Clamp(data.level, 1, LEVEL_COUNT)
+
+    this.spec = levelSpec(this.levelNumber)
+    this.palette = BALANCE.colors.slice(0, this.spec.colors)
+    this.lastSpawnColor = this.palette[0]
   }
 
   create(): void {
+    // Yön değişimi sahneyi baştan kuruyor; taşınan durum burada tüketilir.
+    const carry = this.carry
+    this.carry = null
+
     // scene.restart() aynı örneği yeniden kullanır — durumu elle sıfırla.
     // (Puan ve can init() içinde yönetiliyor; burada sıfırlanmaz.)
     this.finished = false
-    this.streak = 0
-    this.levelScore = 0
+    this.recorded = false
+    this.continueUsed = carry?.continueUsed ?? false
+    this.continueRequested = false
+    this.doubleRequested = false
+    this.coinsDoubled = false
+    this.adBombRequested = false
+    this.lastStars = 0
+    this.lastCoinsEarned = 0
+    this.pendingResize = false
+    this.lastResult = null
+    this.streak = carry?.streak ?? 0
+    this.levelScore = carry?.levelScore ?? 0
     this.lastDistanceToEnd = 0
     this.coins = []
-    this.run = {
+    this.boosterBanners = []
+    this.run = carry?.run ?? {
       ballsPopped: 0,
       longestCombo: 0,
       longestStreak: 0,
@@ -112,24 +267,35 @@ export class GameScene extends Phaser.Scene {
     }
     this.dangerActive = false
     this.lastDangerBeep = 0
+    this.reduced = reducedMotion()
 
     const l = layoutOf(this)
     this.layout = l
     // Toplar ve hızlar ekran ölçeğiyle çarpılır: oynanış süresi her cihazda
     // aynı kalır, telefonda toplar devasa görünmez.
-    this.cfg = scaledConfig(l.scale)
+    this.cfg = scaledConfig(l.scale, this.spec.speed)
 
     this.audio = Audio.get()
     this.audio.unlock()
     if (!this.audio.music.isPlaying) this.audio.music.start()
     this.audio.music.setIntensity(0)
 
-    createAllTextures(this)
-    drawBackground(this, l.w, l.h)
-    nebula(this, l.w, l.h, BALANCE.colors)
-    twinkles(this, l.w, l.h, l.isPortrait ? 18 : 26)
+    // Tema bölümden geliyor: zemin, taş kanal ve kurbağa rengi birlikte
+    // değişince aynı mekanik her bölümde yeni bir yer gibi hissettiriyor.
+    this.theme = levelTheme(this.spec.theme, this.levelNumber)
 
-    const level = spiralPath(l.play.cx, l.play.cy, {
+    // Satın alınmış deri varsa kurbağanın rengini o belirler; yoksa tema.
+    // Dokular tema nesnesi üzerinden üretildiği için rengi burada değiştirmek
+    // hem kurbağayı hem fare imlecini tek yerden kapsıyor.
+    const frogColor = this.frogColor()
+    createAllTextures(this, { ...this.theme, frog: frogColor })
+    drawBackground(this, l.w, l.h, this.theme)
+    livelyBackdrop(this, l, this.theme)
+    twinkles(this, l.w, l.h, l.isPortrait ? 22 : 34)
+
+    const level = buildLevelPath(this.spec.path, {
+      cx: l.play.cx,
+      cy: l.play.cy,
       outer: l.play.outer,
       inner: l.play.inner,
       squash: l.play.squash,
@@ -192,10 +358,11 @@ export class GameScene extends Phaser.Scene {
     this.buildIdols(l)
 
     // Seviyenin tüm topları baştan kuyruğa dizilir; delikten sırayla çıkarlar.
-    for (let i = 0; i < BALANCE.levelBallCount; i++) {
+    for (let i = 0; i < this.spec.balls; i++) {
       this.chain.spawn(this.nextSpawnColor())
     }
-    this.chain.preFill(BALANCE.preFillBalls)
+    if (carry) this.restoreChain(carry)
+    else this.chain.preFill(this.spec.preFill)
 
     this.nextPowerAt = this.time.now + POWER_CONFIG.spawnInterval * 1000
     this.nextCoinAt = this.time.now + 6500
@@ -208,35 +375,185 @@ export class GameScene extends Phaser.Scene {
       l.shooter.x,
       l.shooter.y,
       this.cfg,
+      TEX.frogOf(frogColor),
     )
+    // Kurbağaya dokunmak = takas. Mobilde takasın TEK erişilebilir yolu buydu;
+    // HUD'daki takas düğmesi de aynı kapıdan geçiyor (bkz. `swapBall`).
+    this.shooter.setSwapHandler(() => this.swapBall())
+    if (carry) this.shooter.restoreColors(carry.loadedColor, carry.nextColor, carry.shots)
 
     this.hud = new Hud(this, l, {
-      onRetry: () => this.scene.restart({ fresh: true }),
+      onRetry: () => void this.playAgain(),
+      // Oyun sürerken ☰ menüye ATMAZ, duraklatır: tek dokunuşla bölümü
+      // kaybetmek en sinir bozucu mobil hatalarından biri.
+      onMenu: () => (this.finished ? this.leaveToMenu() : this.openPause()),
+      onContinue: () => void this.watchAdAndContinue(),
+      // Kurbağaya dokunma ile aynı kapı: HUD düğmesi büyük ve her zaman aynı
+      // yerde, kurbağa ise küçük ekranda küçük kalıyor. İkisi de gerekli.
+      onSwap: () => this.swapBall(),
+      onDoubleCoins: () => void this.watchAdAndDoubleCoins(),
+      onAdBomb: () => void this.watchAdForBomb(),
+    })
+    this.hud.setLevel(this.levelNumber)
+
+    this.pause = new PauseOverlay(this, l, {
+      onResume: () => this.closePause(),
+      onRestart: () => {
+        this.closePause()
+        this.scene.restart({ fresh: false })
+      },
       onMenu: () => {
-        this.audio.voice.stop()
-        this.scene.start('menu')
+        this.closePause()
+        this.leaveToMenu()
       },
     })
+    // Booster'lar HUD'dan ÖNCE değil sonra uygulanıyor: `extraLife` can
+    // sayısını değiştiriyor ve göstergenin ilk değeri doğru olmalı.
+    this.applyBoosters(carry)
+
     this.hud.setScore(this.score)
     this.hud.setLives(this.lives)
+    this.hud.setMeter(Math.min(this.levelScore / this.spec.meterTarget, 1))
+    // Kalan top ve tehlike şeridi normalde `update()` içinde tazeleniyor;
+    // duraklatılmış halde yeniden kurulan sahnede update erken döndüğü için
+    // ikisi de sıfırda kalıyordu.
+    this.hud.setBallsLeft(this.chain.ballCount)
+    this.hud.setDanger(this.chain.progress)
 
     // Fare imleci kurbağa kafası olur; düğmelerin üzerinde Phaser otomatik
     // olarak "pointer"a geçer.
-    this.input.setDefaultCursor(frogCursorCss(this))
+    this.input.setDefaultCursor(frogCursorCss(this, frogColor))
 
     this.bindInput()
-    this.cameras.main.fadeIn(280, 0, 0, 0)
 
-    // Oyun ortasında yön değişirse ilerlemeyi silmemek için sahneyi yeniden
-    // kurmuyoruz; kamerayı yeni görüntü alanına oturtup HUD'ı yerine alıyoruz.
+    // Menü, ESC, can kaybı sonrası yeniden başlatma — hepsi sahneyi kapatır.
+    // Tek yerden kapatmak, her çıkış yoluna ayrı ayrı stop koymaktan güvenli.
+    this.events.once('shutdown', () => gameplay().stop())
+
+    this.cameras.main.fadeIn(carry ? 120 : 280, 0, 0, 0)
+
+    if (carry) {
+      // Yön değişiminden geliyoruz: bölüm girişi tekrar oynamamalı, aynı
+      // bölümü ikinci kez tanıtmak kesinti gibi hissettiriyor.
+      this.flushBoosterBanners()
+      // Panel açıkken döndürüldüyse panel açık kalır: oyuncu duraklattığı
+      // yerden devam etmeli, ekranı çevirmek oyuna geri atmamalı.
+      if (carry.paused) this.openPause()
+    } else {
+      // Bölüm girişi: oyuncu hangi bölümde olduğunu ve ortamın değiştiğini
+      // görsün. Girdiyi yakalamıyor — ilk dokunuş introyu atlayıp oyuna geçer.
+      // Bitiş geri çağrısı booster bildirimlerini taşıyor: ikisi aynı anda
+      // ekranda olursa hangisinin ne olduğu okunmuyor.
+      LevelIntro.play(
+        this,
+        l,
+        { number: this.levelNumber, title: themeTitle(this.spec.theme) },
+        () => this.flushBoosterBanners(),
+      )
+    }
+
     onResize(this, (next) => this.refit(next))
   }
 
-  /** Yeniden boyutlanmada dünyayı yeni görüntü alanına sığdır. */
+  /**
+   * Yeniden boyutlanma / yön değişimi.
+   *
+   * Eskiden burada yalnızca kamera zoom'u küçültülüyordu: 390x844'ten
+   * 844x390'a dönünce zoom 0.46'ya düşüyor, oyun ekranın ortasında dev siyah
+   * bantlarla kalıyordu. Doğrusu sahneyi YENİ ekrana göre baştan kurmak;
+   * zincirin yol üzerindeki oransal konumu `Carry` ile taşındığı için
+   * ilerleme kaybolmuyor.
+   */
   private refit(next: Layout): void {
-    const zoom = Math.min(next.w / this.layout.w, next.h / this.layout.h)
-    this.cameras.main.setZoom(zoom)
-    this.cameras.main.centerOn(this.layout.w / 2, this.layout.h / 2)
+    // Yalnızca DPI/adres çubuğu kıpırdaması: yeniden kurmaya değmez.
+    if (Math.abs(next.w - this.layout.w) < 2 && Math.abs(next.h - this.layout.h) < 2) return
+
+    // Oyun sonu ekranı açıkken sahneyi kurmak oyuncunun önündeki paneli siler
+    // (ödüllü "devam et" teklifi dahil) ve o panelin durumu — yıldız, coin,
+    // rekor — yeniden üretilemez. Orada oyun ZATEN durmuş durumda: geçici
+    // olarak sığdırıp yeniden kurmayı oyuncu paneli kapatana kadar
+    // erteliyoruz. Duraklatma panelinin böyle bir sorunu yok, o taşınabiliyor.
+    if (this.finished) {
+      this.pendingResize = true
+      const zoom = Math.min(next.w / this.layout.w, next.h / this.layout.h)
+      this.cameras.main.setZoom(zoom)
+      this.cameras.main.centerOn(this.layout.w / 2, this.layout.h / 2)
+      return
+    }
+
+    this.rebuildForResize()
+  }
+
+  /** Sahneyi yeni ekran ölçüsüyle baştan kurar, oyun durumunu taşıyarak. */
+  private rebuildForResize(): void {
+    this.pendingResize = false
+    this.carry = this.captureState()
+    this.scene.restart({ fresh: false, level: this.levelNumber })
+  }
+
+  /** Yeniden kurulacak sahneye taşınacak her şey — konumlar ORAN olarak. */
+  private captureState(): Carry {
+    const len = this.path.length
+    return {
+      segments: this.chain.segments.map((seg) => ({
+        leadT: seg.balls[0].d / len,
+        balls: seg.balls.map((b) => ({ color: b.color, power: b.power })),
+        retreating: seg.retreating,
+      })),
+      feeding: this.chain.isFeeding,
+      levelScore: this.levelScore,
+      streak: this.streak,
+      lastDistanceT: this.lastDistanceToEnd / len,
+      shots: this.shooter.shots,
+      loadedColor: this.shooter.currentColor,
+      nextColor: this.shooter.nextColor,
+      aimLine: this.boosters.aimLine,
+      continueUsed: this.continueUsed,
+      paused: this.pause.isOpen,
+      run: this.run,
+    }
+  }
+
+  /**
+   * Taşınan zinciri yeni yola yazar.
+   *
+   * Toplar yeni yolda yeni `spacing` ile diziliyor; korunan şey her parçanın
+   * BAŞININ yol üzerindeki oranı. Böylece "zincir yolun %70'inde" durumu
+   * ekran döndükten sonra da %70 kalıyor, parçalar arası boşluklar dahil.
+   *
+   * Kimlikler taze zincirin kendi toplarından alınıyor: ChainView'ın dalga
+   * havuzu kimliğe göre çalışıyor, dışarıdan uydurulmuş kimlik çakışırdı.
+   */
+  private restoreChain(carry: Carry): void {
+    const len = this.path.length
+    const spacing = this.cfg.spacing
+
+    const ids: number[] = []
+    for (const seg of this.chain.segments) for (const b of seg.balls) ids.push(b.id)
+
+    let taken = 0
+    // Kuyruktakinden fazla top olabilir (oyuncunun zincire soktukları):
+    // artanlara negatif kimlik veriyoruz, çekirdek asla üretmez.
+    let spare = 0
+    const segments: Segment[] = carry.segments.map((seg) => {
+      const lead = seg.leadT * len
+      const balls: Ball[] = seg.balls.map((b, i) => ({
+        id: ids[taken++] ?? --spare,
+        color: b.color,
+        d: lead - i * spacing,
+        power: b.power,
+        // Taze zincirin saati sıfırdan başlıyor; güçler yeniden süre alır.
+        powerExpiresAt: b.power ? POWER_CONFIG.ttl : undefined,
+      }))
+      return { balls, speed: 0, retreating: seg.retreating }
+    })
+
+    this.chain.segments.length = 0
+    this.chain.segments.push(...segments)
+    // Zuma çubuğu dolmuşsa besleme yeniden kesilmeli, yoksa bölüm hiç bitmez.
+    if (!carry.feeding) this.chain.stopFeeding()
+
+    this.lastDistanceToEnd = carry.lastDistanceT * len
   }
 
   /** Giriş mağarası ve bitiş deliği. */
@@ -253,14 +570,6 @@ export class GameScene extends Phaser.Scene {
 
     const end = points[points.length - 1]
     const hole = this.add.image(end.x, end.y, TEX.hole).setDepth(6).setDisplaySize(size, size)
-    this.tweens.add({
-      targets: hole,
-      scale: hole.scale * 1.12,
-      duration: 900,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    })
 
     // Deliğin etrafında dönen tehdit halkası — sahneyi canlı tutar.
     const ring = this.add
@@ -270,6 +579,20 @@ export class GameScene extends Phaser.Scene {
       .setDisplaySize(size * 1.15, size * 1.15)
       .setAlpha(0.5)
       .setDepth(6)
+
+    // Hareket azaltma: nabız, dönüş ve alfa döngüsü kapanır. Delik ve halka
+    // yerinde ve tam görünür kalır — taşıdıkları bilgi "burası bitiş", o da
+    // hareketten değil konumdan okunuyor.
+    if (this.reduced) return
+
+    this.tweens.add({
+      targets: hole,
+      scale: hole.scale * 1.12,
+      duration: 900,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    })
     this.tweens.add({ targets: ring, angle: 360, duration: 9000, repeat: -1 })
     this.tweens.add({
       targets: ring,
@@ -307,6 +630,8 @@ export class GameScene extends Phaser.Scene {
         .setDepth(3)
 
       // Çok hafif nefes: taş heykeller bile tamamen ölü durmasın.
+      // Hareket azaltmada sabit kalırlar; sadece dekorlar, bilgi taşımıyorlar.
+      if (this.reduced) continue
       this.tweens.add({
         targets: idol,
         alpha: 0.62,
@@ -318,12 +643,74 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** Kuşanılmış derinin rengi; deri yoksa bölümün tema kurbağası. */
+  private frogColor(): number {
+    const id = getEquippedSkin()
+    const skin = id ? CATALOG.find((item) => item.id === id) : undefined
+    return skin?.color ?? this.theme.frog
+  }
+
+  /**
+   * Bölüm başında booster'ları uygular.
+   *
+   * Envanterden düşme BÖLÜM BAŞINA bir kez: can kaybedince sahne yeniden
+   * kuruluyor ve her denemede tüketmek booster'ı üç kat pahalı yapardı.
+   * Etkiler ise her denemede yeniden kurulur (nişan çizgisi, bomba), çünkü
+   * yeni sahnenin nişancısı ve zinciri sıfırdan yaratılıyor. `extraLife`
+   * bunun istisnası: can init() üzerinden zaten taşınıyor, ikinci kez
+   * eklemek bedava can basmak olurdu.
+   */
+  private applyBoosters(carry: Carry | null): void {
+    const fresh = this.boosterLevel !== this.levelNumber
+
+    if (fresh) {
+      this.boosterLevel = this.levelNumber
+      this.boosters = { startBomb: false, extraLife: false, aimLine: false }
+
+      for (const item of CATALOG) {
+        if (item.kind !== 'booster' || !item.effect) continue
+        if (getItemCount(item.id) <= 0) continue
+        if (!consumeItem(item.id)) continue
+        this.boosters[item.effect] = true
+      }
+    }
+
+    // Yön değişimi sahneyi yeniden kuruyor ama bölüm aynı: taşınan bayrak
+    // kazanır, yoksa envanterden düşmüş bir booster sessizce kaybolurdu.
+    if (carry?.aimLine) this.boosters.aimLine = true
+
+    if (this.boosters.aimLine) {
+      this.shooter.enableAimLine()
+      if (fresh) this.boosterBanners.push(t('powerAccuracy'))
+    }
+    if (this.boosters.startBomb) {
+      // Zincire hazır bir bomba iliştirmek "ilk mermi bomba" seçeneğinden
+      // iyi: oyuncu onu ne zaman patlatacağına kendi karar veriyor.
+      if (this.chain.attachPower('bomb') && fresh) this.boosterBanners.push(t('powerBomb'))
+    }
+    if (this.boosters.extraLife && fresh) {
+      this.lives++
+      this.boosterBanners.push(t('extraLife'))
+    }
+  }
+
+  /** Booster bildirimlerini sırayla gösterir — bölüm girişi bittikten sonra. */
+  private flushBoosterBanners(): void {
+    const messages = this.boosterBanners
+    this.boosterBanners = []
+    messages.forEach((message, i) => {
+      this.time.delayedCall(i * 900, () => {
+        if (!this.finished) this.hud.showBanner(message)
+      })
+    })
+  }
+
   /** Puan ekler, Zuma çubuğunu ve ekstra can eşiğini yönetir. */
   private addScore(amount: number): void {
     this.score += amount
     this.levelScore += amount
     this.hud.setScore(this.score)
-    this.hud.setMeter(Math.min(this.levelScore / BALANCE.meterTarget, 1))
+    this.hud.setMeter(Math.min(this.levelScore / this.spec.meterTarget, 1))
 
     while (this.score >= this.nextExtraLifeAt) {
       this.lives++
@@ -334,7 +721,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Zuma çubuğu dolunca yeni top gelmez; kalanları temizlemek yeter.
-    if (this.chain.isFeeding && this.levelScore >= BALANCE.meterTarget) {
+    if (this.chain.isFeeding && this.levelScore >= this.spec.meterTarget) {
       this.chain.stopFeeding()
       this.hud.showBanner(t('lastBalls'))
       this.audio.voice.say('Last balls', 1)
@@ -369,7 +756,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.finished = true
-    this.cameras.main.shake(420, 0.018)
+    // Sarsıntı hareket azaltmada atlanır; kaybı zaten banner, ses ve can
+    // göstergesi anlatıyor, bilgi kaybolmuyor.
+    if (!this.reduced) this.cameras.main.shake(420, 0.018)
     this.audio.sfx.lose()
     this.hud.showBanner(t('lifeLost'))
     this.time.delayedCall(1500, () => this.scene.restart({ fresh: false }))
@@ -396,14 +785,19 @@ export class GameScene extends Phaser.Scene {
       .setDisplaySize(this.cfg.spacing * 1.1, this.cfg.spacing * 1.1)
       .setDepth(15)
 
-    this.tweens.add({
-      targets: sprite,
-      scaleX: sprite.scaleX * 0.25,
-      duration: 700,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    })
+    // Paranın dönüşü onu fon dokusundan ayıran şey; hareket azaltmada
+    // dönmüyor ama tam boy duruyor, yani görülebilirliği azalmıyor.
+    if (!this.reduced) {
+      this.tweens.add({
+        targets: sprite,
+        scaleX: sprite.scaleX * 0.25,
+        duration: 700,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      })
+    }
+    // Sönme HAREKET DEĞİL BİLGİ: "bu para birazdan kaybolacak". Kalıyor.
     this.tweens.add({ targets: sprite, alpha: 0, duration: 400, delay: 9000 })
 
     const coin = { sprite, x, y }
@@ -423,6 +817,9 @@ export class GameScene extends Phaser.Scene {
       const limit = radius + this.cfg.spacing * 0.55
       if (Phaser.Math.Distance.Between(x, y, coin.x, coin.y) > limit) continue
 
+      // Skora +500 (juice) burada; CÜZDANA yazım bölüm sonunda `recordGame`
+      // içinde, `coinsCollected` sayacı üzerinden. İkisi ayrı para birimi:
+      // skor turun performansı, coin turlar arası kalıcı kazanç.
       this.run.coinsCollected++
       this.addScore(BALANCE.coinValue)
       this.fx.popup(coin.x, coin.y, `+${BALANCE.coinValue}`, 0xf5c531, 30 * this.layout.ui)
@@ -437,11 +834,13 @@ export class GameScene extends Phaser.Scene {
   private finish(kind: 'lose' | 'win'): void {
     if (this.finished) return
     this.finished = true
+    this.lastResult = kind
 
+    gameplay().stop()
     this.audio.music.setIntensity(0)
 
     if (kind === 'lose') {
-      this.cameras.main.shake(500, 0.02)
+      if (!this.reduced) this.cameras.main.shake(500, 0.02)
       this.audio.sfx.lose()
     } else {
       // Zuma'daki bölüm bonusu: kafatası ile SON TOP arasında kalan mesafe.
@@ -449,16 +848,56 @@ export class GameScene extends Phaser.Scene {
       // boşalmadan önceki son ölçüm kullanılıyor — yoksa bonus hep tavan olur.
       const distanceBonus = Math.round(this.lastDistanceToEnd / this.cfg.spacing) * 25
       this.score += distanceBonus
+      // Bonus BÖLÜM puanına da yazılıyor: profil `levelScore`'u topluyor,
+      // sadece koşu toplamına eklemek bonusu istatistiklerden düşürürdü.
+      this.levelScore += distanceBonus
       this.hud.setScore(this.score)
       this.hud.showBanner(`${t('levelBonus')} +${distanceBonus}`)
       this.audio.sfx.win()
     }
 
-    // Profil kaydı bonus EKLENDİKTEN sonra: aksi halde bölüm bonusu ne en
-    // yüksek skora ne de toplam puana yansıyordu.
-    const { isRecord } = recordGame({
+    // Bölüm kazanıldı: bir sonrakinin kilidi açılır. `recordGame` bunu zaten
+    // yapıyor ama kayıt ödüllü reklam teklifi yüzünden ERTELENEBİLİYOR;
+    // ilerleme, oyuncunun reklam düğmesine basıp basmamasına bağlı olmamalı.
+    if (kind === 'win') setLevelReached(this.levelNumber + 1)
+
+    // Rekor kontrolü KAYITTAN ÖNCE: recordGame en yüksek skoru günceller,
+    // sonra sorarsak sonuç her zaman "rekor değil" olurdu.
+    const isRecord = this.score > getBestScore()
+
+    // Ödüllü "devam et" sunulacaksa kayıt ERTELENİR: yoksa aynı bölüm profile
+    // iki kez yazılırdı — bir kez burada, bir kez devamdan sonraki bitişte.
+    const offerContinue = kind === 'lose' && !this.continueUsed && ads().rewardedAvailable()
+    if (!offerContinue) this.recordRun(kind === 'win')
+
+    if (isRecord && kind === 'win') this.audio.voice.say('New record', 1)
+
+    // Yıldız ve coin ancak KAYIT yapıldıysa biliniyor; ödüllü devam teklifi
+    // varken kayıt erteleniyor, o durumda panel ikisini de göstermez —
+    // oyuncu devam ederse bölüm zaten henüz bitmemiş demektir.
+    this.hud.showOverlay(kind, this.score, isRecord, offerContinue, this.lastStars, this.lastCoinsEarned)
+  }
+
+  /**
+   * Bölüm istatistiklerini profile yazar — bölüm başına en fazla bir kez.
+   * Bonus EKLENDİKTEN sonra çağrılmalı, yoksa bölüm bonusu ne en yüksek
+   * skora ne de toplam puana yansır.
+   */
+  private recordRun(cleared: boolean): void {
+    if (this.recorded) return
+    this.recorded = true
+
+    interstitials.levelFinished()
+    // Yıldız, ilerleme kilidi ve cüzdan ödülü buradan yazılıyor: `recordGame`
+    // atış sayısına bakıp yıldızı hesaplıyor, `levelReached`'i ilerletiyor ve
+    // toplanan paralarla bölüm bitirme ödülünü cüzdana yazıyor. Bu yüzden
+    // para toplarken AYRICA `addCoins` çağırmıyoruz — iki kat ödeme olurdu.
+    const result = recordGame({
+      levelScore: this.levelScore,
       score: this.score,
-      cleared: kind === 'win',
+      cleared,
+      level: this.levelNumber,
+      shotsFired: this.shooter.shots,
       ballsPopped: this.run.ballsPopped,
       longestCombo: this.run.longestCombo,
       longestStreak: this.run.longestStreak,
@@ -466,42 +905,249 @@ export class GameScene extends Phaser.Scene {
       coinsCollected: this.run.coinsCollected,
       seconds: (this.time.now - this.run.startedAt) / 1000,
     })
-    if (isRecord && kind === 'win') this.audio.voice.say('New record', 1)
 
-    this.hud.showOverlay(kind, this.score, isRecord)
+    this.lastStars = result.stars
+    this.lastCoinsEarned = result.coinsEarned
+  }
+
+  /**
+   * Oyun sonu ekranındaki "TEKRAR OYNA".
+   *
+   * Geçiş reklamı SADECE burada ve sadece bölüm kazanıldıysa çıkabilir:
+   * oyuncunun keyfi yerinde, zaten bir geçiş bekliyor ve oyun durmuş durumda.
+   * Kaybettikten sonra reklam göstermek oyunu kapattıran şeydir.
+   */
+  private async playAgain(): Promise<void> {
+    if (this.finished) this.recordRun(this.lastResult === 'win')
+
+    if (this.lastResult === 'win' && interstitials.shouldShow(Date.now())) {
+      interstitials.markShown(Date.now())
+      this.audio.duck(true)
+      await ads().interstitial('level-end')
+      this.audio.duck(false)
+    }
+
+    // Kazandıysa bir SONRAKİ bölüm (puan ve canlar korunur).
+    //
+    // Kaybettiyse AYNI bölüm baştan: puan ve canlar sıfırlanır ama bölüm
+    // korunur. Eskiden 1. bölüme düşülüyordu — 9. bölümde kaybedip başa
+    // dönmek oyunu bıraktıran şeydi. `fresh: true` puanı/canı sıfırlar,
+    // `level` de bölümü yerinde tutar.
+    if (this.lastResult === 'win' && isLastLevel(this.levelNumber)) {
+      // All levels done: there is no next level, back to the menu.
+      this.audio.voice.stop()
+      this.scene.start('levels')
+    } else if (this.lastResult === 'win') {
+      this.scene.restart({ fresh: false, level: this.levelNumber + 1 })
+    } else {
+      this.scene.restart({ fresh: true, level: this.levelNumber })
+    }
+  }
+
+  /**
+   * Duraklat. Portal SDK'sına da bildiriliyor: oynanışın kesildiği her an
+   * `gameplayStop` gitmeli, yoksa portal oyun süresini yanlış ölçer.
+   */
+  private openPause(): void {
+    if (this.finished || this.pause.isOpen) return
+
+    this.paused = true
+    this.pausedAt = this.time.now
+    gameplay().stop()
+    this.audio.voice.stop()
+    this.audio.music.setIntensity(0)
+    this.pause.show()
+  }
+
+  private closePause(): void {
+    if (!this.pause.isOpen) return
+
+    this.pause.hide()
+    this.paused = false
+
+    // Sahne saati duraklamada da akıyor (update() sadece erken dönüyor).
+    // Zamanlayıcıları geçen süre kadar ileri itmezsek panelden çıkar çıkmaz
+    // güç ve para aynı karede beliriyor, nişan gücü de duraklamada eriyordu.
+    const stalled = this.time.now - this.pausedAt
+    if (stalled > 0) {
+      this.nextPowerAt += stalled
+      this.nextCoinAt += stalled
+      this.run.startedAt += stalled
+      this.shooter.deferTimers(stalled)
+    }
+
+    // `gameplayStart` burada değil ilk atışta gidiyor; oyuncu paneli kapatıp
+    // düşünmeye devam edebilir.
+
+    // Panel açıkken ertelenen yön değişimi artık güvenli.
+    if (this.pendingResize) this.rebuildForResize()
+  }
+
+  private leaveToMenu(): void {
+    // ☰ düğmesi oyun sırasında da var; yarım kalmış bölüm profile yazılmaz.
+    if (this.finished) this.recordRun(this.lastResult === 'win')
+    this.audio.voice.stop()
+    this.scene.start('menu')
+  }
+
+  /**
+   * Ödüllü reklam → bölüme devam. Tamamen isteğe bağlı: oyuncu düğmeye
+   * basmazsa hiç reklam görmez. Reklam yarıda kesilirse hiçbir şey değişmez,
+   * oyun sonu ekranı olduğu gibi kalır.
+   */
+  private async watchAdAndContinue(): Promise<void> {
+    // Hak `await`'ten ÖNCE yakılıyordu: reklam gelmezse (envanter boş, ağ
+    // hatası) oyuncu hakkını hiç kullanmadan kaybediyor, düğme de ölü
+    // kalıyordu. Çift dokunuşu AYRI bir bayrak engelliyor; hak yalnızca
+    // reklam gerçekten izlendiğinde yanıyor.
+    if (this.continueUsed || this.continueRequested) return
+    this.continueRequested = true
+
+    this.audio.duck(true)
+    let watched = false
+    try {
+      watched = await ads().rewarded('continue')
+    } finally {
+      this.audio.duck(false)
+      this.continueRequested = false
+    }
+
+    if (!watched) return
+    this.continueUsed = true
+    this.reviveRun()
+  }
+
+  /**
+   * Bölüm sonu: reklam izleyip bu turda kazanılan coin'i ikiye katlama.
+   *
+   * `continueUsed` gibi burada da hak reklam GERÇEKTEN izlenince yanıyor;
+   * reklam gelmezse HUD düğmeyi geri açıyor ve oyuncu hiçbir şey kaybetmiyor.
+   */
+  private async watchAdAndDoubleCoins(): Promise<void> {
+    if (this.doubleRequested || this.coinsDoubled || this.lastCoinsEarned <= 0) return
+    this.doubleRequested = true
+
+    this.audio.duck(true)
+    let watched = false
+    try {
+      watched = await ads().rewarded('double-coins')
+    } finally {
+      this.audio.duck(false)
+      this.doubleRequested = false
+    }
+
+    if (!watched) {
+      this.hud.resolveDoubleCoins(null)
+      return
+    }
+
+    this.coinsDoubled = true
+    const total = this.lastCoinsEarned * BALANCE.economy.rewardedMultiplier
+    // Ödül FARK kadar yazılıyor: kazanç zaten `recordGame` içinde cüzdana
+    // girdi, toplamı bir kez daha eklemek üç kat ödeme olurdu.
+    addCoins(total - this.lastCoinsEarned)
+    this.hud.resolveDoubleCoins(total)
+  }
+
+  /** Bölüm başı: reklam izleyip zincire bir bomba iliştirme. İsteğe bağlı. */
+  private async watchAdForBomb(): Promise<void> {
+    if (this.adBombRequested || this.finished) return
+    this.adBombRequested = true
+
+    this.audio.duck(true)
+    let watched = false
+    try {
+      watched = await ads().rewarded('level-booster')
+    } finally {
+      this.audio.duck(false)
+    }
+
+    // İzlenmediyse hak yanmasın: teklif kendiliğinden kapanana kadar durur.
+    if (!watched) {
+      this.adBombRequested = false
+      return
+    }
+
+    this.hud.hideBoosterOffer()
+    if (this.chain.attachPower('bomb')) this.hud.showBanner(t('powerBomb'))
+  }
+
+  /** Reklam izlendi: zincir geri itilir, bir can verilir, bölüm devam eder. */
+  private reviveRun(): void {
+    this.chain.revive(
+      this.cfg.spacing * BALANCE.ads.continuePullbackBalls,
+      BALANCE.ads.continuePauseSeconds,
+    )
+
+    this.lives = Math.max(this.lives, 1)
+    this.hud.setLives(this.lives)
+    this.hud.hideOverlay()
+    this.hud.showBanner(t('extraLife'))
+
+    this.dangerActive = false
+    this.finished = false
+    gameplay().start()
+
+    // Oyun sonu ekranı açıkken ertelenen yön değişimi şimdi güvenli.
+    if (this.pendingResize) this.rebuildForResize()
+  }
+
+  /**
+   * Top takasının TEK kapısı: kurbağaya dokunma, sağ tık, SPACE ve HUD'daki
+   * takas düğmesi hep buraya bağlanıyor. Durum kontrolü tek yerde olmalı,
+   * yoksa duraklatmadayken takas yapan bir yol her zaman açık kalıyor.
+   */
+  private swapBall(): void {
+    if (this.finished || this.pause.isOpen) return
+    this.shooter.swap()
+    this.audio.sfx.swap()
   }
 
   private bindInput(): void {
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (!this.finished) this.shooter.aimAt(p.worldX, p.worldY)
-    })
-
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      this.audio.unlock()
       if (this.finished) return
-
-      // Alt köşedeki ses/menü düğmelerine basıldığında ateş etme.
-      if (p.worldY > this.layout.h - 70 * this.layout.ui && p.worldX < 150 * this.layout.ui) return
-
-      if (p.rightButtonDown()) {
-        this.shooter.swap()
-        this.audio.sfx.swap()
-        return
-      }
+      // Takas alanının üstünde nişan alma: kurbağanın merkezine nişan almak
+      // açıyı sıçratıyor, dokunarak takas edende bu gözle görülür.
+      if (this.shooter.hitsSwapZone(p.worldX, p.worldY)) return
       this.shooter.aimAt(p.worldX, p.worldY)
-      this.shooter.fire()
-      this.audio.sfx.shoot()
     })
+
+    this.input.on(
+      'pointerdown',
+      (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
+        this.audio.unlock()
+        if (this.finished || this.pause.isOpen) return
+
+        // Tıklanabilir bir nesnenin (ses/☰ düğmeleri, HUD'daki takas düğmesi,
+        // kurbağa) üzerine basıldıysa atış yok. Eskiden burada elle yazılmış
+        // 150x70'lik bir koordinat kutusu vardı: düğmelerden büyüktü, ölü
+        // tıklama alanı bırakıyordu ve yeni bir düğme eklendiğinde sessizce
+        // yanlış oluyordu. Phaser zaten hangi nesnenin altında olduğumuzu
+        // biliyor — kutuyu tahmin etmek yerine ona soruyoruz.
+        if (over.length > 0) return
+
+        if (p.rightButtonDown()) {
+          this.swapBall()
+          return
+        }
+        // Portal SDK'sı oynanışın ilk girdide başladığını görmeli.
+        // Oturum nesnesi tekrarları yutuyor, her atışta çağırmak zararsız.
+        gameplay().start()
+
+        this.shooter.aimAt(p.worldX, p.worldY)
+        this.shooter.fire()
+        this.audio.sfx.shoot()
+        // Oyuncu oynamaya başladı: bölüm başı reklam teklifi ekrandan çekilir.
+        this.hud.hideBoosterOffer()
+      },
+    )
 
     this.input.mouse?.disableContextMenu()
-    this.input.keyboard?.on('keydown-SPACE', () => {
-      if (this.finished) return
-      this.shooter.swap()
-      this.audio.sfx.swap()
-    })
+    this.input.keyboard?.on('keydown-SPACE', () => this.swapBall())
     this.input.keyboard?.on('keydown-ESC', () => {
-      this.audio.voice.stop()
-      this.scene.start('menu')
+      if (this.finished) return
+      if (this.pause.isOpen) this.closePause()
+      else this.openPause()
     })
   }
 
@@ -509,7 +1155,7 @@ export class GameScene extends Phaser.Scene {
     // Sekme arka plana alınıp geri gelince delta patlar; zinciri ışınlamasın.
     const dt = Math.min(delta / 1000, 0.05)
 
-    if (this.finished) {
+    if (this.finished || this.paused) {
       this.view.render()
       return
     }
@@ -584,13 +1230,20 @@ export class GameScene extends Phaser.Scene {
    */
   private nextSpawnColor(): number {
     if (Math.random() < 0.5) return this.lastSpawnColor
-    this.lastSpawnColor = LEVEL_PALETTE[Math.floor(Math.random() * LEVEL_PALETTE.length)]
+    this.lastSpawnColor = this.palette[Math.floor(Math.random() * this.palette.length)]
     return this.lastSpawnColor
   }
 
   /** Oyulmuş taş kanalı tek bir dokuya çizip yerleştirir. */
   private drawTrack(points: Vec2[]): void {
-    const key = drawTrackTexture(this, points, this.cfg.spacing, this.layout.w, this.layout.h)
+    const key = drawTrackTexture(
+      this,
+      points,
+      this.cfg.spacing,
+      this.layout.w,
+      this.layout.h,
+      this.theme,
+    )
     this.add.image(0, 0, key).setOrigin(0).setDepth(4)
   }
 }

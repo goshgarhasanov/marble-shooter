@@ -7,6 +7,7 @@ for anyone extending the project — or for future me.
 - [Audio: everything is synthesised](#audio-everything-is-synthesised)
 - [Responsive layout](#responsive-layout)
 - [Genre mechanics and what is missing](#genre-mechanics-and-what-is-missing)
+- [Levels: four axes, one file](#levels-four-axes-one-file)
 - [Balance and tuning](#balance-and-tuning)
 - [Release plan](#release-plan)
 
@@ -155,6 +156,33 @@ All four need authored levels and a path editor. They are a separate piece of
 work from the mechanics, which is why the current build uses one procedural
 spiral.
 
+## Levels: four axes, one file
+
+A level changes four things at once — track shape, colour count, march speed
+and visual theme. Changing one reads as the same level with a tweak; changing
+all four makes one mechanic feel like twelve places.
+
+The split is deliberate. `src/core/levels.ts` holds only numbers and has no
+engine dependency, so the difficulty curve is verified by reading it
+(`test/levels.test.ts`) rather than by playing. The pieces it names are built
+elsewhere: `src/game/levelPath.ts` turns a `PathKind` into a polyline,
+`src/game/theme.ts` turns a `ThemeId` into a palette, and `GameScene` is the
+only place that knows about both.
+
+Two decisions worth keeping:
+
+- **Only march speed scales with the level.** Pullback, projectile speed and
+  knockback stay fixed. Scaling everything together makes the game faster
+  without making it harder, and the shot stops feeling like the player's.
+- **The frog is never the theme's own colour.** A green frog vanishes against
+  the jungle floor, so that level's frog is pink; the amber frog belongs to the
+  purple dusk level. Measured frog-to-floor contrast runs 3.8–8.4.
+
+Track textures are cached by a key that includes the theme *and* a cheap
+fingerprint of the path — the old key (size plus spacing) considered two
+different levels the same track and served the first one's stone channel for
+both.
+
 ## Balance and tuning
 
 Every tunable number lives in `src/core/balance.ts` — ball spacing, speeds,
@@ -170,32 +198,66 @@ validated by simulating thousands of frames in a test instead of playing.
 
 ## Release plan
 
-| Day | Work |
-|---|---|
-| 1 ✅ | Core chain model, tests, rendering, HUD, four languages |
-| 2 | Start countdown, level-end flow, shot feel |
-| 3 | Audio pass |
-| 4 | Several levels, path variety, difficulty curve |
-| 5 | Mobile: touch tuning, portrait/landscape, FPS on low-end devices |
-| 6 | Menu, settings, high score, translation review |
-| 7 | Deploy: itch.io and Netlify, then a CrazyGames Basic Launch submission |
+The app-store route was dropped deliberately. Google Play's marble-shooter
+category is saturated — hundreds of titles, the top results years old with
+millions of installs — so a new listing is a shelf nobody walks past. Web
+portals invert that: the portal's own front page brings the traffic, so the
+game does not have to be searched for by name.
 
-**A realistic note on the mobile store.** Web can ship in a week; a mobile
-store listing cannot. New individual Google Play developer accounts have to
-run a closed test before production access (at one point twelve testers for
-fourteen days). The rules change, so check the current requirement before
-planning around it — but budget for it rather than assuming a same-week
-launch.
+| Channel | Gate | Notes |
+|---|---|---|
+| GitHub Pages | none | Own link, deployed on push. Also an installable PWA |
+| itch.io | none | `npm run pack` → zip upload |
+| CrazyGames Basic Launch | none | SDK optional; real traffic without integration work |
+| CrazyGames Full Launch | invitation | SDK required, revenue share |
+| Poki | submission review | Highest volume, strictest QA |
 
-CrazyGames' Basic Launch tier is worth using early: a build can be uploaded
-without SDK integration and gets real traffic, which is the cheapest way to
-find out whether the game holds attention before spending on user
-acquisition.
+### What portals actually reject
+
+Three things had to change before any of this could be submitted, and all three
+are invisible until the game runs inside a portal:
+
+1. **`localStorage` may throw.** Portals serve the game from a cross-origin —
+   often sandboxed — iframe. In Safari's tracking protection, in private
+   windows, and behind third-party storage blocking, touching `localStorage`
+   raises `SecurityError`. The old code read the saved locale during boot, so
+   the failure mode was a black screen before the first frame. `src/storage.ts`
+   now wraps every access and falls back to an in-memory map: the game stays
+   fully playable, it just forgets settings when the tab closes.
+
+2. **SDK event order.** Poki requires `gameplayStart()` on the player's first
+   input — not on load — and `gameplayStop()` on every interruption, with no
+   two identical events in a row. `src/ads/session.ts` owns that flag so no
+   scene can break the contract by accident.
+
+3. **Nothing may block the first play.** The name prompt used to be a gate on
+   first launch. It is now optional and lives in the profile screen.
+
+The same sandbox test also caught a real bug: reading `navigator.serviceWorker`
+*itself* throws in a sandboxed iframe, so the `'serviceWorker' in navigator`
+guard was not enough — the access has to sit inside a `try`.
+
+### Ad placement
+
+No banners. Nothing is drawn over the HUD and the layout never shifts; video
+plays only while the game is already stopped, and the portal renders it above
+our iframe rather than inside our canvas.
+
+- **Rewarded, "continue"** — a button on the game-over panel. Entirely opt-in,
+  once per level. Watching pushes the chain back by nine ball-widths and grants
+  a life (`Chain.revive`). Declining costs nothing.
+- **Interstitial** — only after a level is *cleared*, on the way to the next
+  one. Never after a loss: a forced ad on top of losing is what makes people
+  close the tab. Not in the first two levels, at least three minutes apart, at
+  most four per session (`src/ads/gate.ts`).
+
+Statistics are written once per level, and the write is deferred while a
+continue is on offer — otherwise a revived level would be recorded twice.
 
 ## Next steps
 
 - Power-up expansion and a level editor (`phaser3-plugin-pathbuilder` can
   author paths that feed `Polyline`)
-- Android build via Capacitor with LevelPlay mediation
-- Poki and CrazyGames providers implementing the `AdProvider` interface in
-  `src/ads/`
+- A GameDistribution provider implementing the `AdProvider` interface
+- Multi-level progression, so the interstitial sits at a real level boundary
+  rather than at "play again"

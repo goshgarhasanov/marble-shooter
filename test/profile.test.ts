@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { gzipSync } from 'node:zlib'
+import { BALANCE } from '../src/core/balance'
+import { levelSpec } from '../src/core/levels'
+
+/**
+ * Profil oyuncunun TEK kalıcı verisi: rekoru, ilerlemesi, parası ve satın
+ * aldıkları burada. Bozulması geri alınamaz olduğu için üç şey kilitleniyor:
+ * toplama mantığı (koşu toplamı ile bölüm puanı karıştırılmamalı), eski
+ * kayıtların bozulmadan yüklenmesi ve kaydın portal bulut sınırına sığması.
+ *
+ * Modül profili bellekte tuttuğu için her test TAZE bir kopya ister — bu
+ * yüzden dinamik import sorgu dizesiyle çağrılıyor.
+ */
+
+type ProfileModule = typeof import('../src/profile')
+type StorageModule = typeof import('../src/storage')
+
+const KEY = 'ms.profile'
+let seq = 0
+
+/** Depoyu temizler ve profili sıfırdan keşfedecek taze bir kopya verir. */
+async function freshProfile(saved?: unknown): Promise<ProfileModule> {
+  const storage = (await import('../src/storage')) as StorageModule
+  if (saved === undefined) storage.removeItem(KEY)
+  else storage.setItem(KEY, JSON.stringify(saved))
+  storage.removeItem('ms.best')
+
+  const url = `${new URL('../src/profile.ts', import.meta.url).href}?n=${++seq}`
+  return (await import(url)) as ProfileModule
+}
+
+/** Bölüm sonu kaydının varsayılanları; test yalnızca ilgilendiği alanı verir. */
+function run(over: Partial<Parameters<ProfileModule['recordGame']>[0]> = {}) {
+  return {
+    levelScore: 1000,
+    score: 1000,
+    cleared: true,
+    level: 1,
+    shotsFired: 40,
+    ballsPopped: 30,
+    longestCombo: 2,
+    longestStreak: 3,
+    powerUpsUsed: 0,
+    coinsCollected: 0,
+    seconds: 60,
+    ...over,
+  }
+}
+
+test('totalScore bölüm puanlarını toplar, koşu toplamını DEĞİL', async () => {
+  const profile = await freshProfile()
+
+  // GameScene puanı bölümler arasında biriktiriyor: üçüncü bölüm bittiğinde
+  // `score` zaten 3000. Bunu her bölümde toplama eklemek toplam puanı
+  // katlıyordu (1000 + 2200 + 3000 = 6200).
+  profile.recordGame(run({ levelScore: 1000, score: 1000, level: 1 }))
+  profile.recordGame(run({ levelScore: 1200, score: 2200, level: 2 }))
+  profile.recordGame(run({ levelScore: 800, score: 3000, level: 3 }))
+
+  const s = profile.getProfile().stats
+  assert.equal(s.totalScore, 3000, 'toplam puan bölüm puanlarının toplamı olmalı')
+  assert.equal(s.bestScore, 3000, 'rekor koşunun toplamına bakmalı')
+  assert.equal(s.gamesPlayed, 3)
+  assert.equal(s.levelsCleared, 3)
+})
+
+test('rekor yalnızca koşu toplamı aşınca güncellenir', async () => {
+  const profile = await freshProfile()
+
+  assert.equal(profile.recordGame(run({ score: 5000 })).isRecord, true)
+  assert.equal(profile.recordGame(run({ score: 4000 })).isRecord, false)
+  assert.equal(profile.getBestScore(), 5000)
+})
+
+test('sanitizeName kontrol karakterlerini atar ve uzunluğu sınırlar', async () => {
+  const profile = await freshProfile()
+
+  assert.equal(profile.sanitizeName('  Ali\n '), 'Ali')
+  assert.equal(profile.sanitizeName('A\u0000B\u007fC'), 'ABC')
+  assert.equal(profile.sanitizeName('x'.repeat(40)).length, profile.NAME_MAX)
+  assert.equal(profile.isValidName('a'), false, 'tek harf yetersiz')
+  assert.equal(profile.isValidName('ab'), true)
+})
+
+test('eski kayıttaki eksik alanlar varsayılanla tamamlanır', async () => {
+  // Cüzdan ve ilerleme alanları eklenmeden önce yazılmış bir profil.
+  const profile = await freshProfile({
+    name: 'Eski',
+    createdAt: '2024-01-01T00:00:00.000Z',
+    stats: { bestScore: 4200, ballsPopped: 17 },
+  })
+
+  const p = profile.getProfile()
+  assert.equal(p.name, 'Eski')
+  assert.equal(p.stats.bestScore, 4200)
+  assert.equal(p.stats.playSeconds, 0, 'eksik istatistik sıfırlanmalı')
+  assert.equal(p.coins, 0)
+  assert.equal(p.levelReached, 1)
+  assert.deepEqual(p.owned, [])
+  assert.deepEqual(p.levelStars, {})
+  assert.deepEqual(p.inventory, {})
+})
+
+test('bozuk sayılar istatistiği NaN yapmaz', async () => {
+  const profile = await freshProfile({
+    name: 'Kurcalanmis',
+    stats: { totalScore: 'abc', ballsPopped: -5 },
+    coins: Number.NaN,
+    levelReached: -3,
+    levelStars: { '2': 9, '-1': 3, x: 2 },
+  })
+
+  const p = profile.getProfile()
+  assert.equal(p.stats.totalScore, 0)
+  assert.equal(p.stats.ballsPopped, 0)
+  assert.equal(p.coins, 0)
+  assert.equal(p.levelReached, 1)
+  assert.equal(p.levelStars[2], 3, 'yıldız 3 ile sınırlanmalı')
+  assert.deepEqual(Object.keys(p.levelStars), ['2'], 'geçersiz bölümler atılmalı')
+})
+
+test('yıldız yalnızca iyileşerek yazılır', async () => {
+  const profile = await freshProfile()
+  const par = levelSpec(4).parShots
+
+  profile.recordGame(run({ level: 4, shotsFired: par, cleared: true }))
+  assert.equal(profile.getLevelStars(4), 3)
+
+  // Aynı bölümü kötü oynamak kazanılmışı geri almamalı.
+  const again = profile.recordGame(run({ level: 4, shotsFired: par * 3, cleared: true }))
+  assert.equal(again.stars, 1, 'bu koşunun yıldızı düşük olmalı')
+  assert.equal(profile.getLevelStars(4), 3, 'kayıtlı yıldız düşmemeli')
+  assert.equal(profile.getTotalStars(), 3)
+})
+
+test('bitirilen bölüm sonrakinin kilidini açar, kaybetmek geri almaz', async () => {
+  const profile = await freshProfile()
+
+  profile.recordGame(run({ level: 1, cleared: true }))
+  assert.equal(profile.getLevelReached(), 2)
+
+  profile.recordGame(run({ level: 2, cleared: false }))
+  assert.equal(profile.getLevelReached(), 2, 'kaybetmek ilerlemeyi geri almamalı')
+
+  profile.setLevelReached(1)
+  assert.equal(profile.getLevelReached(), 2, 'ilerleme yalnızca ileri gider')
+})
+
+test('bölüm sonu cüzdanı besler: toplanan para + bitirme ödülü', async () => {
+  const profile = await freshProfile()
+  const { coinPerPickup, clearBase, clearPerLevel } = BALANCE.economy
+
+  const lost = profile.recordGame(run({ level: 3, cleared: false, coinsCollected: 4 }))
+  assert.equal(lost.coinsEarned, 4 * coinPerPickup, 'kaybedince yalnızca toplanan para')
+
+  const won = profile.recordGame(run({ level: 3, cleared: true, coinsCollected: 4 }))
+  assert.equal(won.coinsEarned, 4 * coinPerPickup + clearBase + clearPerLevel * 3)
+  assert.equal(profile.getCoins(), lost.coinsEarned + won.coinsEarned)
+  assert.equal(profile.getProfile().stats.coinsCollected, 8)
+})
+
+test('satın alım ve envanter kalıcı', async () => {
+  const profile = await freshProfile()
+
+  profile.grantItem('skinGold')
+  profile.grantItem('skinGold')
+  assert.deepEqual(profile.getProfile().owned, ['skinGold'], 'aynı ürün iki kez eklenmemeli')
+  assert.equal(profile.isOwned('skinGold'), true)
+  assert.equal(profile.isOwned('skinFrost'), false)
+
+  profile.equipSkin('skinGold')
+  assert.equal(profile.getEquippedSkin(), 'skinGold')
+  profile.equipSkin(undefined)
+  assert.equal(profile.getEquippedSkin(), undefined, 'deri çıkarılabilmeli')
+
+  assert.equal(profile.addItem('startBomb', 2), 2)
+  assert.equal(profile.consumeItem('startBomb'), true)
+  assert.equal(profile.getItemCount('startBomb'), 1)
+  assert.equal(profile.consumeItem('startBomb'), true)
+  assert.equal(profile.consumeItem('startBomb'), false, 'stok bitince tüketilemez')
+  // Sıfırlanan girdi kayıttan silinmeli — boyut bütçesi seyrekliğe dayanıyor.
+  assert.deepEqual(profile.getProfile().inventory, {})
+})
+
+test('istatistik sıfırlama cüzdanı ve satın alımları korur', async () => {
+  const profile = await freshProfile()
+  profile.recordGame(run({ coinsCollected: 10 }))
+  profile.grantItem('skinCoral')
+
+  profile.resetStats()
+  const p = profile.getProfile()
+  assert.equal(p.stats.gamesPlayed, 0)
+  assert.ok(p.coins > 0, 'para yanmamalı')
+  assert.deepEqual(p.owned, ['skinCoral'])
+})
+
+test('kayıt gzip sonrası 10 KB altında kalır', async () => {
+  const profile = await freshProfile()
+
+  // Aşırı uç oyuncu: 500 bölüm oynamış, her şeyi almış.
+  for (let n = 1; n <= 500; n++) profile.setLevelStars(n, (n % 3) + 1)
+  for (const id of ['skinCoral', 'skinAzure', 'skinViolet', 'skinGold', 'skinFrost']) {
+    profile.grantItem(id)
+  }
+  profile.equipSkin('skinFrost')
+  profile.addItem('startBomb', 99)
+  profile.addItem('extraLife', 99)
+  profile.addItem('aimLine', 99)
+  profile.recordGame(run({ score: 987654, levelScore: 12345, coinsCollected: 40 }))
+
+  const json = JSON.stringify(profile.getProfile())
+  const gz = gzipSync(json).byteLength
+  // Portal bulut kaydı sınırı: Y8 30 KB, Yandex 200 KB. 10 KB kendi
+  // bütçemiz — sınıra dayanmadan büyümeye yer bırakıyor.
+  assert.ok(gz < 10 * 1024, `gzip boyutu ${gz} bayt (ham ${json.length})`)
+})

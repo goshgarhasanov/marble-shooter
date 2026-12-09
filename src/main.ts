@@ -1,11 +1,14 @@
 import Phaser from 'phaser'
-import { createAdProvider } from './ads'
+import { createAdProvider, setAdProvider } from './ads'
 import { AboutScene } from './game/AboutScene'
 import { GameScene } from './game/GameScene'
+import { LevelSelectScene } from './game/LevelSelectScene'
 import { MenuScene } from './game/MenuScene'
 import { NameScene } from './game/NameScene'
 import { ProfileScene } from './game/ProfileScene'
 import { SettingsScene } from './game/SettingsScene'
+import { ShopScene } from './game/ShopScene'
+import { RS } from './game/dpr'
 import { initLocale } from './i18n'
 import { loadSettings } from './settings'
 
@@ -15,6 +18,7 @@ async function boot(): Promise<void> {
 
   const ads = await createAdProvider()
   await ads.init()
+  setAdProvider(ads)
 
   const game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -24,10 +28,14 @@ async function boot(): Promise<void> {
       // RESIZE: tuval her zaman pencereyi doldurur. Sabit tasarımı ortalayan
       // FIT modu telefonda oyunu kenarları siyah bantlı, küçücük bırakıyordu.
       // Sahneler yerleşimi gerçek ekran boyutundan türetiyor (game/layout.ts).
-      mode: Phaser.Scale.RESIZE,
+      //
+      // The canvas is sized in device pixels and shown at CSS size via
+      // `zoom`, so it stays sharp on HiDPI/4K screens (see game/dpr.ts).
+      mode: Phaser.Scale.NONE,
       autoCenter: Phaser.Scale.NO_CENTER,
-      width: '100%',
-      height: '100%',
+      width: Math.round(window.innerWidth * RS),
+      height: Math.round(window.innerHeight * RS),
+      zoom: 1 / RS,
     },
     render: { antialias: true },
     // Kullanıcı adı ekranı gerçek bir <input> kullanıyor: mobilde sistem
@@ -37,17 +45,127 @@ async function boot(): Promise<void> {
     // Phaser'ın kendi ses sistemi ikinci bir AudioContext açmasın.
     audio: { noAudio: true },
     input: { activePointers: 2 },
-    scene: [MenuScene, NameScene, ProfileScene, GameScene, SettingsScene, AboutScene],
+    scene: [
+      MenuScene,
+      NameScene,
+      ProfileScene,
+      GameScene,
+      LevelSelectScene,
+      ShopScene,
+      SettingsScene,
+      AboutScene,
+    ],
   })
 
+  // Manual RESIZE: follow the window in device pixels.
+  const fit = (): void => {
+    const w = Math.round(window.innerWidth * RS)
+    const h = Math.round(window.innerHeight * RS)
+    if (w !== game.scale.width || h !== game.scale.height) game.scale.resize(w, h)
+    game.scale.setZoom(1 / RS)
+  }
+  window.addEventListener('resize', fit)
+  window.addEventListener('orientationchange', fit)
+
+  // Portal SDK'ları için: yükleme bitti, ama oynanış HENÜZ başlamadı.
+  // Oynanış olayı oyuncunun ilk atışında GameScene'den gidiyor — açılışta
+  // göndermek Poki'nin olay sözleşmesini ihlal ediyordu.
   ads.loadingFinished()
-  ads.gameplayStart()
+
+  // Açılış göstergesi ancak motor ilk kareyi çizdikten sonra kalkmalı; hemen
+  // kaldırmak bir anlık siyah ekran gösteriyordu.
+  game.events.once(Phaser.Core.Events.READY, () => {
+    requestAnimationFrame(() => requestAnimationFrame(hideBootScreen))
+  })
+
+  registerServiceWorker(game)
 
   // Sadece geliştirmede: konsoldan ve otomatik testlerden sahneye erişim.
   // Üretim derlemesinde bu blok tamamen silinir.
   if (import.meta.env.DEV) {
     ;(window as unknown as { __game: Phaser.Game }).__game = game
   }
+}
+
+function hideBootScreen(): void {
+  const boot = document.getElementById('boot')
+  if (!boot) return
+  boot.classList.add('gone')
+  window.setTimeout(() => boot.remove(), 400)
+}
+
+/**
+ * Çevrimdışı oynanabilirlik ve "ana ekrana ekle" için service worker.
+ *
+ * Sadece KENDİ barındırdığımız üretim sürümünde kaydediliyor: portal
+ * iframe'inde service worker istenmez, geliştirmede de önbellek yanıltır.
+ */
+function registerServiceWorker(game: Phaser.Game): void {
+  const target = import.meta.env.VITE_TARGET ?? 'none'
+  if (import.meta.env.DEV || target !== 'none') return
+
+  window.addEventListener('load', () => {
+    try {
+      // Sandbox'lı iframe'de (itch.io oyunları böyle çalışır) bu özelliğe
+      // ERİŞMEK bile SecurityError fırlatıyor — `in` kontrolü yetmiyor,
+      // okuma denemesinin kendisi try içinde olmalı.
+      const sw = navigator.serviceWorker
+      if (!sw) return
+
+      sw.addEventListener('controllerchange', () => reloadWhenSafe(game))
+
+      void sw
+        .register(new URL('sw.js', window.location.href))
+        .then((reg) => watchForUpdate(reg))
+        .catch(() => {
+          // Kayıt başarısızsa oyun aynen çalışır, sadece çevrimdışı desteği olmaz.
+        })
+    } catch {
+      // Service worker bu bağlamda yasak. Oyun için bir kaybı yok.
+    }
+  })
+}
+
+/**
+ * Yeni sürüm hazır olduğunda devralmasını söyler.
+ *
+ * `controller` kontrolü ŞART: ilk kurulumda da 'installed' durumu geliyor ama
+ * orada devralacak eski bir sürüm yok — kontrol olmadan oyun ilk açılışta
+ * kendini yeniliyordu.
+ */
+function watchForUpdate(reg: ServiceWorkerRegistration): void {
+  reg.addEventListener('updatefound', () => {
+    const next = reg.installing
+    if (!next) return
+
+    next.addEventListener('statechange', () => {
+      if (next.state === 'installed' && navigator.serviceWorker.controller) {
+        next.postMessage('SKIP_WAITING')
+      }
+    })
+  })
+}
+
+/**
+ * Güncellemeyi oyunun ORTASINDA uygulamaz.
+ *
+ * `controllerchange` anında `location.reload()` çağırmak, oyuncunun o anki
+ * turunu çalar — üstelik güncelleme çoğu zaman oyuncunun umursamadığı küçük
+ * bir değişikliktir. Oyun sahnesi kapanana kadar bekliyoruz; menüye dönen
+ * oyuncu için yenileme görünmez.
+ */
+function reloadWhenSafe(game: Phaser.Game): void {
+  const inGame = (): boolean => game.scene.isActive('game') || game.scene.isPaused('game')
+  if (!inGame()) {
+    window.location.reload()
+    return
+  }
+
+  const timer = window.setInterval(() => {
+    if (inGame()) return
+    window.clearInterval(timer)
+    window.location.reload()
+  }, 4000)
 }
 
 void boot()

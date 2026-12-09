@@ -1,3 +1,4 @@
+import { getSettings } from '../settings'
 /**
  * Anons sesi: "Double!", "Triple!", "Combo!" — tür klasiği.
  *
@@ -8,7 +9,16 @@
  * Anonslar bilerek İngilizce: tür konvansiyonu bu ve her dil için düzgün
  * TTS sesi bulunacağının garantisi yok. Konuşma sentezi desteklenmiyorsa
  * sessizce devre dışı kalır — oyun etkilenmez.
+ *
+ * METİN İngilizce kalıyor, SES SEÇİMİ akıllı: `lang` eskiden sabit 'en-US'
+ * idi ve yalnızca Rusça sesi kurulu bir cihazda tarayıcı hiç konuşmuyordu
+ * (eşleşen ses yok → sessizlik). Artık önce İngilizce ses, sonra oyuncunun
+ * dili, sonra cihazın varsayılanı deneniyor; `lang` de seçilen sesten
+ * türetiliyor. Hiçbir ses bulunamazsa dil hiç belirtilmiyor ve karar
+ * tarayıcıya kalıyor — konuşamıyorsa sessizce geçer, oyun etkilenmez.
  */
+
+import { getLocale } from '../i18n'
 
 const CALLOUTS: Record<number, string> = {
   2: 'Double',
@@ -21,6 +31,8 @@ const BIG = ['Incredible', 'Unbelievable', 'Legendary']
 
 export class Voice {
   private preferred: SpeechSynthesisVoice | null = null
+  /** Seçimin hangi dil için yapıldığı — dil değişince yeniden seçilir. */
+  private pickedFor = ''
   private lastSpokenAt = 0
 
   readonly supported: boolean
@@ -29,14 +41,46 @@ export class Voice {
     this.supported = typeof window !== 'undefined' && 'speechSynthesis' in window
     if (!this.supported) return
 
-    const pick = (): void => {
-      const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'))
-      // Erkek/derin sesler genelde bu adları taşır; yoksa ilk İngilizce ses.
-      this.preferred =
-        voices.find((v) => /daniel|alex|male|george|david/i.test(v.name)) ?? voices[0] ?? null
-    }
-    pick()
-    window.speechSynthesis.addEventListener('voiceschanged', pick)
+    // Ses listesi çoğu tarayıcıda asenkron dolar; ilk denemede boş gelebilir.
+    this.pick()
+    window.speechSynthesis.addEventListener('voiceschanged', () => {
+      this.pickedFor = ''
+      this.pick()
+    })
+  }
+
+  /**
+   * Ses seçimi, tercih sırasıyla:
+   *   1. derin/erkek adlı İngilizce ses — spiker karakterine en yakını
+   *   2. herhangi bir İngilizce ses — metin İngilizce, doğal eşleşme
+   *   3. oyuncunun kendi dilindeki ses — İngilizce yoksa aksanlı ama DUYULUR
+   *   4. cihazın varsayılanı / listedeki ilk ses
+   *
+   * Hiçbiri yoksa null döner ve `say` sessizce vazgeçer.
+   */
+  private pick(): SpeechSynthesisVoice | null {
+    const locale = getLocale()
+    if (this.pickedFor === locale) return this.preferred
+    if (!this.supported) return null
+
+    const voices = window.speechSynthesis.getVoices()
+    // Liste henüz dolmadıysa seçimi ÖNBELLEKLEME: 'voiceschanged' gelince
+    // ya da bir sonraki anonsta yeniden denensin.
+    if (voices.length === 0) return null
+
+    const english = voices.filter((v) => v.lang.toLowerCase().startsWith('en'))
+    const native = voices.filter((v) => v.lang.toLowerCase().startsWith(locale))
+
+    this.preferred =
+      english.find((v) => /daniel|alex|male|george|david/i.test(v.name)) ??
+      english[0] ??
+      native.find((v) => v.default) ??
+      native[0] ??
+      voices.find((v) => v.default) ??
+      voices[0] ??
+      null
+    this.pickedFor = locale
+    return this.preferred
   }
 
   /** Combo seviyesine göre anons. combo < 2 ise sessiz kalır. */
@@ -48,16 +92,25 @@ export class Voice {
   }
 
   say(text: string, volume: number): void {
-    if (!this.supported || volume <= 0) return
+    if (!this.supported || volume <= 0 || getSettings().sfxOff || getSettings().muted) return
 
     // Üst üste binmeyi engelle: hızlı zincirlemede son anons kazanır.
     const now = performance.now()
     if (now - this.lastSpokenAt < 260) window.speechSynthesis.cancel()
     this.lastSpokenAt = now
 
+    const voice = this.pick()
     const utterance = new SpeechSynthesisUtterance(text)
-    if (this.preferred) utterance.voice = this.preferred
-    utterance.lang = 'en-US'
+    if (voice) {
+      utterance.voice = voice
+      // `lang` seçilen sesten geliyor; ikisi çelişirse bazı tarayıcılar
+      // konuşmayı tamamen iptal ediyor.
+      utterance.lang = voice.lang
+    }
+    // Liste boşsa `lang`'a HİÇ dokunulmuyor. Bazı gömülü tarayıcılar
+    // `getVoices()` için boş dizi döndürüp yine de konuşuyor; sabit 'en-US'
+    // yazmak tam da o cihazlarda anonsu susturuyordu. Karar tarayıcıya
+    // bırakılıyor: konuşabiliyorsa konuşur, konuşamıyorsa sessizce geçer.
     utterance.pitch = 0.45
     utterance.rate = 1.05
     utterance.volume = Math.min(volume, 1)

@@ -5,8 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "assets": "tsx scripts/icons.ts",
+    "build": "npm run assets && tsc --noEmit && vite build",
+    "build:crazygames": "VITE_TARGET=crazygames npm run build",
+    "build:poki": "VITE_TARGET=poki npm run build",
+    "build:gd": "VITE_TARGET=gd npm run build",
     "preview": "vite preview",
+    "pack": "npm run build && cd dist && zip -r -q ../marble-shooter-web.zip . && cd .. && echo \"marble-shooter-web.zip hazir ($(du -h marble-shooter-web.zip | cut -f1))\"",
     "test": "tsx --test test/*.test.ts",
     "size": "du -sh dist && du -ah dist | sort -rh | head -20"
   },
@@ -14,6 +19,7 @@
     "phaser": "^3.90.0"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "^1.0.8",
     "@types/node": "^26.2.0",
     "tsx": "^4.20.0",
     "typescript": "^5.7.0",

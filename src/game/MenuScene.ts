@@ -1,19 +1,31 @@
 import Phaser from 'phaser'
 import { Audio } from '../audio'
-import { BALANCE } from '../core'
+import { BALANCE, LEVEL_COUNT } from '../core'
 import { LOCALES, getLocale, setLocale, t } from '../i18n'
-import { getBestScore, getProfile, hasProfile } from '../profile'
+import { getBestScore, getLevelReached, getProfile, isGuest } from '../profile'
+import { coins } from '../wallet'
 import { layoutOf, onResize, type Layout } from './layout'
 import { createAllTextures, drawBackground, TEX, frogCursorCss } from './textures'
 import {
+  appear,
   driftingMarbles,
+  fadeInScene,
   FONT,
   makeButton,
   makeLanguageRow,
   nebula,
+  panelTexture,
   PALETTE,
+  reducedMotion,
+  transitionTo,
   twinkles,
 } from './ui'
+
+/** Menü girişi. `hero` olan tek satır tam genişlikte durur. */
+interface MenuEntry {
+  label: string
+  action: () => void
+}
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -21,12 +33,6 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create(): void {
-    // İlk açılış: önce ad sorulur. Ad kaydedildikten sonra bir daha sorulmaz.
-    if (!hasProfile()) {
-      this.scene.start('name')
-      return
-    }
-
     const l = layoutOf(this)
 
     createAllTextures(this)
@@ -43,46 +49,63 @@ export class MenuScene extends Phaser.Scene {
     )
 
     this.input.setDefaultCursor(frogCursorCss(this))
+    fadeInScene(this)
 
-    this.buildTitle(l)
+    const titleParts = this.buildTitle(l)
 
-    const btnW = Math.min(l.w * 0.8, 360 * l.ui)
     const cx = l.w / 2
+    const reached = getLevelReached()
 
-    // Düğmeler listeden kuruluyor: yeni düğme eklemek yerleşimi bozmasın.
-    const menu: Array<[string, () => void, number]> = [
-      [t('play'), () => this.startGame(), 66],
-      [t('profile'), () => this.scene.start('profile'), 54],
-      [t('settings'), () => this.scene.start('settings'), 54],
-      [t('about'), () => this.scene.start('about'), 54],
-    ]
-
-    // Kullanılabilir dikey alanı düğmelere böl; dar ekranda sıkışmasın.
-    const top = l.h * 0.46
-    const bottom = l.h - 96 * l.ui
-    const gap = Math.min(78 * l.ui, (bottom - top) / menu.length)
-
-    menu.forEach(([label, action, height], i) => {
-      makeButton(this, cx, top + i * gap, btnW, height * l.ui, label, action, {
-        fontSize: Math.round((i === 0 ? 28 : 21) * l.ui),
+    // Menü artık dört giriş noktası taşıyor (devam · bölümler · mağaza ·
+    // profil...). Eski sabit aralıklı tek sütun dikey telefonda taşıyordu:
+    // satırlar içerikten türetiliyor, geniş ekranda ikiye bölünüyor.
+    const entries: MenuEntry[] = []
+    if (reached > 1) {
+      // "Devam et" en üstte ve tek başına: kaydedilmiş ilerlemesi olan oyuncu
+      // için doğru düğme bu, "oyna" ise sıfırdan yeni bir koşu demek.
+      entries.push({
+        label: t('continueGame'),
+        action: () => this.startGame(Math.min(reached, LEVEL_COUNT)),
       })
-    })
+    }
+    entries.push({ label: t('play'), action: () => this.startGame() })
+    entries.push({ label: t('levels'), action: () => transitionTo(this, 'levels') })
+    entries.push({ label: t('shop'), action: () => transitionTo(this, 'shop') })
+    entries.push({ label: t('profile'), action: () => transitionTo(this, 'profile') })
+    entries.push({ label: t('settings'), action: () => transitionTo(this, 'settings') })
+    entries.push({ label: t('about'), action: () => transitionTo(this, 'about') })
 
-    // Selamlama + rekor.
-    const profile = getProfile()
+    const buttons = this.buildMenu(l, cx, entries)
+
+    // Kaydedilmiş ama görünmeyen ilerleme yarım iş: bakiye ve bölüm sayacı
+    // ekranın üst köşelerinde, oyunun HUD'ıyla aynı yerde duruyor. Başlıkla
+    // düğmeler arasına sıkıştırılınca yatay telefonda alt yazının üstüne
+    // biniyorlardı — köşeler her en-boy oranında güvenli.
+    const badges = this.buildStatusRow(l, reached)
+
+    // Başlık önce, düğmeler sırayla arkasından: ekran tek hamlede
+    // "yapıştırılmak" yerine kurulurken izleniyor.
+    appear(this, titleParts, { delay: 40, step: 110, dy: -26, duration: 420 })
+    appear(this, badges, { delay: 180, step: 60, dy: -14 })
+    appear(this, buttons, { delay: 240, step: 60, dy: 24 })
+
+    // Selamlama + rekor. Adını belirlememiş oyuncuya "Player" yazmak yerine
+    // satırı kısaltıyoruz — ad zorunlu değil, o yüzden eksikliği de gösterilmez.
     const best = getBestScore()
-    const line = best > 0
-      ? `${profile.name}  ·  ${t('best')}: ${best.toLocaleString(getLocale())}`
-      : profile.name
-    this.add
-      .text(cx, l.h - 74 * l.ui, line, {
-        fontFamily: FONT,
-        fontSize: `${Math.round(19 * l.ui)}px`,
-        color: PALETTE.gold,
-        fontStyle: 'bold',
-      })
-      .setOrigin(0.5)
-      .setDepth(10)
+    const line = [isGuest() ? '' : getProfile().name, best > 0 ? `${t('best')}: ${best.toLocaleString(getLocale())}` : '']
+      .filter(Boolean)
+      .join('  ·  ')
+    if (line) {
+      this.add
+        .text(cx, l.h - 74 * l.ui, line, {
+          fontFamily: FONT,
+          fontSize: `${Math.round(19 * l.ui)}px`,
+          color: PALETTE.gold,
+          fontStyle: 'bold',
+        })
+        .setOrigin(0.5)
+        .setDepth(10)
+    }
 
     makeLanguageRow(
       this,
@@ -107,7 +130,8 @@ export class MenuScene extends Phaser.Scene {
     onResize(this, () => this.scene.restart())
   }
 
-  private buildTitle(l: Layout): void {
+  /** Başlık öbeği; giriş animasyonu için parçaları döndürür. */
+  private buildTitle(l: Layout): Phaser.GameObjects.Text[] {
     const cx = l.w / 2
     const titleY = l.h * 0.2
 
@@ -153,10 +177,13 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(10)
 
+    // Nabız tweenleri giriş animasyonu bittikten SONRA başlar; aksi hâlde
+    // `appear`in getirdiği alfayı aynı karede geri yazıyorlardı.
     this.tweens.add({
       targets: title,
       scale: 1.045,
       duration: 1900,
+      delay: 700,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
@@ -165,12 +192,15 @@ export class MenuScene extends Phaser.Scene {
       targets: sub,
       alpha: { from: 0.82, to: 1 },
       duration: 1600,
+      delay: 800,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
     })
 
     // Başlığın üzerinde dolaşan parıltılar.
+    if (reducedMotion()) return [title, sub]
+
     this.time.addEvent({
       delay: 260,
       loop: true,
@@ -197,15 +227,121 @@ export class MenuScene extends Phaser.Scene {
         })
       },
     })
+
+    return [title, sub]
   }
 
-  private startGame(): void {
+  /**
+   * Düğme yığını.
+   *
+   * Yedi girişe çıkan menü tek sütun sabit aralıkla dikey telefonda taşıyor,
+   * geniş ama BASIK ekranda (yatay telefon) ise üst üste biniyordu. Çözüm iki
+   * kademeli: ilk düğme (devam/oyna) her zaman tam genişlikte ve tek başına —
+   * en önemli eylem gözle aranmamalı — geri kalanlar dikeyde tek, alçak ve
+   * geniş ekranda iki sütuna diziliyor.
+   */
+  private buildMenu(l: Layout, cx: number, entries: MenuEntry[]): Phaser.GameObjects.Container[] {
+    // Alt sınır: bilgi satırı ve dil rozetleri için ayrılan şerit.
+    const areaTop = l.h * 0.42
+    const areaBottom = l.h - 108 * l.ui - l.safeBottom
+    const cols = !l.isPortrait && areaBottom - areaTop < 62 * l.ui * (entries.length - 1) ? 2 : 1
+
+    const rows: MenuEntry[][] = [[entries[0]]]
+    for (let i = 1; i < entries.length; i += cols) rows.push(entries.slice(i, i + cols))
+
+    const gap = Math.min(74 * l.ui, (areaBottom - areaTop) / Math.max(rows.length - 1, 1))
+    const startY = areaTop + Math.max(0, (areaBottom - areaTop - gap * (rows.length - 1)) / 2)
+
+    const fullW = Math.min(l.w * 0.86, 400 * l.ui)
+    const colGap = 14 * l.ui
+    const colW = cols === 1 ? fullW : (fullW - colGap) / 2
+
+    const buttons: Phaser.GameObjects.Container[] = []
+    rows.forEach((row, r) => {
+      const y = startY + r * gap
+      const w = r === 0 ? fullW : colW
+      const rowW = w * row.length + colGap * (row.length - 1)
+      // Son satırda tek düğme kalırsa ortalanır; yarım sütun boş bırakmak
+      // yerleşimi bozuk gösteriyordu.
+      const x0 = cx - rowW / 2 + w / 2
+
+      row.forEach((entry, c) => {
+        const h = Math.min((r === 0 ? 64 : 52) * l.ui, gap * 0.86)
+        const btn = makeButton(
+          this,
+          x0 + c * (w + colGap),
+          y,
+          w,
+          h,
+          entry.label,
+          entry.action,
+          { fontSize: Math.round((r === 0 ? 27 : 19) * l.ui) },
+        )
+        // Derinlik 10: süzülen mermerler (derinlik 1) düğmelerin ÜSTÜNE
+        // çiziliyordu, yazıyı gölgeliyordu.
+        buttons.push(btn.container.setDepth(10))
+      })
+    })
+
+    return buttons
+  }
+
+  /** Coin bakiyesi ve bölüm ilerlemesi — üst köşelerde iki küçük rozet. */
+  private buildStatusRow(l: Layout, reached: number): Phaser.GameObjects.Container[] {
+    // On ikinci bölümden sonra sayaç "15/12" olmasın: ilerleme TUR içinde
+    // okunuyor, tur numarası da rozetin yanında duruyor (bkz. LevelSelectScene).
+    const progress = `${Phaser.Math.Clamp(reached, 1, LEVEL_COUNT)}/${LEVEL_COUNT}`
+
+    const coinBadge = this.statusBadge(coins().toLocaleString(getLocale()), TEX.coin, l.ui)
+    const levelBadge = this.statusBadge(progress, null, l.ui)
+
+    // Çentiğin/yuvarlak köşenin altına girmesinler.
+    const y = l.safeTop + Math.max(24, 26 * l.ui)
+    const pad = Math.max(14, 16 * l.ui)
+    levelBadge.container.setPosition(l.safeLeft + pad + levelBadge.width / 2, y)
+    coinBadge.container.setPosition(l.w - l.safeRight - pad - coinBadge.width / 2, y)
+
+    return [levelBadge.container, coinBadge.container]
+  }
+
+  private statusBadge(
+    value: string,
+    iconKey: string | null,
+    ui: number,
+  ): { container: Phaser.GameObjects.Container; width: number } {
+    const text = this.add
+      .text(0, 0, value, {
+        fontFamily: FONT,
+        fontSize: `${Math.round(18 * ui)}px`,
+        fontStyle: 'bold',
+        color: PALETTE.gold,
+      })
+      .setOrigin(0, 0.5)
+
+    const iconW = iconKey ? 22 * ui : 0
+    const padX = 14 * ui
+    const w = Math.round(text.width + iconW + padX * 2)
+    const h = Math.round(32 * ui)
+
+    const key = `menu_badge_${w}x${h}`
+    panelTexture(this, key, w, h, PALETTE.goldInt, { radius: Math.round(9 * ui), alpha: 0.9 })
+
+    const children: Phaser.GameObjects.GameObject[] = [this.add.image(0, 0, key)]
+    let cursor = -w / 2 + padX
+    if (iconKey) {
+      children.push(this.add.image(cursor + iconW / 2, 0, iconKey).setDisplaySize(18 * ui, 18 * ui))
+      cursor += iconW
+    }
+    text.setPosition(cursor, 0)
+    children.push(text)
+
+    return { container: this.add.container(0, 0, children).setDepth(10), width: w }
+  }
+
+  /** `level` verilmezse birinci bölümden yeni bir koşu başlar. */
+  private startGame(level?: number): void {
     Audio.get().unlock()
     if (!Audio.get().music.isPlaying) Audio.get().music.start()
-    this.cameras.main.fadeOut(220, 0, 0, 0)
-    // Kamera olayına GÜVENME: önceki geçişten kalan bir fade efekti varsa
-    // Phaser yeni fadeOut'u yok sayar, 'camerafadeoutcomplete' hiç tetiklenmez
-    // ve OYNA düğmesi siyah ekranda ölü kalır. Zamanlayıcı her koşulda çalışır.
-    this.time.delayedCall(240, () => this.scene.start('game', { fresh: true }))
+    transitionTo(this, 'game', level === undefined ? { fresh: true } : { fresh: true, level })
   }
 }

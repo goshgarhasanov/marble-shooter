@@ -10,8 +10,8 @@ No sprites, no audio files, no fonts to download.
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Phaser](https://img.shields.io/badge/Phaser-3.90-8a2be2)](https://phaser.io/)
 [![Vite](https://img.shields.io/badge/Vite-6-646cff?logo=vite&logoColor=white)](https://vite.dev/)
-[![Tests](https://img.shields.io/badge/tests-18%20passing-30a46c)](#testing)
-[![Bundle](https://img.shields.io/badge/gzip-364%20KB-f5d90a)](#size-budget)
+[![Tests](https://img.shields.io/badge/tests-62%20passing-30a46c)](#testing)
+[![Bundle](https://img.shields.io/badge/gzip-383%20KB-f5d90a)](#size-budget)
 
 [Technical notes →](docs/TECHNICAL.md)
 
@@ -30,10 +30,15 @@ No sprites, no audio files, no fonts to download.
 - [Screenshots](#screenshots)
 - [Quick start](#quick-start)
 - [How it works](#how-it-works)
+- [Levels](#levels)
+- [Coins and the shop](#coins-and-the-shop)
+- [Accessibility](#accessibility)
 - [Gameplay features](#gameplay-features)
 - [Project structure](#project-structure)
 - [Testing](#testing)
 - [Size budget](#size-budget)
+- [Ads](#ads)
+- [Deploying](#deploying)
 - [Technical notes](docs/TECHNICAL.md)
 - [Roadmap](#roadmap)
 - [Credits](#credits)
@@ -83,8 +88,8 @@ dictionary that turns a missing translation into a compile error.
 </tr>
 <tr>
 <td width="50%">
-<img src="docs/screenshots/name.jpg" alt="Username entry on first launch">
-<p align="center"><b>First launch</b><br><sub>Name asked once, then never again</sub></p>
+<img src="docs/screenshots/name.jpg" alt="Name entry, reached from the profile screen">
+<p align="center"><b>Name entry</b><br><sub>Optional, set from the profile screen</sub></p>
 </td>
 <td width="50%">
 <img src="docs/screenshots/about.jpg" alt="About screen">
@@ -166,6 +171,80 @@ loop the genre is built on.
 pooled sprites; nothing is created or destroyed during play, which keeps
 garbage-collection pauses off mobile browsers.
 
+## Levels
+
+**100 levels**, and every one is strictly harder than the one before: the
+chain marches faster (×0.9 → ×2.2), carries more marbles (62 → 230), starts
+with more of them already on the track (24 → 44) and needs a higher meter
+score; the colour count steps up from 3 to 6 along the way. The track and
+theme change on every level, and each level gets its own background (a hue
+shift of its theme plus one of six motifs), drawn behind animated aurora
+glows, turning light rays, rising bokeh and shooting stars.
+
+| | |
+|---|---|
+| Tracks | spiral · double spiral · serpentine · figure eight · labyrinth · loop |
+| Themes | temple · jungle · ice · volcano · dusk · abyss |
+| Colours | 3 → 6 |
+| Speed | ×0.9 → ×2.2 |
+
+The whole curve lives in `src/core/levels.ts` as plain numbers with no engine
+dependency, so `test/levels.test.ts` checks that every level is harder than
+the last by reading them rather than by playing. The level map shows ten
+levels per page.
+
+## Coins and the shop
+
+Progress is saved: the menu offers **Continue**, a level map shows every level
+with its stars, and losing no longer throws the player back to level 1 — the
+level is kept, only the score resets.
+
+Coins have two separate roles, and keeping them apart is what makes the economy
+tunable. Picking up a coin still adds 500 to the **score** — that is juice, and
+it stays. It now also adds **1 to the wallet**, a countable currency. Tie prices
+to score and they land in the thousands, where nothing can be balanced.
+
+The shop leads with **boosters**, not cosmetics. Of the portal games that have
+coins at all, every one spends them on boosters — and an economy whose only sink
+is cosmetics dies the day a player owns them all.
+
+| | Price | Role |
+|---|---|---|
+| Aim line · Starting bomb · Extra life | 40 · 60 · 80 | The real sink — cheap, repeated, spent every session |
+| Coral skin | 200 | First cosmetic goal, ~2 sessions |
+| Azure · Violet | 500 · 800 | Mid-term |
+| Gold · Frost | 2,000 · 3,000 | Aspirational — fine if never reached |
+
+Earning: 1 coin per pickup, `10 + 2 × level` for finishing a level, and a
+rewarded ad that **doubles the level's coins**. That last one matters: it makes
+the currency a reason to watch *more* ads, not fewer.
+
+Marble skins are deliberately not sold. A marble's colour is not a look, it is
+the matching rule's data type — `BALANCE.colors` uses the value itself as the
+colour identity. Letting players change it would turn accessibility into user
+error. Frog skins carry the cosmetic axis instead.
+
+## Accessibility
+
+Marbles carry a **shape as well as a colour** — dot, triangle, diamond, cross,
+ring, bar — cut into the glass beneath the caustic so the material still reads.
+Without it the game is unsolvable past level 5 for colour-blind players.
+Measured pair separation (Machado 2009 simulation, CIE76 ΔE):
+
+| | Closest pair before | After |
+|---|---|---|
+| Protanopia | 8.3 (indistinguishable) | 32.9 |
+| Deuteranopia | 21.9, and *identical* lightness | 32.7 |
+| Tritanopia | 11.2 (indistinguishable) | 35.6 |
+
+Alternative palettes for each type are selected by annealing against those
+measurements, and only the *drawn* colour is translated — the colour identity
+the matching logic uses never changes.
+
+Also: text scale (100/125/150%), `prefers-reduced-motion` honoured everywhere
+including the game scene, `env(safe-area-inset-*)` so nothing hides under a
+notch or home indicator, 44×44 touch targets, and pinch-zoom no longer blocked.
+
 ## Gameplay features
 
 **Power-ups** attach to a random marble and revert if you do not destroy them
@@ -204,7 +283,9 @@ src/
     Chain.ts       chain model: march, insert, match, knockback, power-ups
     Polyline.ts    arc-length parameterised path
     config.ts      screen-scaled constants
-    balance.ts     every tunable number
+    balance.ts     every tunable number, economy included
+    levels.ts      the 12 levels: path, colours, speed, theme, par shots
+    shop.ts        the catalogue — data only, no engine
   game/          Phaser layer. Draws only, holds no rules.
     GameScene.ts   wires everything together
     ChainView.ts   pooled sprites, stateless renderer
@@ -213,9 +294,15 @@ src/
     layout.ts      layout derived from the real viewport
     Fx.ts          particles, shock rings, screen shake
   audio/         Web Audio synthesis: music, SFX, announcer voice
-  ads/           Ad provider abstraction (Poki / CrazyGames / LevelPlay)
+  ads/           Ad provider abstraction
+    AdProvider.ts  the interface every portal implements
+    session.ts     gameplayStart/Stop pairing — portals reject repeats
+    gate.ts        interstitial frequency rules
   i18n/          tr, az, ru, en
-  profile.ts     player profile and statistics
+  storage.ts     localStorage that cannot throw (portals run in iframes)
+  wallet.ts      coin balance, backed by the profile
+  profile.ts     player profile, progress, stars, wallet and inventory
+scripts/         icon generation (same marble code as the game)
 test/            core tests — node:test, no browser
 ```
 
@@ -234,7 +321,7 @@ store release.
 npm test
 ```
 
-18 tests cover the simulation: arc-length maths, spacing invariants,
+62 tests cover the simulation: arc-length maths, spacing invariants,
 match detection, segment splitting, combo chain reactions, knockback
 escalation, power-up behaviour and lose conditions. They import `src/core`
 directly and run in about 200 ms.
@@ -252,17 +339,53 @@ approach:
 | Poki | initial download **< 8 MB** |
 | CrazyGames | first playable ≤ 50 MB, ≤ 20 MB for mobile homepage |
 
-Current build: **~364 KB gzipped**, with no image or audio files at all.
+Current build: **~383 KB gzipped**, with no image or audio files at all.
 Generating assets in code instead of shipping them keeps the entire budget
 available for future content.
 
+## Ads
+
+Ads exist, and they stay out of the way. There is **no banner** — nothing is
+ever drawn over the HUD, and the layout does not move by a single pixel. Video
+only ever plays while the game is already stopped:
+
+| Placement | When | Rule |
+|---|---|---|
+| Rewarded — *continue* | Game over screen, on a button the player chooses to press | Once per level; declining costs nothing |
+| Rewarded — *double coins* | After clearing a level, on the win panel | Opt-in; the coin tap runs through the ad rather than around it |
+| Rewarded — *start with a bomb* | Level start, a self-dismissing offer | Never blocks play; gone on the first shot |
+| Interstitial | Only after a level is **cleared**, on the way to the next one | Never after a loss. Not in the first two levels, ≥ 3 min apart, ≤ 4 per session |
+
+Frequency rules live in `BALANCE.ads` (`src/core/balance.ts`) and are enforced
+by `src/ads/gate.ts`. The `WATCH AD & CONTINUE` button is only drawn when the
+provider reports that an ad can actually be shown — a button that does nothing
+is worse than no button.
+
+Revenue comes from the portal, not from self-hosting: the portal sells the ad
+and shares the revenue. `src/ads/` keeps the game itself unaware of which
+portal it is running on.
+
+## Deploying
+
+| Target | Command | Notes |
+|---|---|---|
+| GitHub Pages | push to `main` | `.github/workflows/deploy.yml` runs tests, then deploys |
+| itch.io | `npm run pack` | produces `marble-shooter-web.zip` |
+| CrazyGames | `npm run build:crazygames` | SDK optional during Basic Launch |
+| Poki | `npm run build:poki` | SDK required |
+
+The self-hosted build is also an installable PWA: manifest, offline service
+worker, and icons generated at build time from the same marble-drawing code
+the game uses (`scripts/icons.ts` → `src/game/paint.ts`).
+
 ## Roadmap
 
-- [ ] Multiple levels with hand-authored paths and a level editor
-- [ ] Tunnels, and levels with two simultaneous chains
+- [ ] Grow 12 levels to 60+ — the hand-authored norm on portals is 60-150
+- [ ] Tunnels: sections where the chain is hidden, the genre's second difficulty axis
+- [ ] Wild marble and colour bomb — the two most-copied power-ups in the genre
+- [ ] Levels with two simultaneous chains
 - [ ] Ace-time bonus and temple progression
-- [ ] Android build via Capacitor with LevelPlay mediation
-- [ ] Poki and CrazyGames SDK providers under `src/ads/`
+- [ ] GameDistribution provider under `src/ads/`
 
 ## Credits
 

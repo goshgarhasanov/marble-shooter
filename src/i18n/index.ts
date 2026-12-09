@@ -9,6 +9,8 @@
  * tür konvansiyonu İngilizce, bkz. audio/Voice.ts
  */
 
+import * as storage from '../storage'
+
 export const LOCALES = ['tr', 'az', 'ru', 'en'] as const
 export type Locale = (typeof LOCALES)[number]
 
@@ -18,12 +20,45 @@ type Dict = {
   combo: string
   balls: string
   danger: string
+  /** Top takası — HUD düğmesi ve dokunmatik ipucu. */
+  swap: string
   // Oyun sonu
   gameOver: string
   levelClear: string
   newRecord: string
   retry: string
   menu: string
+  /** Ödüllü reklam düğmesi — oyun sonu ekranında, tamamen isteğe bağlı. */
+  watchAdContinue: string
+  /** Bölüm KAZANILDIKTAN sonra: reklam izleyip toplanan coin'i ikiye katla. */
+  doubleCoins: string
+  /** Coin ikiye katlandığında çıkan bildirim. */
+  coinsDoubled: string
+  /** Bölüm başında: reklam izleyip bombayla başlama teklifi. */
+  adBomb: string
+  /**
+   * Duraklatma ayarlarındaki ana ses anahtarı.
+   *
+   * Bilerek OLUMLU yazıldı ("Tüm ses: AÇIK"): "Sessiz: AÇIK" satırı diğer
+   * satırlarla ters yöne bakıyor ve anahtarın hangi hâlinin ses verdiği
+   * okunamıyordu.
+   */
+  masterSound: string
+  // Duraklatma ve bölüm girişi
+  paused: string
+  resume: string
+  restart: string
+  /** "BÖLÜM 3" başlığındaki sözcük. */
+  level: string
+  /** Bölüm temalarının adı — bölüm girişinde alt başlık olarak çıkar. */
+  themeTemple: string
+  themeJungle: string
+  themeIce: string
+  themeVolcano: string
+  themeDusk: string
+  themeAbyss: string
+  /** Bölüm kazanıldığında "tekrar oyna" düğmesinin etiketi. */
+  nextLevel: string
   // Menü
   play: string
   settings: string
@@ -37,6 +72,17 @@ type Dict = {
   language: string
   on: string
   off: string
+  // Erişilebilirlik
+  /** Mermerlerin üstündeki renkten bağımsız işaretler. */
+  symbols: string
+  /** Renk körlüğü paleti seçimi. */
+  colorVision: string
+  cvNormal: string
+  cvProtan: string
+  cvDeutan: string
+  cvTritan: string
+  /** Arayüz metin ölçeği. */
+  textSize: string
   // Hakkımızda
   aboutTitle: string
   aboutBody: string
@@ -75,6 +121,33 @@ type Dict = {
   statPowers: string
   statCoins: string
   statTime: string
+  // Mağaza ürünleri — anahtarlar src/core/shop.ts nameKey'leri
+  boosterAimLine: string
+  boosterAimLineDesc: string
+  boosterStartBomb: string
+  boosterStartBombDesc: string
+  boosterExtraLife: string
+  boosterExtraLifeDesc: string
+  skinCoral: string
+  skinAzure: string
+  skinViolet: string
+  skinGold: string
+  skinFrost: string
+  // Bölüm haritası ve mağaza
+  levels: string
+  levelLocked: string
+  lap: string
+  continueGame: string
+  shop: string
+  coins: string
+  boosters: string
+  frogSkins: string
+  buy: string
+  equip: string
+  equipped: string
+  owned: string
+  notEnoughCoins: string
+  shopAllOwned: string
 }
 
 const STRINGS: Record<Locale, Dict> = {
@@ -83,11 +156,28 @@ const STRINGS: Record<Locale, Dict> = {
     combo: 'KOMBO',
     balls: 'TOP',
     danger: 'TEHLİKE',
+    swap: 'TAKAS',
     gameOver: 'OYUN BİTTİ',
     levelClear: 'BÖLÜM TAMAM',
     newRecord: 'YENİ REKOR!',
     retry: 'TEKRAR OYNA',
     menu: 'ANA MENÜ',
+    watchAdContinue: 'REKLAM İZLE, DEVAM ET',
+    doubleCoins: 'REKLAM İZLE, COIN ×2',
+    coinsDoubled: 'COIN İKİYE KATLANDI!',
+    adBomb: 'REKLAM İZLE, BOMBAYLA BAŞLA',
+    masterSound: 'Tüm ses',
+    paused: 'DURAKLATILDI',
+    resume: 'DEVAM ET',
+    restart: 'YENİDEN BAŞLAT',
+    level: 'BÖLÜM',
+    themeTemple: 'TAPINAK',
+    themeJungle: 'ORMAN',
+    themeIce: 'BUZ SARAYI',
+    themeVolcano: 'YANARDAĞ',
+    themeDusk: 'ALACAKARANLIK',
+    themeAbyss: 'DERİNLİK',
+    nextLevel: 'SONRAKİ BÖLÜM',
     play: 'OYNA',
     settings: 'AYARLAR',
     about: 'HAKKIMIZDA',
@@ -99,6 +189,13 @@ const STRINGS: Record<Locale, Dict> = {
     language: 'Dil',
     on: 'AÇIK',
     off: 'KAPALI',
+    symbols: 'Toplarda şekil',
+    colorVision: 'Renk körlüğü modu',
+    cvNormal: 'NORMAL',
+    cvProtan: 'PROTAN',
+    cvDeutan: 'DÖTERAN',
+    cvTritan: 'TRİTAN',
+    textSize: 'Yazı boyutu',
     aboutTitle: 'HAKKIMIZDA',
     aboutBody:
       'Marble Shooter, klasik zincir kırma oyunlarından\nilham alan bir bulmaca-aksiyon oyunudur.\n\nTüm grafikler ve sesler oyun çalışırken\nkodla üretilir — tek bir hazır dosya yoktur.\n\nWeb ve mobil için TypeScript ve Phaser ile geliştirildi.',
@@ -135,17 +232,59 @@ const STRINGS: Record<Locale, Dict> = {
     statPowers: 'Kullanılan güç',
     statCoins: 'Toplanan para',
     statTime: 'Oyun süresi',
+    boosterAimLine: 'Nişan Çizgisi',
+    boosterAimLineDesc: 'Bölüm boyunca lazer nişangâh açık kalır.',
+    boosterStartBomb: 'Açılış Bombası',
+    boosterStartBombDesc: 'Bölüme hazır bir bomba topuyla başlarsın.',
+    boosterExtraLife: 'Ekstra Can',
+    boosterExtraLifeDesc: 'Bu bölümde bir hakkın daha olur.',
+    skinCoral: 'Mercan',
+    skinAzure: 'Gök Mavisi',
+    skinViolet: 'Menekşe',
+    skinGold: 'Altın',
+    skinFrost: 'Kırağı',
+    levels: 'BÖLÜMLER',
+    levelLocked: 'Önce önceki bölümü bitir',
+    lap: 'TUR',
+    continueGame: 'DEVAM ET',
+    shop: 'MAĞAZA',
+    coins: 'PARA',
+    boosters: 'GÜÇLENDİRMELER',
+    frogSkins: 'KURBAĞA DERİLERİ',
+    buy: 'SATIN AL',
+    equip: 'KUŞAN',
+    equipped: 'KUŞANILDI',
+    owned: 'Elinde',
+    notEnoughCoins: 'Yetersiz para',
+    shopAllOwned: 'Hepsi senin!',
   },
   az: {
     score: 'XAL',
     combo: 'KOMBO',
     balls: 'TOP',
     danger: 'TƏHLÜKƏ',
+    swap: 'DƏYİŞ',
     gameOver: 'OYUN BİTDİ',
     levelClear: 'MƏRHƏLƏ BİTDİ',
     newRecord: 'YENİ REKORD!',
     retry: 'YENİDƏN OYNA',
     menu: 'ANA MENYU',
+    watchAdContinue: 'REKLAMA BAX, DAVAM ET',
+    doubleCoins: 'REKLAMA BAX, PUL ×2',
+    coinsDoubled: 'PUL İKİQAT OLDU!',
+    adBomb: 'REKLAMA BAX, BOMBA İLƏ BAŞLA',
+    masterSound: 'Ümumi səs',
+    paused: 'FASİLƏ',
+    resume: 'DAVAM ET',
+    restart: 'YENİDƏN BAŞLA',
+    level: 'MƏRHƏLƏ',
+    themeTemple: 'MƏBƏD',
+    themeJungle: 'CƏNGƏLLİK',
+    themeIce: 'BUZ SARAYI',
+    themeVolcano: 'VULKAN',
+    themeDusk: 'ALATORANLIQ',
+    themeAbyss: 'DƏRİNLİK',
+    nextLevel: 'NÖVBƏTİ MƏRHƏLƏ',
     play: 'OYNA',
     settings: 'TƏNZİMLƏMƏLƏR',
     about: 'HAQQIMIZDA',
@@ -157,6 +296,13 @@ const STRINGS: Record<Locale, Dict> = {
     language: 'Dil',
     on: 'AÇIQ',
     off: 'BAĞLI',
+    symbols: 'Toplarda şəkil',
+    colorVision: 'Rəng korluğu rejimi',
+    cvNormal: 'NORMAL',
+    cvProtan: 'PROTAN',
+    cvDeutan: 'DEYTERAN',
+    cvTritan: 'TRİTAN',
+    textSize: 'Yazı ölçüsü',
     aboutTitle: 'HAQQIMIZDA',
     aboutBody:
       'Marble Shooter klassik zəncir qırma oyunlarından\nilhamlanan bulmaca-aksiyon oyunudur.\n\nBütün qrafika və səslər oyun işlədiyi zaman\nkodla yaradılır — heç bir hazır fayl yoxdur.\n\nWeb və mobil üçün TypeScript və Phaser ilə hazırlanıb.',
@@ -193,17 +339,59 @@ const STRINGS: Record<Locale, Dict> = {
     statPowers: 'İstifadə olunan güc',
     statCoins: 'Yığılan pul',
     statTime: 'Oyun vaxtı',
+    boosterAimLine: 'Nişan Xətti',
+    boosterAimLineDesc: 'Mərhələ boyu lazer nişangahı açıq qalır.',
+    boosterStartBomb: 'Başlanğıc Bombası',
+    boosterStartBombDesc: 'Mərhələyə hazır bomba topu ilə başlayırsan.',
+    boosterExtraLife: 'Əlavə Can',
+    boosterExtraLifeDesc: 'Bu mərhələdə bir şansın da olur.',
+    skinCoral: 'Mərcan',
+    skinAzure: 'Göy Mavi',
+    skinViolet: 'Bənövşə',
+    skinGold: 'Qızıl',
+    skinFrost: 'Şaxta',
+    levels: 'MƏRHƏLƏLƏR',
+    levelLocked: 'Əvvəlcə əvvəlki mərhələni bitir',
+    lap: 'DÖVRƏ',
+    continueGame: 'DAVAM ET',
+    shop: 'MAĞAZA',
+    coins: 'PUL',
+    boosters: 'GÜCLƏNDİRMƏLƏR',
+    frogSkins: 'QURBAĞA DƏRİLƏRİ',
+    buy: 'AL',
+    equip: 'GEYİN',
+    equipped: 'GEYİLİB',
+    owned: 'Əlində',
+    notEnoughCoins: 'Pul çatmır',
+    shopAllOwned: 'Hamısı sənindir!',
   },
   ru: {
     score: 'ОЧКИ',
     combo: 'КОМБО',
     balls: 'ШАРЫ',
     danger: 'ОПАСНОСТЬ',
+    swap: 'ОБМЕН',
     gameOver: 'ИГРА ОКОНЧЕНА',
     levelClear: 'УРОВЕНЬ ПРОЙДЕН',
     newRecord: 'НОВЫЙ РЕКОРД!',
     retry: 'ИГРАТЬ СНОВА',
     menu: 'ГЛАВНОЕ МЕНЮ',
+    watchAdContinue: 'РЕКЛАМА И ПРОДОЛЖИТЬ',
+    doubleCoins: 'РЕКЛАМА · МОНЕТЫ ×2',
+    coinsDoubled: 'МОНЕТЫ УДВОЕНЫ!',
+    adBomb: 'РЕКЛАМА: НАЧАТЬ С БОМБОЙ',
+    masterSound: 'Общий звук',
+    paused: 'ПАУЗА',
+    resume: 'ПРОДОЛЖИТЬ',
+    restart: 'НАЧАТЬ ЗАНОВО',
+    level: 'УРОВЕНЬ',
+    themeTemple: 'ХРАМ',
+    themeJungle: 'ДЖУНГЛИ',
+    themeIce: 'ЛЕДЯНОЙ ЗАЛ',
+    themeVolcano: 'ВУЛКАН',
+    themeDusk: 'СУМЕРКИ',
+    themeAbyss: 'БЕЗДНА',
+    nextLevel: 'СЛЕДУЮЩИЙ УРОВЕНЬ',
     play: 'ИГРАТЬ',
     settings: 'НАСТРОЙКИ',
     about: 'О НАС',
@@ -215,6 +403,13 @@ const STRINGS: Record<Locale, Dict> = {
     language: 'Язык',
     on: 'ВКЛ',
     off: 'ВЫКЛ',
+    symbols: 'Символы на шарах',
+    colorVision: 'Режим дальтонизма',
+    cvNormal: 'ОБЫЧНЫЙ',
+    cvProtan: 'ПРОТАН',
+    cvDeutan: 'ДЕЙТЕРАН',
+    cvTritan: 'ТРИТАН',
+    textSize: 'Размер текста',
     aboutTitle: 'О НАС',
     aboutBody:
       'Marble Shooter — головоломка-экшен, вдохновлённая\nклассическими играми с цепочкой шаров.\n\nВся графика и звук создаются кодом\nво время игры — ни одного готового файла.\n\nСоздано на TypeScript и Phaser для веба и мобильных.',
@@ -251,17 +446,59 @@ const STRINGS: Record<Locale, Dict> = {
     statPowers: 'Использовано бонусов',
     statCoins: 'Собрано монет',
     statTime: 'Время в игре',
+    boosterAimLine: 'Линия прицела',
+    boosterAimLineDesc: 'Лазерный прицел горит весь уровень.',
+    boosterStartBomb: 'Стартовая бомба',
+    boosterStartBombDesc: 'Начинаешь уровень с готовой бомбой.',
+    boosterExtraLife: 'Доп. жизнь',
+    boosterExtraLifeDesc: 'Ещё одна попытка на этом уровне.',
+    skinCoral: 'Коралл',
+    skinAzure: 'Лазурь',
+    skinViolet: 'Фиалка',
+    skinGold: 'Золото',
+    skinFrost: 'Иней',
+    levels: 'УРОВНИ',
+    levelLocked: 'Сначала пройди предыдущий уровень',
+    lap: 'КРУГ',
+    continueGame: 'ПРОДОЛЖИТЬ',
+    shop: 'МАГАЗИН',
+    coins: 'МОНЕТЫ',
+    boosters: 'УСИЛЕНИЯ',
+    frogSkins: 'СКИНЫ ЛЯГУШКИ',
+    buy: 'КУПИТЬ',
+    equip: 'НАДЕТЬ',
+    equipped: 'НАДЕТО',
+    owned: 'В наличии',
+    notEnoughCoins: 'Не хватает монет',
+    shopAllOwned: 'Всё уже твоё!',
   },
   en: {
     score: 'SCORE',
     combo: 'COMBO',
     balls: 'BALLS',
     danger: 'DANGER',
+    swap: 'SWAP',
     gameOver: 'GAME OVER',
     levelClear: 'LEVEL CLEAR',
     newRecord: 'NEW RECORD!',
     retry: 'PLAY AGAIN',
     menu: 'MAIN MENU',
+    watchAdContinue: 'WATCH AD & CONTINUE',
+    doubleCoins: 'WATCH AD · COINS ×2',
+    coinsDoubled: 'COINS DOUBLED!',
+    adBomb: 'WATCH AD: START WITH A BOMB',
+    masterSound: 'All sound',
+    paused: 'PAUSED',
+    resume: 'RESUME',
+    restart: 'RESTART',
+    level: 'LEVEL',
+    themeTemple: 'TEMPLE',
+    themeJungle: 'JUNGLE',
+    themeIce: 'ICE HALL',
+    themeVolcano: 'VOLCANO',
+    themeDusk: 'DUSK',
+    themeAbyss: 'ABYSS',
+    nextLevel: 'NEXT LEVEL',
     play: 'PLAY',
     settings: 'SETTINGS',
     about: 'ABOUT',
@@ -273,6 +510,13 @@ const STRINGS: Record<Locale, Dict> = {
     language: 'Language',
     on: 'ON',
     off: 'OFF',
+    symbols: 'Symbols on marbles',
+    colorVision: 'Color blindness mode',
+    cvNormal: 'NORMAL',
+    cvProtan: 'PROTAN',
+    cvDeutan: 'DEUTAN',
+    cvTritan: 'TRITAN',
+    textSize: 'Text size',
     aboutTitle: 'ABOUT',
     aboutBody:
       'Marble Shooter is a puzzle-action game inspired by\nclassic chain-matching arcade games.\n\nEvery graphic and sound is generated by code\nat runtime — there is not a single asset file.\n\nBuilt with TypeScript and Phaser for web and mobile.',
@@ -309,13 +553,38 @@ const STRINGS: Record<Locale, Dict> = {
     statPowers: 'Power-ups used',
     statCoins: 'Coins collected',
     statTime: 'Time played',
+    boosterAimLine: 'Aim Line',
+    boosterAimLineDesc: 'Laser sight stays on all level.',
+    boosterStartBomb: 'Starting Bomb',
+    boosterStartBombDesc: 'Start the level with a bomb ball ready.',
+    boosterExtraLife: 'Extra Life',
+    boosterExtraLifeDesc: 'One more try on this level.',
+    skinCoral: 'Coral',
+    skinAzure: 'Azure',
+    skinViolet: 'Violet',
+    skinGold: 'Gold',
+    skinFrost: 'Frost',
+    levels: 'LEVELS',
+    levelLocked: 'Finish the previous level first',
+    lap: 'LAP',
+    continueGame: 'CONTINUE',
+    shop: 'SHOP',
+    coins: 'COINS',
+    boosters: 'BOOSTERS',
+    frogSkins: 'FROG SKINS',
+    buy: 'BUY',
+    equip: 'EQUIP',
+    equipped: 'EQUIPPED',
+    owned: 'Owned',
+    notEnoughCoins: 'Not enough coins',
+    shopAllOwned: 'Everything is yours!',
   },
 }
 
 const STORAGE_KEY = 'ms.locale'
 
 function detect(): Locale {
-  const saved = localStorage.getItem(STORAGE_KEY)
+  const saved = storage.getItem(STORAGE_KEY)
   if (saved && (LOCALES as readonly string[]).includes(saved)) return saved as Locale
 
   const nav = navigator.language.slice(0, 2).toLowerCase()
@@ -335,7 +604,7 @@ export function getLocale(): Locale {
 
 export function setLocale(locale: Locale): void {
   current = locale
-  localStorage.setItem(STORAGE_KEY, locale)
+  storage.setItem(STORAGE_KEY, locale)
 }
 
 export function t(key: keyof Dict): string {

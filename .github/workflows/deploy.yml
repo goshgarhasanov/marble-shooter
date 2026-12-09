@@ -1,0 +1,55 @@
+# Oyunu GitHub Pages'e yayınlar: https://goshgarhasanov.github.io/marble-shooter/
+#
+# İkonlar depoda tutulmuyor, build sırasında üretiliyor (npm run build →
+# npm run assets). Bu yüzden burada ayrı bir varlık adımı yok.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Aynı anda tek yayın; üst üste gelen push'larda sonuncusu kazanır.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Testler ve tür kontrolü yayından ÖNCE: bozuk build canlıya çıkmasın.
+      # (npm run build zaten tsc --noEmit çalıştırıyor.)
+      - run: npm test
+
+      - run: npm run build
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

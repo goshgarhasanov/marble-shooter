@@ -25,11 +25,17 @@ export interface GameConfig {
   comboWindow: number
 }
 
-export function scaledConfig(scale: number): GameConfig {
+/**
+ * @param scale Ekran ölçeği — mesafe birimlerini çarpar.
+ * @param speed Bölüm hız çarpanı (`levelSpec().speed`). Sadece zincirin
+ *   yürüyüş hızını etkiler: geri çekilme ve mermi hızı sabit kalmalı, yoksa
+ *   zorluk artmıyor, oyun toptan hızlanıp kontrolsüzleşiyor.
+ */
+export function scaledConfig(scale: number, speed = 1): GameConfig {
   return {
     spacing: BALANCE.spacing * scale,
     ballRadius: BALANCE.ballRadius * scale,
-    marchSpeed: BALANCE.marchSpeed * scale,
+    marchSpeed: BALANCE.marchSpeed * scale * speed,
     pullbackSpeed: BALANCE.pullbackSpeed * scale,
     projectileSpeed: BALANCE.projectileSpeed * scale,
     knockbackPerCombo: BALANCE.knockbackPerCombo * scale,

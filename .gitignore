@@ -4,3 +4,8 @@ dist
 .DS_Store
 .vscode
 .idea
+
+# Build sirasinda uretilen ikonlar ve og gorseli (bkz. scripts/icons.ts)
+public/icons
+public/og.jpg
+*.zip
