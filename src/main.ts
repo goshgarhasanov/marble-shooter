@@ -5,6 +5,7 @@ import { GameScene } from './game/GameScene'
 import { LevelSelectScene } from './game/LevelSelectScene'
 import { MenuScene } from './game/MenuScene'
 import { MissionsScene } from './game/MissionsScene'
+import { AchievementsScene } from './game/AchievementsScene'
 import { NameScene } from './game/NameScene'
 import { ProfileScene } from './game/ProfileScene'
 import { SettingsScene } from './game/SettingsScene'
@@ -53,6 +54,7 @@ async function boot(): Promise<void> {
       GameScene,
       LevelSelectScene,
       MissionsScene,
+      AchievementsScene,
       ShopScene,
       SettingsScene,
       AboutScene,
@@ -84,7 +86,7 @@ async function boot(): Promise<void> {
 
   // Sadece geliştirmede: konsoldan ve otomatik testlerden sahneye erişim.
   // Üretim derlemesinde bu blok tamamen silinir.
-  if (import.meta.env.DEV) {
+  if (import.meta.env.DEV || import.meta.env.VITE_EXPOSE_GAME === '1') {
     ;(window as unknown as { __game: Phaser.Game }).__game = game
   }
 }

@@ -183,7 +183,7 @@ export class AboutScene extends Phaser.Scene {
     }
 
     const version = this.add
-      .text(cx, panelCy + panelH / 2 - 24 * u, 'v0.1.0', {
+      .text(cx, panelCy + panelH / 2 - 24 * u, `v${__APP_VERSION__}`, {
         fontFamily: FONT,
         fontSize: `${Math.round(15 * u)}px`,
         color: PALETTE.muted,

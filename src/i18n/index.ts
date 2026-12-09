@@ -169,6 +169,11 @@ type Dict = {
   powerLightning: string
   allLevelsDone: string
   newColor: string
+  achievements: string
+  achievementUnlocked: string
+  achStars: string
+  achReach: string
+  achAllLevels: string
 }
 
 const STRINGS: Record<Locale, Dict> = {
@@ -298,6 +303,11 @@ const STRINGS: Record<Locale, Dict> = {
     powerLightning: 'ŞİMŞEK!',
     allLevelsDone: 'TÜM BÖLÜMLER BİTTİ!',
     newColor: 'YENİ RENK!',
+    achievements: 'BAŞARIMLAR',
+    achievementUnlocked: 'BAŞARIM AÇILDI',
+    achStars: '{n} yıldız topla',
+    achReach: '{n}. bölüme ulaş',
+    achAllLevels: '100 bölümün hepsini bitir',
   },
   az: {
     score: 'XAL',
@@ -425,6 +435,11 @@ const STRINGS: Record<Locale, Dict> = {
     powerLightning: 'İLDIRIM!',
     allLevelsDone: 'BÜTÜN MƏRHƏLƏLƏR BİTDİ!',
     newColor: 'YENİ RƏNG!',
+    achievements: 'NAİLİYYƏTLƏR',
+    achievementUnlocked: 'NAİLİYYƏT AÇILDI',
+    achStars: '{n} ulduz topla',
+    achReach: '{n}. mərhələyə çat',
+    achAllLevels: '100 mərhələnin hamısını bitir',
   },
   ru: {
     score: 'ОЧКИ',
@@ -552,6 +567,11 @@ const STRINGS: Record<Locale, Dict> = {
     powerLightning: 'МОЛНИЯ!',
     allLevelsDone: 'ВСЕ УРОВНИ ПРОЙДЕНЫ!',
     newColor: 'НОВЫЙ ЦВЕТ!',
+    achievements: 'ДОСТИЖЕНИЯ',
+    achievementUnlocked: 'ДОСТИЖЕНИЕ ОТКРЫТО',
+    achStars: 'Собери {n} звёзд',
+    achReach: 'Дойди до уровня {n}',
+    achAllLevels: 'Пройди все 100 уровней',
   },
   en: {
     score: 'SCORE',
@@ -679,6 +699,11 @@ const STRINGS: Record<Locale, Dict> = {
     powerLightning: 'LIGHTNING!',
     allLevelsDone: 'ALL LEVELS CLEARED!',
     newColor: 'NEW COLOUR!',
+    achievements: 'ACHIEVEMENTS',
+    achievementUnlocked: 'ACHIEVEMENT UNLOCKED',
+    achStars: 'Collect {n} stars',
+    achReach: 'Reach level {n}',
+    achAllLevels: 'Finish all 100 levels',
   },
 }
 

@@ -77,6 +77,7 @@ export class MenuScene extends Phaser.Scene {
       label: pending > 0 ? `${t('missions')} (${pending})` : t('missions'),
       action: () => transitionTo(this, 'missions'),
     })
+    entries.push({ label: t('achievements'), action: () => transitionTo(this, 'achievements') })
     entries.push({ label: t('shop'), action: () => transitionTo(this, 'shop') })
     entries.push({ label: t('profile'), action: () => transitionTo(this, 'profile') })
     entries.push({ label: t('settings'), action: () => transitionTo(this, 'settings') })

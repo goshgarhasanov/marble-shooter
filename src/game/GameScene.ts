@@ -32,6 +32,7 @@ import {
 } from '../profile'
 import { addCoins } from '../wallet'
 import { recordMissionRun } from '../missions'
+import { checkAchievements } from '../achievements'
 import { ChainView } from './ChainView'
 import { Fx, reducedMotion } from './Fx'
 import { Hud } from './Hud'
@@ -1016,6 +1017,13 @@ export class GameScene extends Phaser.Scene {
     })
     if (completed.length > 0) {
       this.time.delayedCall(900, () => this.hud.showBanner(`${t('missionDone')} ✓`))
+    }
+    const unlocked = checkAchievements()
+    if (unlocked.length > 0) {
+      const coins = unlocked.reduce((sum, a) => sum + a.reward, 0)
+      this.time.delayedCall(completed.length > 0 ? 2400 : 900, () =>
+        this.hud.showBanner(`🏆 ${t('achievementUnlocked')} +${coins}`),
+      )
     }
   }
 
