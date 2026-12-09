@@ -505,6 +505,55 @@ describe('economy cheats', () => {
   })
 })
 
+describe('premium economy', () => {
+  const gems = async (): Promise<number> => (await pg.query<{ gems: number }>('SELECT gems FROM users LIMIT 1')).rows[0].gems
+
+  test('every player gets a public id', async () => {
+    const p = await newPlayer()
+    const me = await p.call('GET', '/api/me')
+    assert.match(me.body.profile.id, /^MS-[2-9A-HJ-NP-Z]{8}$/)
+  })
+
+  test('premium items need gems, not coins', async () => {
+    const p = await newPlayer()
+    await setCoins(1_000_000)
+    const res = await p.call('POST', '/api/shop/buy', { itemId: 'frog_king' })
+    assert.equal(res.status, 402)
+    assert.equal(res.body.error, 'not_enough_gems')
+    assert.equal(await coins(), 1_000_000)
+  })
+
+  test('parallel premium purchases charge gems once', async () => {
+    const p = await newPlayer()
+    await pg.query('UPDATE users SET gems = 100')
+    await Promise.all(Array.from({ length: 6 }, () => p.call('POST', '/api/shop/buy', { itemId: 'frog_king' })))
+    assert.equal(await gems(), 100 - BALANCE.economy.gemPrices.frogKing)
+  })
+
+  test('cannot equip unowned or wrong-kind items', async () => {
+    const p = await newPlayer()
+    assert.equal((await p.call('POST', '/api/shop/equip-marbles', { itemId: 'marbles_neon' })).status, 403)
+    await pg.query(`UPDATE users SET gems = 100`)
+    await p.call('POST', '/api/shop/buy', { itemId: 'marbles_neon' })
+    assert.equal((await p.call('POST', '/api/shop/equip', { itemId: 'marbles_neon' })).status, 403)
+    const ok = await p.call('POST', '/api/shop/equip-marbles', { itemId: 'marbles_neon' })
+    assert.equal(ok.body.profile.equipped.marbleSet, 'marbles_neon')
+  })
+
+  test('first 3-star clear pays a gem exactly once', async () => {
+    const p = await newPlayer()
+    const three = { shots: 10, longestStreak: 5, gapShots: 1 }
+    const a = await playLevel(p, 1, 60, three)
+    assert.equal(a.body.stars, 3)
+    const after = await gems()
+    assert.ok(after >= 1)
+    await playLevel(p, 1, 60, three)
+    // A replay adds no star gem (achievements may still add their own).
+    const ach = (await pg.query<{ n: number }>('SELECT count(*)::int AS n FROM achievements')).rows[0].n
+    assert.equal(await gems(), 1 + ach)
+  })
+})
+
 describe('farming', () => {
   test('coins from replaying levels are capped per day', async () => {
     const p = await newPlayer()

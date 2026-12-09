@@ -1,7 +1,7 @@
 {
   "name": "marble-shooter",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,8 +15,9 @@
     "test": "tsx --test test/*.test.ts",
     "size": "du -sh dist && du -ah dist | sort -rh | head -20",
     "api:dev": "tsx server/dev.ts",
-    "build:server": "esbuild server/index.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=dist-server/index.mjs",
-    "build:online": "VITE_SERVER=1 npm run build && npm run build:server"
+    "build:server": "esbuild server/index.ts server/admin.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=dist-server --out-extension:.js=.mjs",
+    "build:online": "VITE_SERVER=1 npm run build && npm run build:server",
+    "admin": "tsx server/admin.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

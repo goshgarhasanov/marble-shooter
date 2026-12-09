@@ -120,6 +120,23 @@ CREATE TABLE IF NOT EXISTS achievements (
   PRIMARY KEY (user_id, id)
 );
 
+-- v0.6: gems, public player id, marble sets.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS gems integer NOT NULL DEFAULT 0 CHECK (gems >= 0);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_marbles text;
+UPDATE users SET public_id = 'MS-' || upper(substr(md5(id::text), 1, 8)) WHERE public_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS users_public_id ON users(public_id);
+
+-- Every manual balance change by an operator, for the record.
+CREATE TABLE IF NOT EXISTS admin_log (
+  id         bigserial PRIMARY KEY,
+  at         timestamptz NOT NULL DEFAULT now(),
+  operator   text NOT NULL,
+  user_id    uuid REFERENCES users(id) ON DELETE SET NULL,
+  action     text NOT NULL,
+  detail     jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+
 -- Daily caps for actions the server cannot verify (rewarded ads).
 CREATE TABLE IF NOT EXISTS ad_rewards (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

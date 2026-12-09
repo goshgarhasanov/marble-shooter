@@ -40,6 +40,8 @@ export interface Profile {
   coins: number
   /** Satın alınmış ürün kimlikleri (`src/core/shop.ts`). */
   owned: string[]
+  /** Public player code from the server (MS-XXXXXXXX); absent offline. */
+  id?: string
   /** Rare premium currency (💎). */
   gems: number
   /** Kuşanılmış kozmetikler. */
@@ -144,6 +146,7 @@ export function loadProfile(): Profile | null {
       coins: safeInt(parsed.coins),
       owned: Array.isArray(parsed.owned) ? parsed.owned.filter((id) => typeof id === 'string') : [],
       gems: safeInt(parsed.gems),
+      id: typeof parsed.id === 'string' ? parsed.id : undefined,
       equipped: { frogSkin: parsed.equipped?.frogSkin, marbleSet: parsed.equipped?.marbleSet },
       inventory: sanitizeInventory(parsed.inventory),
     }
@@ -465,6 +468,7 @@ function persist(): void {
  */
 export function replaceProfile(p: Omit<Profile, 'createdAt'>): void {
   current = {
+    id: typeof p.id === 'string' && /^MS-[A-Z0-9]{8}$/.test(p.id) ? p.id : undefined,
     name: sanitizeName(p.name),
     createdAt: current?.createdAt ?? new Date().toISOString(),
     stats: sanitizeStats(p.stats),

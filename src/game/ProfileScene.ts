@@ -201,7 +201,18 @@ export class ProfileScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
       .setDepth(10)
 
-    return [avatar, name, since]
+    // Player code: what support / an operator needs to find this account.
+    const idText = this.add
+      .text(cx - panelW * 0.18, cy + 40 * ui, profile.id ? `${t('playerId')}: ${profile.id}` : '', {
+        fontFamily: FONT,
+        fontSize: `${Math.round(15 * ui)}px`,
+        fontStyle: 'bold',
+        color: '#bfe9ff',
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(10)
+
+    return [avatar, name, since, idText]
   }
 
   /** Alt sıra: ad değiştir · sıfırla · geri. */

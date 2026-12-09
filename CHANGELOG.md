@@ -2,6 +2,16 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.6.0 — 2026-12-09
+
+- Premium shop: 💎 gems as a second, rare currency (first 3-star clear +1, all missions +1, 7th login day +5, every achievement +1).
+- 6 premium frogs (Crystal, Magma, Cyber, Galaxy, Prism, King), each painted per part with 3D volume shading; aura, glow, sparkles and breathing in game.
+- 6 premium marble sets (Cat's Eye, Pearl, Chrome, Neon, Jewel, Galaxy); colour stays dominant, colour-blind symbols still on top.
+- Shop: three tabs (Boosters / Frogs / Marbles), gem balance badge, paged collection grid, premium cards.
+- Server: gems column, gem purchases in one atomic statement, `/api/shop/equip-marbles`, kind-checked equips, public player id (MS-XXXXXXXX) shown on the profile screen.
+- Operator CLI `server/admin.ts` (show / grant / ban / unban / top), every change logged in `admin_log`. No HTTP admin endpoint by design.
+- 5 new server tests (premium economy).
+
 ## 0.5.0 — 2026-12-09
 Online mode with a server-authoritative backend (see docs/SECURITY.md).
 - Fastify API + PostgreSQL: coins, progress, stars, missions, daily reward,

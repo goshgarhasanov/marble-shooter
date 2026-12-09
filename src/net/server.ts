@@ -19,6 +19,7 @@ const BASE = '/api'
 const TIMEOUT_MS = 8000
 
 export interface ServerProfile {
+  id?: string
   name: string
   coins: number
   gems: number
@@ -41,6 +42,7 @@ let lastRunId: string | null = null
 function apply(p: ServerProfile | undefined): void {
   if (!p) return
   replaceProfile({
+    id: p.id,
     name: p.name || GUEST_NAME,
     stats: p.stats,
     levelReached: p.levelReached,

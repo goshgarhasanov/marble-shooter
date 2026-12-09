@@ -19,7 +19,7 @@ import cookie from '@fastify/cookie'
 import helmet from '@fastify/helmet'
 import rateLimit from '@fastify/rate-limit'
 import { z } from 'zod'
-import { BALANCE, CATALOG, LEVEL_COUNT, itemById, starsFor } from '../src/core'
+import { BALANCE, CATALOG, LEVEL_COUNT, isPremium, itemById, starsFor } from '../src/core'
 import { ALL_DONE_BONUS, advance, dailyReward, missionsFor, type MissionDef } from '../src/core/missions'
 import { newlyUnlocked, type Achievement } from '../src/core/achievements'
 import type { Db, Queryable } from './db'
@@ -55,8 +55,11 @@ const BOOSTER_IDS = CATALOG.filter((i) => i.kind === 'booster').map((i) => i.id)
 
 interface UserRow {
   id: string
+  public_id: string
   name: string
   coins: number
+  gems: number
+  equipped_marbles: string | null
   level_reached: number
   stats: Record<string, number>
   owned: string[]
@@ -72,6 +75,15 @@ interface MissionState extends MissionDef {
 }
 
 const hashToken = (token: string): Buffer => createHash('sha256').update(token).digest()
+
+/** Short public player code, e.g. MS-7K3F9QXA. No 0/O/1/I to avoid misreading. */
+const ID_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+export function newPublicId(): string {
+  let out = 'MS-'
+  for (let i = 0; i < 8; i++) out += ID_ALPHABET[randomInt(0, ID_ALPHABET.length)]
+  return out
+}
+const GEMS = BALANCE.economy.gems
 const dayOf = (d: Date): string => d.toISOString().slice(0, 10)
 
 // ------------------------------------------------------------ schemas
@@ -239,12 +251,14 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     const claims = daily.rows[0]?.claims ?? 0
     const claimedToday = daily.rows[0]?.last_day === dayOf(now())
     return {
+      id: user.public_id,
       name: user.name,
       coins: user.coins,
+      gems: user.gems,
       levelReached: user.level_reached,
       stats: user.stats,
       owned: user.owned,
-      equipped: { frogSkin: user.equipped_skin ?? undefined },
+      equipped: { frogSkin: user.equipped_skin ?? undefined, marbleSet: user.equipped_marbles ?? undefined },
       inventory: user.inventory,
       levelStars: Object.fromEntries(stars.rows.map((r) => [r.level, r.stars])),
       bestScores: Object.fromEntries(stars.rows.map((r) => [r.level, r.best_score])),
@@ -288,7 +302,9 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
 
     const token = randomBytes(32).toString('base64url')
     const userId = await db.tx(async (q) => {
-      const { rows } = await q.query<{ id: string }>('INSERT INTO users DEFAULT VALUES RETURNING id')
+      const { rows } = await q.query<{ id: string }>('INSERT INTO users (public_id) VALUES ($1) RETURNING id', [
+        newPublicId(),
+      ])
       const expires = new Date(now().getTime() + SESSION_DAYS * 86_400_000)
       await q.query('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)', [
         hashToken(token),
@@ -411,6 +427,11 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
         coinsEarned,
       ])
       await q.query('UPDATE runs SET coins_paid = $2 WHERE id = $1', [id, coinsEarned])
+      const prevStars = await q.query<{ stars: number }>(
+        'SELECT stars FROM level_results WHERE user_id = $1 AND level = $2',
+        [user.id, level],
+      )
+      const gemsEarned = stars === 3 && (prevStars.rows[0]?.stars ?? 0) < 3 ? GEMS.firstThreeStars : 0
       await q.query(
         `INSERT INTO level_results (user_id, level, stars, best_score) VALUES ($1, $2, $3, $4)
          ON CONFLICT (user_id, level) DO UPDATE
@@ -457,11 +478,14 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
         await q.query('INSERT INTO achievements (user_id, id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [user.id, a.id])
         await addCoins(q, user.id, a.reward)
       }
+      const gemTotal = gemsEarned + unlocked.length * GEMS.perAchievement
+      if (gemTotal > 0) await q.query('UPDATE users SET gems = gems + $2 WHERE id = $1', [user.id, gemTotal])
 
       return {
         accepted: true,
         stars,
         coinsEarned,
+        gemsEarned: gemTotal,
         missionsCompleted: completed.length,
         achievements: unlocked.map((a) => ({ id: a.id, reward: a.reward })),
         profile: await profile(q, user.id),
@@ -507,16 +531,20 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     if (!item) throw new HttpError(404, 'no_item')
     return db.tx(async (q) => {
       const user = await lockUser(q, session.id)
-      if (item.kind === 'frogSkin') {
-        // One statement: ownership check, payment and grant cannot be split by a parallel request.
-        const { rows } = await q.query(
-          `UPDATE users SET owned = array_append(owned, $2), coins = coins - $3
-           WHERE id = $1 AND NOT ($2 = ANY(owned)) AND coins >= $3 RETURNING id`,
-          [user.id, item.id, item.price],
-        )
+      if (item.kind === 'frogSkin' || item.kind === 'marbleSet') {
+        // One statement: ownership check, payment and grant cannot be split
+        // by a parallel request. The currency column is chosen from a fixed
+        // pair — never from input.
+        const sql = isPremium(item)
+          ? `UPDATE users SET owned = array_append(owned, $2), gems = gems - $3
+             WHERE id = $1 AND NOT ($2 = ANY(owned)) AND gems >= $3 RETURNING id`
+          : `UPDATE users SET owned = array_append(owned, $2), coins = coins - $3
+             WHERE id = $1 AND NOT ($2 = ANY(owned)) AND coins >= $3 RETURNING id`
+        const { rows } = await q.query(sql, [user.id, item.id, item.price])
         if (!rows.length) {
           const owned = await q.query('SELECT 1 FROM users WHERE id = $1 AND $2 = ANY(owned)', [user.id, item.id])
-          throw owned.rows.length ? new HttpError(409, 'already_owned') : new HttpError(402, 'not_enough_coins')
+          if (owned.rows.length) throw new HttpError(409, 'already_owned')
+          throw new HttpError(402, isPremium(item) ? 'not_enough_gems' : 'not_enough_coins')
         }
       } else {
         if (!(await spendCoins(q, user.id, item.price))) throw new HttpError(402, 'not_enough_coins')
@@ -535,8 +563,23 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     const { itemId } = equipSchema.parse(req.body)
     return db.tx(async (q) => {
       const user = await lockUser(q, session.id)
-      if (itemId !== null && !user.owned.includes(itemId)) throw new HttpError(403, 'not_owned')
+      if (itemId !== null && (itemById(itemId)?.kind !== 'frogSkin' || !user.owned.includes(itemId))) {
+        throw new HttpError(403, 'not_owned')
+      }
       await q.query('UPDATE users SET equipped_skin = $2 WHERE id = $1', [user.id, itemId])
+      return { profile: await profile(q, user.id) }
+    })
+  })
+
+  app.post('/api/shop/equip-marbles', async (req) => {
+    const session = await requireUser(req)
+    const { itemId } = equipSchema.parse(req.body)
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      if (itemId !== null && (itemById(itemId)?.kind !== 'marbleSet' || !user.owned.includes(itemId))) {
+        throw new HttpError(403, 'not_owned')
+      }
+      await q.query('UPDATE users SET equipped_marbles = $2 WHERE id = $1', [user.id, itemId])
       return { profile: await profile(q, user.id) }
     })
   })
@@ -575,6 +618,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       )
       if (!rows[0] || !rows[0].state.every((m) => m.claimed)) throw new HttpError(409, 'not_claimable')
       await addCoins(q, user.id, ALL_DONE_BONUS)
+      await q.query('UPDATE users SET gems = gems + $2 WHERE id = $1', [user.id, GEMS.allMissionsBonus])
       return { coins: ALL_DONE_BONUS, profile: await profile(q, user.id) }
     })
   })
@@ -591,8 +635,9 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
         [user.id, day],
       )
       if (!rows[0]) throw new HttpError(409, 'already_claimed')
-      const { coins } = dailyReward(rows[0].claims - 1)
+      const { coins, day: slot } = dailyReward(rows[0].claims - 1)
       await addCoins(q, user.id, coins)
+      if (slot === 7) await q.query('UPDATE users SET gems = gems + $2 WHERE id = $1', [user.id, GEMS.dailyDay7])
       return { coins, profile: await profile(q, user.id) }
     })
   })

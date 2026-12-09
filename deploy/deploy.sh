@@ -13,7 +13,7 @@ npm run build:online
 STAGE="/tmp/marble-deploy-$$"
 ssh "$SERVER" "mkdir -p $STAGE"
 rsync -a --delete dist/ "$SERVER:$STAGE/web/"
-rsync -a dist-server/index.mjs package.json package-lock.json "$SERVER:$STAGE/api/"
+rsync -a dist-server/index.mjs dist-server/admin.mjs package.json package-lock.json "$SERVER:$STAGE/api/"
 
 ssh -t "$SERVER" "set -e
   sudo rsync -a --delete --chown=root:root $STAGE/web/ /srv/marble/web/
