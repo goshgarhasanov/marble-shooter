@@ -43,6 +43,13 @@ const SESSION_DAYS = 180
 const RUN_MAX_HOURS = 2
 const AD_REWARDS_PER_DAY = 10
 const DOUBLE_WINDOW_MIN = 10
+/**
+ * Coins one account can earn from level results per UTC day. An honest
+ * long session (20+ clears on late levels) earns ~4000; a script replaying
+ * level 1 forever hits the cap and stops. Missions/daily/achievements are
+ * separate and bounded by their own rules.
+ */
+const RUN_COINS_PER_DAY = 6000
 const NAME_RE = /^[\p{L}\p{N} _.-]{2,16}$/u
 const BOOSTER_IDS = CATALOG.filter((i) => i.kind === 'booster').map((i) => i.id)
 
@@ -374,7 +381,12 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       const level = run.level
       const stars = starsFor(level, sub.shots, sub.cleared)
       const { coinPerPickup, clearBase, clearPerLevel } = BALANCE.economy
-      const coinsEarned = sub.coinsCollected * coinPerPickup + (sub.cleared ? clearBase + clearPerLevel * level : 0)
+      const rawCoins = sub.coinsCollected * coinPerPickup + (sub.cleared ? clearBase + clearPerLevel * level : 0)
+      const today = await q.query<{ sum: string | null }>(
+        `SELECT SUM(coins_paid) AS sum FROM runs WHERE user_id = $1 AND finished_at >= $2`,
+        [user.id, new Date(dayOf(now()) + 'T00:00:00Z')],
+      )
+      const coinsEarned = Math.max(0, Math.min(rawCoins, RUN_COINS_PER_DAY - Number(today.rows[0]?.sum ?? 0)))
 
       const s = { ...user.stats } as Record<string, number>
       const inc = (k: string, v: number): void => {

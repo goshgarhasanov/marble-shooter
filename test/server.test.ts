@@ -505,6 +505,45 @@ describe('economy cheats', () => {
   })
 })
 
+describe('farming', () => {
+  test('coins from replaying levels are capped per day', async () => {
+    const p = await newPlayer()
+    // Pretend the account already earned close to the cap today.
+    const uid = (await pg.query<{ id: string }>('SELECT id FROM users')).rows[0].id
+    await pg.query(
+      `INSERT INTO runs (user_id, level, seed, status, started_at, finished_at, coins_paid)
+       VALUES ($1, 1, 1, 'done', $2, $2, 5995)`,
+      [uid, clock],
+    )
+    const before = await coins()
+    const res = await playLevel(p, 1, 60)
+    assert.equal(res.body.accepted, true)
+    assert.equal(res.body.coinsEarned, 5)
+    const again = await playLevel(p, 1, 60)
+    assert.equal(again.body.coinsEarned, 0)
+    assert.ok((await coins()) - before <= 5 + 200) // achievements may still pay
+  })
+
+  test('the cap resets the next UTC day', async () => {
+    const p = await newPlayer()
+    const uid = (await pg.query<{ id: string }>('SELECT id FROM users')).rows[0].id
+    await pg.query(
+      `INSERT INTO runs (user_id, level, seed, status, started_at, finished_at, coins_paid)
+       VALUES ($1, 1, 1, 'done', $2, $2, 6000)`,
+      [uid, clock],
+    )
+    advance(86_400)
+    const res = await playLevel(p, 1, 60)
+    assert.ok(res.body.coinsEarned > 0)
+  })
+
+  test('3 stars cannot be forged with a 1-shot claim', async () => {
+    const p = await newPlayer()
+    const res = await playLevel(p, 1, 60, { shots: 1, longestStreak: 1, gapShots: 0 })
+    assert.equal(res.body.accepted, false)
+  })
+})
+
 describe('abuse limits', () => {
   test('account creation is rate-limited per IP', async () => {
     let limited = false

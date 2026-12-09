@@ -53,6 +53,12 @@ const MAX_DISTANCE_BONUS = 120 * 25
  * headroom for honest outliers.
  */
 const SCORE_PER_SECOND = 600
+/**
+ * Most marbles one shot can remove on average over a level (chain reactions,
+ * bombs, lightning). Playtests peak at ~3.4 per shot; 12 is a loose ceiling
+ * that stops "cleared in 1 shot" forgeries aimed at 3-star ratings.
+ */
+const MAX_POPS_PER_SHOT = 12
 /** Safety margin on the feed-time bound (frame timing, rounding). */
 const FEED_SLACK = 0.85
 
@@ -162,6 +168,10 @@ export function validateRun(level: number, r: RunSubmission, serverSeconds: numb
   // Score.
   if (r.levelScore > maxScore(r)) fail('score above the maximum possible')
   if (r.levelScore > maxScoreForTime(r, serverSeconds)) fail('score too high for the time')
+
+  if (r.cleared && r.shots < Math.ceil(r.ballsPopped / MAX_POPS_PER_SHOT)) fail('too few shots for the marbles popped')
+  // Without a full meter the feed never stopped, so the whole chain was popped.
+  if (r.cleared && r.levelScore < spec.meterTarget && r.ballsPopped < spec.balls) fail('chain not fully popped')
 
   // Clearing: the meter must be full, or the whole chain must have had time to come out.
   if (r.cleared && serverSeconds < feedSeconds(level)) {
