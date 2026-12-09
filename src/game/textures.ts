@@ -1,14 +1,8 @@
 import Phaser from 'phaser'
-import { clipSkin, FROG_STYLES, paintAura, type FrogStyle, type FrogStyleId } from './frogStyles'
+import { FROG_STYLES, paintAura, type FrogStyle, type FrogStyleId } from './frogStyles'
 import { BALANCE, type Vec2 } from '../core'
 import { mix, paintMarble, shade } from './paint'
-import {
-  DEFAULT_THEME,
-  marbleColorOf,
-  marbleSymbolOf,
-  marbleVariantKey,
-  type Theme,
-} from './theme'
+import { DEFAULT_THEME, marbleColorOf, marbleSymbolOf, marbleVariantKey, type Theme } from './theme'
 import { RS } from './dpr'
 
 /**
@@ -27,6 +21,8 @@ import { RS } from './dpr'
 const TAU = Math.PI * 2
 /** Mermerler yüksek çözünürlükte üretilip küçültülüyor: retina ekranda net durur. */
 const MARBLE_RES = 160
+/** Frog texture supersampling (logical frog canvas is 220 px). */
+const FROG_RES = 2
 
 export const TEX = {
   /**
@@ -43,8 +39,7 @@ export const TEX = {
   /** Varsayılan (yeşil) kurbağa — HUD, isim ve profil ekranları bunu kullanır. */
   frog: 'frog',
   /** Bölüm temasının kurbağası. Varsayılan renkte `frog` anahtarına düşer. */
-  frogOf: (color: number) =>
-    color === DEFAULT_THEME.frog ? 'frog' : `frog_${color.toString(16)}`,
+  frogOf: (color: number) => (color === DEFAULT_THEME.frog ? 'frog' : `frog_${color.toString(16)}`),
   cursor: 'cursor_frog',
   cursorOf: (color: number) =>
     color === DEFAULT_THEME.frog ? 'cursor_frog' : `cursor_frog_${color.toString(16)}`,
@@ -193,9 +188,7 @@ function irisTone(color: number): [string, string, string] {
   const g = (color >> 8) & 0xff
   const b = color & 0xff
   const warm = r > b + 40 && g > b + 20
-  return warm
-    ? ['#e8f6ff', '#8fb6d6', '#2c4a63']
-    : ['#ffe680', '#f0b429', '#a86b12']
+  return warm ? ['#e8f6ff', '#8fb6d6', '#2c4a63'] : ['#ffe680', '#f0b429', '#a86b12']
 }
 
 /**
@@ -206,11 +199,17 @@ function irisTone(color: number): [string, string, string] {
  * renkten türetiliyor (`shade`), böylece hangi renk verilirse verilsin hacim
  * ve koyu kontur korunuyor.
  */
-function drawFrog(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog, style?: FrogStyle): void {
-  const S = 220
+function drawFrog(
+  scene: Phaser.Scene,
+  color: number = DEFAULT_THEME.frog,
+  style?: FrogStyle,
+): void {
+  // Painted at 2x (440 px): the frog is the most looked-at sprite in the game.
+  const S = 220 * FROG_RES
   const key = style ? TEX.premiumFrog(style.id) : TEX.frogOf(color)
   const ctx = canvas(scene, key, S, S)
   if (!ctx) return
+  ctx.scale(FROG_RES, FROG_RES)
   paintFrog(ctx, style ? style.base : color, style)
   commit(scene, key)
 }
@@ -224,6 +223,68 @@ export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: 
 
   ctx.lineJoin = 'round'
   if (style) paintAura(ctx, cx, style.aura)
+
+  // Premium material: painted into each part right after the part itself,
+  // clipped just inside its outline — later parts then cover earlier ones
+  // exactly like the plain frog, and every outline survives.
+  const base = ctx.getTransform()
+  /**
+   * Inside one part: the premium material (if any), then a VOLUME pass —
+   * key light from the top-left, soft falloff, dark rim and a bounce light
+   * from below — so every part reads as a rounded 3D form, not a flat shape.
+   */
+  const material = (clip: () => void, x: number, y: number, r: number): void => {
+    ctx.save()
+    ctx.beginPath()
+    clip()
+    ctx.clip()
+    ctx.setTransform(base)
+    style?.surface(ctx, cx)
+    const vol = ctx.createRadialGradient(x - r * 0.38, y - r * 0.42, r * 0.04, x, y, r * 1.08)
+    vol.addColorStop(0, 'rgba(255,255,255,0.38)')
+    vol.addColorStop(0.35, 'rgba(255,255,255,0.06)')
+    vol.addColorStop(0.62, 'rgba(0,0,0,0)')
+    vol.addColorStop(0.86, 'rgba(0,0,0,0.18)')
+    vol.addColorStop(1, 'rgba(0,0,0,0.5)')
+    ctx.fillStyle = vol
+    ctx.fillRect(x - r * 1.2, y - r * 1.2, r * 2.4, r * 2.4)
+    const bx = x + r * 0.3
+    const by = y + r * 0.85
+    const bounce = ctx.createRadialGradient(bx, by, 0, bx, by, r * 0.6)
+    bounce.addColorStop(0, style ? shade(style.aura, 0.3, 0.35) : 'rgba(255,255,255,0.14)')
+    bounce.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = bounce
+    ctx.fillRect(x - r * 1.2, y - r * 1.2, r * 2.4, r * 2.4)
+    ctx.restore()
+  }
+  /** Wet-skin specular: a sharp highlight inside a soft halo. */
+  const gloss = (x: number, y: number, rx: number, ry: number): void => {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(-0.55)
+    ctx.scale(1, ry / rx)
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx * 1.6)
+    g.addColorStop(0, 'rgba(255,255,255,0.8)')
+    g.addColorStop(0.3, 'rgba(255,255,255,0.4)')
+    g.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = g
+    ctx.beginPath()
+    ctx.arc(0, 0, rx * 1.6, 0, TAU)
+    ctx.fill()
+    ctx.restore()
+  }
+
+  // Contact shadow on the ground: anchors the frog in 3D space.
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.55)'
+  ctx.shadowBlur = 18
+  ctx.shadowOffsetX = 5
+  ctx.shadowOffsetY = 9
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'
+  ctx.beginPath()
+  ctx.ellipse(cx, 118, 66, 72, 0, 0, TAU)
+  ctx.fill()
+  ctx.restore()
 
   // --- Arka bacaklar (gövdenin altında kalsın diye önce) ---
   for (const side of [-1, 1]) {
@@ -240,6 +301,7 @@ export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: 
     ctx.strokeStyle = 'rgba(0,0,0,0.42)'
     ctx.lineWidth = 4
     ctx.stroke()
+    material(() => ctx.ellipse(0, 0, 24, 36, 0, 0, TAU), cx + side * 52, 148, 38)
     ctx.restore()
   }
 
@@ -258,6 +320,7 @@ export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: 
     ctx.strokeStyle = 'rgba(0,0,0,0.4)'
     ctx.lineWidth = 3.5
     ctx.stroke()
+    material(() => ctx.ellipse(0, 0, 14.2, 24.2, 0, 0, TAU), cx + side * 44, 92, 26)
     ctx.restore()
   }
 
@@ -274,24 +337,28 @@ export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: 
   ctx.strokeStyle = 'rgba(0,0,0,0.5)'
   ctx.lineWidth = 4.5
   ctx.stroke()
+  material(() => ctx.ellipse(cx, 112, 55.8, 63.8, 0, 0, TAU), cx, 112, 66)
+  gloss(cx - 26, 90, 14, 7)
 
-  // Sırt benekleri.
-  ctx.save()
-  ctx.beginPath()
-  ctx.ellipse(cx, 112, 56, 64, 0, 0, TAU)
-  ctx.clip()
-  ctx.fillStyle = skin(-0.45, 0.55)
-  for (const [px, py, rx, ry] of [
-    [cx - 26, 128, 13, 9],
-    [cx + 22, 140, 11, 8],
-    [cx - 6, 156, 14, 9],
-    [cx + 32, 106, 9, 7],
-  ]) {
+  // Sırt benekleri (premium materials bring their own pattern).
+  if (!style) {
+    ctx.save()
     ctx.beginPath()
-    ctx.ellipse(px, py, rx, ry, 0.3, 0, TAU)
-    ctx.fill()
+    ctx.ellipse(cx, 112, 56, 64, 0, 0, TAU)
+    ctx.clip()
+    ctx.fillStyle = skin(-0.45, 0.55)
+    for (const [px, py, rx, ry] of [
+      [cx - 26, 128, 13, 9],
+      [cx + 22, 140, 11, 8],
+      [cx - 6, 156, 14, 9],
+      [cx + 32, 106, 9, 7],
+    ]) {
+      ctx.beginPath()
+      ctx.ellipse(px, py, rx, ry, 0.3, 0, TAU)
+      ctx.fill()
+    }
+    ctx.restore()
   }
-  ctx.restore()
 
   // --- Kafa (gövdeyle kaynaşık, öne uzanır) ---
   const head = ctx.createRadialGradient(cx - 16, 52, 6, cx, 66, 54)
@@ -305,23 +372,8 @@ export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: 
   ctx.strokeStyle = 'rgba(0,0,0,0.5)'
   ctx.lineWidth = 4.5
   ctx.stroke()
-
-  // --- Premium material, clipped to the skin ---
-  if (style) {
-    ctx.save()
-    clipSkin(ctx, cx)
-    style.surface(ctx, cx)
-    ctx.restore()
-    // Re-ink the outline the surface may have painted over.
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)'
-    ctx.lineWidth = 4.5
-    ctx.beginPath()
-    ctx.ellipse(cx, 112, 58, 66, 0, 0, TAU)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.ellipse(cx, 68, 48, 46, 0, 0, TAU)
-    ctx.stroke()
-  }
+  material(() => ctx.ellipse(cx, 68, 45.8, 43.8, 0, 0, TAU), cx, 68, 48)
+  gloss(cx - 18, 54, 12, 6)
 
   // --- Ağız: topun çıktığı koyu açıklık ---
   const mouth = ctx.createRadialGradient(cx, 34, 2, cx, 36, 24)
@@ -519,7 +571,8 @@ function drawMotif(
         }
       }
       break
-    case 3: { // hexagon lattice
+    case 3: {
+      // hexagon lattice
       const r = 34
       const dx = r * Math.sqrt(3)
       for (let row = 0, y = 0; y < h + r; row++, y += r * 1.5) {
@@ -588,7 +641,11 @@ export function drawBackground(
       // marbles sit in the dark track channel, not on the floor.
       const lift = theme.variant ? 0.3 : 0
       const inner = mix(theme.background.inner, theme.nebula[0] ?? theme.background.inner, lift)
-      const outer = mix(theme.background.outer, theme.nebula[1] ?? theme.background.outer, lift * 0.4)
+      const outer = mix(
+        theme.background.outer,
+        theme.nebula[1] ?? theme.background.outer,
+        lift * 0.4,
+      )
       const base = ctx.createRadialGradient(w / 2, h * 0.44, 40, w / 2, h / 2, Math.max(w, h) * 0.7)
       base.addColorStop(0, shade(inner, 0))
       base.addColorStop(0.45, shade(mix(inner, outer, 0.5), 0))
@@ -622,7 +679,8 @@ export function drawBackground(
         ctx.restore()
       }
 
-      if (theme.motif !== undefined) drawMotif(ctx, w, h, theme.motif, theme.nebula[1] ?? theme.accent)
+      if (theme.motif !== undefined)
+        drawMotif(ctx, w, h, theme.motif, theme.nebula[1] ?? theme.accent)
 
       // Vinyet: gözü ortadaki oyun alanına toplar.
       const vig = ctx.createRadialGradient(
