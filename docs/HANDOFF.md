@@ -55,7 +55,7 @@ A calibration run (scratchpad bot, levels 1 5 10 20 40 60 80 100) was in progres
 Check: `dur` must stay well above `minDurationSeconds(level)` for every level (≥1.5x margin). If not, lower the 0.5 feed factor.
 
 ## NEXT STEPS (do in this order)
-1. Check the calibration results (above); adjust `server/validate.ts` if needed.
+1. DONE: calibration (11 real runs pass, min margin 2.3x; test/validate.test.ts). Shots lower bound, full-pop rule, daily run-coin cap 6000 added.
 2. Write `deploy/`:
    - `nginx.conf`:
      - 80→443 redirect, TLS 1.2/1.3, HSTS, `server_tokens off`.
