@@ -2,6 +2,14 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.7.0 — 2026-12-11
+
+- Accounts: get a login code on Profile → Account and open the same account on another device with your player ID and that code. Everything comes back: coins, gems, levels, stars, frogs and marble sets (owned and worn), boosters, missions, daily calendar, achievements and name.
+- Logging in never merges the guest progress on the device; that guest account stays on the server and can be reopened with its own code.
+- Fixed: premium frog and marble skins could switch back to the default on the next level in online mode.
+- Rate-limited actions are retried until they go through, and refused ones are corrected on screen right away. Reloading the page no longer uses up the account-creation limit.
+- Egyptian main menu, "claim all" on missions, player id on the profile.
+
 ## 0.6.0 — 2026-12-09
 
 - Premium shop: 💎 gems as a second, rare currency (first 3-star clear +1, all missions +1, 7th login day +5, every achievement +1).
