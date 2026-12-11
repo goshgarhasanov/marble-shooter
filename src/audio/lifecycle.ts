@@ -22,6 +22,7 @@ let installed = false
 
 /** Gizlenmeden önce müzik çalıyor muydu? Geri dönüşte aynı hale dönülür. */
 let musicWasPlaying = false
+let menuMusicWasPlaying = false
 
 export function installLifecycle(audio: Audio): void {
   if (installed || typeof document === 'undefined') return
@@ -29,6 +30,7 @@ export function installLifecycle(audio: Audio): void {
 
   const hide = (): void => {
     musicWasPlaying = audio.music.isPlaying
+    menuMusicWasPlaying = audio.menuMusic.isPlaying
     audio.stopAll()
     audio.engine.suspend()
     // Portal SDK'sı oyunun durduğunu bilmeli. `GameplaySession` zaten çift
@@ -41,6 +43,7 @@ export function installLifecycle(audio: Audio): void {
     // bir kullanıcı etkileşimi geçmişte yaşandığı için izin veriliyor.
     audio.engine.unlock()
     if (musicWasPlaying) audio.music.start()
+    if (menuMusicWasPlaying) audio.menuMusic.start(1)
     // `gameplayStart` BİLEREK gönderilmiyor: Poki sözleşmesinde bu olay
     // oyuncunun gerçek girdisine ait. Oyuncu geri döndüğünde ilk atışında
     // GameScene zaten gönderiyor.

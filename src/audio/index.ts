@@ -1,6 +1,7 @@
 import { getSettings, updateSettings } from '../settings'
 import { AudioEngine } from './AudioEngine'
 import { installLifecycle } from './lifecycle'
+import { MenuMusic } from './menuMusic'
 import { Music } from './Music'
 import { Sfx } from './Sfx'
 import { Voice } from './Voice'
@@ -13,12 +14,15 @@ export class Audio {
   readonly engine: AudioEngine
   readonly sfx: Sfx
   readonly music: Music
+  /** Title-screen theme; crossfades out when a level starts. */
+  readonly menuMusic: MenuMusic
   readonly voice: Voice
 
   private constructor() {
     this.engine = new AudioEngine()
     this.sfx = new Sfx(this.engine)
     this.music = new Music(this.engine)
+    this.menuMusic = new MenuMusic(this.engine.ctx, this.engine.musicBus)
     this.voice = new Voice()
     this.applySettings()
     // Sekme gizlenince sesi kesen dinleyici. Burada kuruluyor ki ses
@@ -127,6 +131,7 @@ export class Audio {
 
   stopAll(): void {
     this.music.stop()
+    this.menuMusic.stop(0.05)
     this.voice.stop()
   }
 }

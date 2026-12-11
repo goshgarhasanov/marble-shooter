@@ -297,6 +297,7 @@ export class GameScene extends Phaser.Scene {
 
     this.audio = Audio.get()
     this.audio.unlock()
+    this.audio.menuMusic.stop(1.8)
     if (!this.audio.music.isPlaying) this.audio.music.start()
     this.audio.music.setIntensity(0)
     // Every level has its own piece, in the style of its scene.

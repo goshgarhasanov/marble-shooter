@@ -115,11 +115,16 @@ export class MenuScene extends Phaser.Scene {
       l.ui,
     )
 
-    // Müziği menüde başlat; ilk etkileşimde ses kilidi açılır.
-    this.input.once('pointerdown', () => {
-      Audio.get().unlock()
-      Audio.get().music.start()
-    })
+    // Title theme: game music (if any) gives way to it. Browsers keep audio
+    // locked until the first interaction, so it may only start on a tap.
+    const audio = Audio.get()
+    const playTheme = (): void => {
+      audio.unlock()
+      if (audio.music.isPlaying) audio.music.stop()
+      if (audio.musicOn) audio.menuMusic.start()
+    }
+    if (audio.engine.ctx.state === 'running') playTheme()
+    else this.input.once('pointerdown', playTheme)
 
     // Pencere/yön değişince yerleşimi baştan kur.
     onResize(this, () => this.scene.restart())
@@ -235,6 +240,8 @@ export class MenuScene extends Phaser.Scene {
   /** `level` verilmezse birinci bölümden yeni bir koşu başlar. */
   private startGame(level?: number): void {
     Audio.get().unlock()
+    // Crossfade: the theme fades out while the level music starts.
+    Audio.get().menuMusic.stop(1.8)
     if (!Audio.get().music.isPlaying) Audio.get().music.start()
     transitionTo(this, 'game', level === undefined ? { fresh: true } : { fresh: true, level })
   }
