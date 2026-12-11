@@ -5,6 +5,7 @@ import '@fontsource/noto-sans-egyptian-hieroglyphs/egyptian-hieroglyphs-400.css'
 import { createAdProvider, setAdProvider } from './ads'
 import * as net from './net/server'
 import { AboutScene } from './game/AboutScene'
+import { AccountScene } from './game/AccountScene'
 import { GameScene } from './game/GameScene'
 import { LevelSelectScene } from './game/LevelSelectScene'
 import { MenuScene } from './game/MenuScene'
@@ -74,7 +75,23 @@ async function boot(): Promise<void> {
       ShopScene,
       SettingsScene,
       AboutScene,
+      AccountScene,
     ],
+  })
+
+  // Online mode: a server sync (login, account switch, a refused action, a
+  // session restored at boot) replaces the local profile. Screens draw
+  // coins, gems, stars and skins once in create(), so redraw the open one.
+  net.onSync(({ accountChanged, changed }) => {
+    if (!changed) return
+    for (const key of SYNCED_SCENES) {
+      if (!game.scene.isActive(key)) continue
+      // The shop redraws itself on every balance change; only a different
+      // account needs it rebuilt (tab contents, owned/equipped badges).
+      if (key === 'shop' && !accountChanged) continue
+      const scene = game.scene.getScene(key) as Phaser.Scene & { __leaving?: boolean }
+      if (!scene.__leaving) scene.scene.restart()
+    }
   })
 
   // Manual RESIZE: follow the window in device pixels.
@@ -106,6 +123,9 @@ async function boot(): Promise<void> {
     ;(window as unknown as { __game: Phaser.Game }).__game = game
   }
 }
+
+/** Screens that show account data and are safe to rebuild on a sync. */
+const SYNCED_SCENES = ['menu', 'levels', 'profile', 'missions', 'achievements', 'shop'] as const
 
 function hideBootScreen(): void {
   const boot = document.getElementById('boot')

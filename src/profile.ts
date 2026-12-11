@@ -462,15 +462,18 @@ function persist(): void {
 }
 
 /**
- * Server mode: the server's copy replaces the local one wholesale. Values
- * are re-sanitised — the server is trusted, the transport is not assumed
- * to be well-formed.
+ * Server mode: the server's copy replaces the local one wholesale — nothing
+ * of the previous local profile survives (on an account switch a guest's
+ * coins, stars or skins must not leak into the logged-in account). Values
+ * are re-sanitised: the server is trusted, the transport is not assumed to
+ * be well-formed.
  */
-export function replaceProfile(p: Omit<Profile, 'createdAt'>): void {
+export function replaceProfile(p: Omit<Profile, 'createdAt'> & { createdAt?: string }): void {
+  const created = typeof p.createdAt === 'string' && !Number.isNaN(Date.parse(p.createdAt)) ? p.createdAt : undefined
   current = {
     id: typeof p.id === 'string' && /^MS-[A-Z0-9]{8}$/.test(p.id) ? p.id : undefined,
     name: sanitizeName(p.name),
-    createdAt: current?.createdAt ?? new Date().toISOString(),
+    createdAt: created ?? current?.createdAt ?? new Date().toISOString(),
     stats: sanitizeStats(p.stats),
     levelReached: Math.max(1, safeInt(p.levelReached, 1)),
     levelStars: sanitizeStars(p.levelStars),

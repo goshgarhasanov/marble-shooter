@@ -7,20 +7,39 @@
  * localStorage or DevTools are overwritten on the next sync. Portal/offline
  * builds leave this module inert.
  *
- * Requests are serialised (a finish never overtakes its start) and time out;
- * a failed request is dropped — the server state simply wins later.
+ * Requests are serialised (a finish never overtakes its start) and time out.
+ * Rate-limited requests are retried; a request that still fails triggers a
+ * fresh read of the profile, so the screen never keeps a local effect the
+ * server refused.
+ *
+ * Accounts: a device starts as an anonymous guest account. `login()` opens
+ * another account (player id + login code from `newLoginCode()`); its full
+ * state replaces the local one, and the guest account stays on the server
+ * untouched (never merged — see docs/SECURITY.md, "Accounts").
  */
-import { replaceAchievements } from '../achievements'
-import { replaceMissions, type ServerMissions } from '../missions'
-import { GUEST_NAME, replaceProfile, type Profile } from '../profile'
+import { replaceAchievements, unlockedIds } from '../achievements'
+import { dailyInfo, dailyMissions, replaceMissions, type ServerMissions } from '../missions'
+import { GUEST_NAME, loadProfile, replaceProfile, type Profile } from '../profile'
 
-export const SERVER_MODE = import.meta.env.VITE_SERVER === '1'
+// `?.`: tests import this module outside Vite, where `import.meta.env` is absent.
+export let SERVER_MODE = import.meta.env?.VITE_SERVER === '1'
+
+/** Tests only: switch the online mode on without a Vite build. */
+export function setServerModeForTests(on: boolean): void {
+  SERVER_MODE = on
+  queue = Promise.resolve()
+  pendingSync = 0
+  latest = null
+  needResync = false
+}
 const BASE = '/api'
 const TIMEOUT_MS = 8000
 
 export interface ServerProfile {
   id?: string
   name: string
+  createdAt?: string
+  hasLoginCode?: boolean
   coins: number
   gems: number
   levelReached: number
@@ -35,15 +54,64 @@ export interface ServerProfile {
 }
 
 let queue: Promise<unknown> = Promise.resolve()
-let sessionReady: Promise<void> | null = null
 let openRun: { id: string; level: number; startedAt: number } | null = null
 let lastRunId: string | null = null
 
+/**
+ * Profile-bearing calls queued or in flight. A server answer is a snapshot
+ * taken when THAT request ran; applying it while a later request is still
+ * pending would roll back the local, optimistic effect of the later action
+ * (e.g. the buy's answer arriving after the local equip un-equipped the
+ * frog until the equip's own answer came, or forever if that one was lost:
+ * the "skin reverts on level 2" bug). So only the newest snapshot is
+ * applied, once the queue is idle.
+ */
+let pendingSync = 0
+let latest: ServerProfile | null = null
+/** A mutation failed: its local effect may be wrong, ask the server. */
+let needResync = false
+
+export interface SyncEvent {
+  /** Another account than before (login, or a new guest after the session expired). */
+  accountChanged: boolean
+  /** Something the screens show changed. */
+  changed: boolean
+}
+const syncListeners = new Set<(e: SyncEvent) => void>()
+
+/** Called after every applied server profile. Returns the unsubscribe function. */
+export function onSync(fn: (e: SyncEvent) => void): () => void {
+  syncListeners.add(fn)
+  return () => syncListeners.delete(fn)
+}
+
+/** What the screens render from local state, as one comparable string. */
+function visibleDigest(): string {
+  const p = loadProfile()
+  return JSON.stringify([
+    p && { ...p, createdAt: undefined, stats: undefined },
+    p?.stats,
+    dailyMissions(),
+    dailyInfo(),
+    [...unlockedIds()].sort(),
+  ])
+}
+
+/**
+ * Replaces EVERY piece of per-player local state with the server's copy:
+ * profile (name, coins, gems, progress, stars, stats, owned, equipped,
+ * boosters), missions, login calendar and achievements. Nothing local is
+ * merged in. Device settings (volume, language, colour mode) are not part
+ * of the account and stay as they are.
+ */
 function apply(p: ServerProfile | undefined): void {
-  if (!p) return
+  if (!p || typeof p !== 'object') return
+  const prevId = loadProfile()?.id ?? null
+  const before = visibleDigest()
   replaceProfile({
     id: p.id,
     name: p.name || GUEST_NAME,
+    createdAt: p.createdAt,
     stats: p.stats,
     levelReached: p.levelReached,
     levelStars: p.levelStars,
@@ -54,10 +122,29 @@ function apply(p: ServerProfile | undefined): void {
     inventory: p.inventory,
   })
   replaceMissions(p.missions, p.daily)
-  replaceAchievements(p.achievements)
+  replaceAchievements(Array.isArray(p.achievements) ? p.achievements : [])
+  hasLoginCode = p.hasLoginCode === true
+  const accountChanged = prevId !== (loadProfile()?.id ?? null)
+  if (accountChanged) {
+    // Tickets belong to the previous account.
+    openRun = null
+    lastRunId = null
+  }
+  const event = { accountChanged, changed: accountChanged || before !== visibleDigest() }
+  for (const fn of [...syncListeners]) fn(event)
 }
 
-async function raw(method: string, path: string, body?: unknown): Promise<{ status: number; data: any }> {
+let hasLoginCode = false
+/** Whether this account already has a login code (the code itself is never stored). */
+export const loginCodeIssued = (): boolean => hasLoginCode
+
+interface RawResponse {
+  status: number
+  data: any
+  retryAfterMs: number | null
+}
+
+async function raw(method: string, path: string, body?: unknown): Promise<RawResponse> {
   const res = await fetch(BASE + path, {
     method,
     credentials: 'same-origin',
@@ -72,52 +159,99 @@ async function raw(method: string, path: string, body?: unknown): Promise<{ stat
   } catch {
     data = null
   }
-  return { status: res.status, data }
+  const after = Number(res.headers.get('retry-after'))
+  return { status: res.status, data, retryAfterMs: Number.isFinite(after) && after > 0 ? after * 1000 : null }
 }
 
-/** Serialised call; re-creates the session once if it expired. */
-function call<T = any>(method: string, path: string, body?: unknown): Promise<T | null> {
+/** Longest a rate-limited action keeps retrying: the API's windows are one minute. */
+const RETRY_BUDGET_MS = 75_000
+
+/** One request with session renewal and rate-limit retries. */
+async function send(method: string, path: string, body?: unknown): Promise<RawResponse> {
+  // The cookie is HttpOnly, so its presence cannot be checked: just try.
+  // A restored session answers directly; only a 401 creates a guest account
+  // (creation is rate-limited per IP, a session restore must not spend it).
+  let res = await raw(method, path, body)
+  if (res.status === 401) {
+    await createSession()
+    res = await raw(method, path, body)
+  }
+  // Rate limited: wait out the window instead of dropping the action (a
+  // dropped equip/purchase made the server profile disagree with the
+  // screen). Other 429s (the daily ad cap) are final.
+  const deadline = Date.now() + RETRY_BUDGET_MS
+  for (let attempt = 0; res.status === 429 && res.data?.error === 'rate_limited'; attempt++) {
+    const left = deadline - Date.now()
+    if (left <= 0) break
+    const wait = res.retryAfterMs !== null ? res.retryAfterMs + 250 : 1500 * 2 ** Math.min(attempt, 4)
+    await new Promise((resolve) => setTimeout(resolve, Math.min(wait, left)))
+    res = await raw(method, path, body)
+  }
+  return res
+}
+
+/**
+ * Serialised call. `sync` calls change or read the account and bring back
+ * its profile (see `pendingSync`); `resync` marks the recovery read itself.
+ */
+function call<T = any>(
+  method: string,
+  path: string,
+  body?: unknown,
+  opts: { sync?: boolean; resync?: boolean } = {},
+): Promise<T | null> {
+  if (!SERVER_MODE) return Promise.resolve(null)
+  const sync = opts.sync ?? true
+  if (sync) pendingSync++
   const run = async (): Promise<T | null> => {
-    if (!SERVER_MODE) return null
+    let res: RawResponse | null = null
     try {
-      await ensureSession()
-      let res = await raw(method, path, body)
-      if (res.status === 401) {
-        sessionReady = null
-        await ensureSession()
-        res = await raw(method, path, body)
-      }
-      // Rate limited: wait out the window instead of dropping the action
-      // (a dropped purchase made the server profile disagree with the screen).
-      for (let attempt = 0; res.status === 429 && attempt < 4; attempt++) {
-        const wait = Number(res.data?.retryAfterMs) || 1500 * 2 ** attempt
-        await new Promise((resolve) => setTimeout(resolve, Math.min(wait, 20_000)))
-        res = await raw(method, path, body)
-      }
-      apply(res.data?.profile)
-      return res.status >= 200 && res.status < 300 ? (res.data as T) : null
+      res = await send(method, path, body)
     } catch {
-      return null
+      res = null
     }
+    const ok = res !== null && res.status >= 200 && res.status < 300
+    if (sync) {
+      pendingSync--
+      if (res?.data?.profile) latest = res.data.profile
+      if (!ok && !opts.resync) needResync = true
+      settle()
+    }
+    return ok ? (res!.data as T) : null
   }
   const p = queue.then(run, run)
   queue = p
   return p
 }
 
-function ensureSession(): Promise<void> {
-  if (!sessionReady) {
-    sessionReady = raw('POST', '/session')
-      .then((res) => {
-        if (res.status !== 200) throw new Error('session')
-        apply(res.data?.profile)
-      })
-      .catch((err) => {
-        sessionReady = null
-        throw err
-      })
+/** Resolves once every queued request (and any resync it caused) is done. */
+export async function idle(): Promise<void> {
+  for (;;) {
+    const tail = queue
+    await tail.catch(() => undefined)
+    if (tail === queue) return
   }
-  return sessionReady
+}
+
+/** Queue idle: show the newest server state, and re-read it after a failure. */
+function settle(): void {
+  if (pendingSync > 0) return
+  if (latest) {
+    const p = latest
+    latest = null
+    apply(p)
+  }
+  if (needResync) {
+    needResync = false
+    void call('GET', '/me', undefined, { resync: true })
+  }
+}
+
+/** New guest account + session cookie (`POST /session` also renews a valid one). */
+async function createSession(): Promise<void> {
+  const res = await raw('POST', '/session')
+  if (res.status !== 200) throw new Error('session')
+  // The profile comes with the request that needed the session.
 }
 
 // ------------------------------------------------------------ public API
@@ -152,7 +286,7 @@ export interface RunReport {
 export function finishRun(report: RunReport): void {
   if (!SERVER_MODE) return
   // Queued behind startRun, so `openRun` is read only once the start has answered.
-  void call('GET', '/health').then(() => {
+  void call('GET', '/health', undefined, { sync: true }).then(() => {
     const run = openRun
     openRun = null
     if (!run) return
@@ -185,5 +319,44 @@ export const claimDaily = (): void => void (SERVER_MODE && call('POST', '/daily/
 export const rename = (name: string): void => void (SERVER_MODE && call('PUT', '/me/name', { name }))
 
 export function leaderboard(level: number): Promise<{ top: Array<{ name: string; score: number }> } | null> {
-  return call('GET', `/leaderboard/${level}`)
+  return call('GET', `/leaderboard/${level}`, undefined, { sync: false })
+}
+
+/** A new login code for this account (shown once; the previous code stops working). */
+export async function newLoginCode(): Promise<string | null> {
+  const res = await call<{ code: string }>('POST', '/account/code')
+  return typeof res?.code === 'string' ? res.code : null
+}
+
+export type LoginResult = 'ok' | 'bad' | 'busy' | 'error'
+
+/**
+ * Opens the account `id` with its login code on this device. On success the
+ * whole local state is replaced by that account's (`apply`). Queued behind
+ * every earlier request, so nothing of the previous account is sent after
+ * the switch.
+ */
+export function login(id: string, code: string): Promise<LoginResult> {
+  if (!SERVER_MODE) return Promise.resolve('error')
+  pendingSync++
+  const run = async (): Promise<LoginResult> => {
+    let result: LoginResult = 'error'
+    try {
+      const res = await raw('POST', '/session/login', { id: id.slice(0, 20), code: code.slice(0, 32) })
+      if (res.status === 200 && res.data?.profile) {
+        latest = res.data.profile
+        needResync = false
+        result = 'ok'
+      } else if (res.status === 429) result = 'busy'
+      else if (res.status >= 400 && res.status < 500) result = 'bad'
+    } catch {
+      result = 'error'
+    }
+    pendingSync--
+    settle()
+    return result
+  }
+  const p = queue.then(run, run)
+  queue = p
+  return p
 }
