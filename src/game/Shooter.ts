@@ -80,7 +80,8 @@ export class Shooter {
    * seconds (frame painted by characters/shooterTextures.ts).
    */
   setBlink(blinkKey: string | undefined): void {
-    if (!blinkKey || this.reduced) return
+    // The living frog rig blinks with its own lids.
+    if (!blinkKey || this.reduced || this.rig) return
     const scene = this.frog.scene
     const open = this.frog.texture.key
     const schedule = (): void => {
