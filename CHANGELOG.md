@@ -2,6 +2,14 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.11.0 — 2026-12-12
+
+- 8 new level mechanics (ice, stone, shot limit, timer, tide, twin tracks, chameleon marbles) and a guardian boss every 10th level, each introduced on its own gentler teaching level; the first new mechanic arrives on level 3.
+- World map: 10 tomb chapters, each with a tablet to complete, a story told on papyrus panels with a cliffhanger, and a sealed chapter chest (claimed once, on the server).
+- Something to look forward to: a next-level teaser on the win screen, "?" markers on what's new, a rare golden marble, and a menu card naming your next goal.
+- Fairer hard levels: an "almost!" bar when you lose, a free aim line after 3 tries, and a win streak that a loss steps back instead of wiping.
+- New gameplay rules use a seeded RNG (groundwork for server replay validation). Fixed: a stale hold could freeze the next level; run timers started from a stale clock.
+
 ## 0.10.0 — 2026-12-12
 
 - New AAA Egyptian title screen: painted parallax desert with sphinx, obelisk and oasis, god rays, torches, mummies, a falcon, a carved gold logo with a winged-sun emblem and slam intro, gilded plaque buttons.
