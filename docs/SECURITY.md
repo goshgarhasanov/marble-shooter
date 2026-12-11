@@ -61,6 +61,14 @@ The bounds are calibrated on real play: a perfect-aim bot and a human-model bot 
 - Logout deletes the session server-side; expired sessions are swept every 15 minutes.
 - Every POST/PUT must carry the exact `Origin` of the site **and** `X-Requested-With: marble`. Cross-site forms can send neither.
 
+### 3b. Accounts on several devices (login code)
+- A device starts as an anonymous guest account. To open the same account elsewhere, the player asks for a **login code** (`POST /api/account/code`, Account screen) and enters **player id + code** on the other device (`POST /api/session/login`).
+- The code is 12 characters from a 32-letter alphabet (60 bits), generated on the server and shown once. Only `scrypt(salt, code)` is stored (`users.login_hash`); a new code replaces the old one.
+- Login: strict schema; the same generic `401 bad_login` for an unknown id, a missing code and a wrong code, and the same scrypt cost in each case; banned accounts get 403. 10 attempts per 15 minutes per IP (plus the nginx `marble_session` zone). There is no per-account lockout on purpose: it would let anyone lock a player out by knowing their public id.
+- A successful login issues a **new** session token (no session fixation) and revokes the device's previous session.
+- **Guest progress at login is not merged.** The device's previous account stays on the server exactly as it was and can be reopened with its own code; the Account screen warns before leaving an account with progress and no code. Merging would let farmed throwaway accounts pour coins/gems into a main account and would bypass the per-account daily caps.
+- The client never uploads state at login: the server's full profile (name, coins, gems, progress, stars and best scores, stats, owned and equipped frogs and marble sets, boosters, missions, login calendar, achievements) replaces everything local. Device settings (volume, language, colour mode, text size) are not part of the account.
+
 ### 4. Input handling
 - Strict zod schemas: unknown fields are rejected (no mass assignment); integers only, within ranges; strings bounded; UUIDs checked.
 - Fastify's JSON parser rejects `__proto__` / `constructor` keys (prototype pollution).
@@ -123,13 +131,15 @@ Checks: `ufw status verbose`, `fail2ban-client status`, `journalctl -u marble-ap
 Restore drill (do it once a month on another machine): `age -d -i marble-backup.key FILE | gunzip | psql`.
 
 ## Tests
-- `test/server.test.ts`: 56 attack tests against real Postgres (PGlite) through the real HTTP stack. They cover:
+- `test/server.test.ts`: attack tests against real Postgres (PGlite) through the real HTTP stack. They cover:
   - forged tokens and CSRF
   - SQL injection, mass assignment, prototype pollution, oversized bodies
   - BOLA, replay and expired tickets
   - double spend, parallel claims, lost updates
   - score and counter forgeries, farming, the ad double
   - headers and rate limits
+  - login: second-device round trip, one player cannot open another's account, hashed/rotating codes, CSRF, rate limit
+- `test/sync.test.ts`: the online client against the real API: full state replacement at login (nothing of a guest leaks in), and that slow, rate-limited or failed answers never leave the screen out of step with the server.
 - `test/validate.test.ts`: recorded honest runs must pass; the same runs forged must fail.
 
 ## Sources

@@ -554,6 +554,190 @@ describe('premium economy', () => {
   })
 })
 
+describe('accounts: login code and second device', () => {
+  let ipSeq = 0
+  /** Logs in from a fresh IP (the login route is limited per IP). */
+  async function login(id: string, code: string, cookie?: string, ip = `198.51.100.${++ipSeq % 250}`) {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/session/login',
+      payload: { id, code },
+      headers: { origin: ORIGIN, 'x-requested-with': 'marble', 'x-forwarded-for': ip, ...(cookie ? { cookie } : {}) },
+    })
+    const set = res.headers['set-cookie'] as string | undefined
+    return {
+      status: res.statusCode,
+      body: JSON.parse(res.body) as Record<string, any>,
+      device: set ? client(set.split(';')[0]) : null,
+      set,
+    }
+  }
+  const me = async (p: ReturnType<typeof client>) => (await p.call('GET', '/api/me')).body.profile
+  async function codeFor(p: ReturnType<typeof client>): Promise<string> {
+    const res = await p.call('POST', '/api/account/code')
+    assert.equal(res.status, 200)
+    assert.match(res.body.code, /^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/)
+    return res.body.code
+  }
+
+  test('second device gets EVERYTHING back after login', async () => {
+    const a = await newPlayer()
+    const id = (await me(a)).id
+    // Build up every kind of per-player state on device A.
+    await a.call('PUT', '/api/me/name', { name: 'Kurbağa Ali' })
+    await playLevel(a, 1, 60, { shots: 10, longestStreak: 5, gapShots: 1 })
+    await playLevel(a, 2, 60)
+    await pg.query('UPDATE users SET coins = coins + 5000, gems = gems + 200 WHERE public_id = $1', [id])
+    for (const itemId of ['aimLine', 'aimLine', 'startBomb', 'skinCoral', 'frog_king', 'marbles_neon']) {
+      assert.equal((await a.call('POST', '/api/shop/buy', { itemId })).status, 200, itemId)
+    }
+    assert.equal((await a.call('POST', '/api/shop/equip', { itemId: 'frog_king' })).status, 200)
+    assert.equal((await a.call('POST', '/api/shop/equip-marbles', { itemId: 'marbles_neon' })).status, 200)
+    assert.equal((await a.call('POST', '/api/daily/claim')).status, 200)
+    const code = await codeFor(a)
+    const onA = await me(a)
+    assert.equal(onA.hasLoginCode, true)
+    assert.equal(onA.equipped.frogSkin, 'frog_king')
+    assert.ok(onA.achievements.length > 0)
+    assert.ok(onA.missions.list.some((m: { progress: number }) => m.progress > 0))
+
+    // Device B: a fresh install that already became a guest, then logs in.
+    const guest = await newPlayer()
+    const guestId = (await me(guest)).id
+    const res = await login(id, code, guest.cookie)
+    assert.equal(res.status, 200)
+    assert.match(res.set!, /HttpOnly/i)
+    // The login answer and a later /me both carry the full profile, identical to device A's.
+    assert.deepEqual(res.body.profile, onA)
+    assert.deepEqual(await me(res.device!), onA)
+    for (const key of ['id', 'name', 'createdAt', 'coins', 'gems', 'levelReached', 'stats', 'owned', 'equipped',
+      'inventory', 'levelStars', 'bestScores', 'missions', 'daily', 'achievements']) {
+      assert.ok(key in res.body.profile, key)
+    }
+    assert.equal(res.body.profile.name, 'Kurbağa Ali')
+    assert.deepEqual(res.body.profile.inventory, { aimLine: 2, startBomb: 1 })
+    assert.equal(res.body.profile.daily.claimedToday, true)
+    assert.equal(res.body.profile.levelReached, 3)
+    assert.equal(res.body.profile.levelStars[1], 3)
+
+    // The guest's session on device B is revoked; the guest account itself is kept, not merged.
+    assert.equal((await guest.call('GET', '/api/me')).status, 401)
+    const kept = await pg.query<{ coins: number }>('SELECT coins FROM users WHERE public_id = $1', [guestId])
+    assert.equal(kept.rows.length, 1)
+    assert.equal((await me(res.device!)).coins, onA.coins)
+
+    // Both devices now act on the same account, in either direction.
+    await res.device!.call('POST', '/api/shop/equip', { itemId: 'skinCoral' })
+    assert.equal((await me(a)).equipped.frogSkin, 'skinCoral')
+  })
+
+  test('the payload never exposes secrets or internal ids', async () => {
+    const a = await newPlayer()
+    await codeFor(a)
+    const profile = await me(a)
+    const text = JSON.stringify(profile)
+    assert.ok(!/login_hash|token|suspicion|banned/.test(text))
+    const uuid = (await pg.query<{ id: string }>('SELECT id FROM users')).rows[0].id
+    assert.ok(!text.includes(uuid))
+  })
+
+  test('one player cannot load another player’s data', async () => {
+    const a = await newPlayer()
+    const b = await newPlayer()
+    const idA = (await me(a)).id
+    const idB = (await me(b)).id
+    await pg.query('UPDATE users SET coins = 777 WHERE public_id = $1', [idA])
+    const codeB = await codeFor(b)
+    // B's own code does not open A, with or without B's session.
+    assert.equal((await login(idA, codeB)).status, 401)
+    assert.equal((await login(idA, codeB, b.cookie)).status, 401)
+    // A has no code yet: nothing opens it, not even an empty or guessed code.
+    for (const code of ['', 'AAAA-AAAA-AAAA', codeB.toLowerCase()]) assert.equal((await login(idA, code)).status, 401)
+    // A failed login leaves the caller's own session working and unchanged.
+    const stillB = await me(b)
+    assert.equal(stillB.id, idB)
+    assert.notEqual(stillB.coins, 777)
+    // Errors are generic: unknown id and wrong code look the same.
+    const unknown = await login('MS-22222222', codeB)
+    const wrong = await login(idA, codeB)
+    assert.deepEqual(unknown.body, wrong.body)
+    assert.equal(unknown.set, undefined)
+  })
+
+  test('the code is stored hashed; a new code cancels the old one', async () => {
+    const a = await newPlayer()
+    const id = (await me(a)).id
+    const first = await codeFor(a)
+    const row = await pg.query<{ login_hash: Uint8Array }>('SELECT login_hash FROM users')
+    const stored = Buffer.from(row.rows[0].login_hash)
+    assert.equal(stored.length, 48)
+    assert.ok(!stored.toString('latin1').includes(first.replace(/-/g, '')))
+    const second = await codeFor(a)
+    assert.notEqual(first, second)
+    assert.equal((await login(id, first)).status, 401)
+    assert.equal((await login(id, second)).status, 200)
+  })
+
+  test('id and code are forgiving about case and dashes', async () => {
+    const a = await newPlayer()
+    const id = (await me(a)).id
+    const code = await codeFor(a)
+    const res = await login(id.toLowerCase().replace('ms-', ''), code.toLowerCase().replace(/-/g, ' '))
+    assert.equal(res.status, 200)
+    assert.equal(res.body.profile.id, id)
+  })
+
+  test('login cannot be used to push state: unknown fields are rejected', async () => {
+    const a = await newPlayer()
+    const id = (await me(a)).id
+    const code = await codeFor(a)
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/session/login',
+      payload: { id, code, coins: 1e6, profile: { gems: 999 } },
+      headers: { origin: ORIGIN, 'x-requested-with': 'marble', 'x-forwarded-for': '198.51.100.251' },
+    })
+    assert.equal(res.statusCode, 400)
+  })
+
+  test('login needs the site origin and header (CSRF)', async () => {
+    const a = await newPlayer()
+    const id = (await me(a)).id
+    const code = await codeFor(a)
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/session/login',
+      payload: { id, code },
+      headers: { origin: 'https://evil.example', 'x-requested-with': 'marble', 'x-forwarded-for': '198.51.100.252' },
+    })
+    assert.equal(res.statusCode, 403)
+  })
+
+  test('a banned account cannot log in', async () => {
+    const a = await newPlayer()
+    const id = (await me(a)).id
+    const code = await codeFor(a)
+    await pg.query('UPDATE users SET banned = true')
+    assert.equal((await login(id, code)).status, 403)
+  })
+
+  test('login attempts are rate-limited per IP', async () => {
+    const a = await newPlayer()
+    const id = (await me(a)).id
+    const statuses: number[] = []
+    for (let i = 0; i < 12; i++) statuses.push((await login(id, 'AAAA-AAAA-AAAA', undefined, '203.0.113.77')).status)
+    assert.ok(statuses.includes(429))
+  })
+
+  test('code issuing needs a session and is rate-limited', async () => {
+    assert.equal((await client().call('POST', '/api/account/code')).status, 401)
+    const a = await newPlayer()
+    const statuses: number[] = []
+    for (let i = 0; i < 7; i++) statuses.push((await a.call('POST', '/api/account/code')).status)
+    assert.ok(statuses.includes(429))
+  })
+})
+
 describe('farming', () => {
   test('coins from replaying levels are capped per day', async () => {
     const p = await newPlayer()

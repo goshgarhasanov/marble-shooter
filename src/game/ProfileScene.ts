@@ -2,6 +2,7 @@ import Phaser from 'phaser'
 import { BALANCE } from '../core'
 import { getLocale, t } from '../i18n'
 import { formatPlayTime, getProfile, resetStats } from '../profile'
+import { SERVER_MODE } from '../net/server'
 import { layoutOf, onResize } from './layout'
 import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
 import {
@@ -235,6 +236,24 @@ export class ProfileScene extends Phaser.Scene {
         })
       })
       parts.push(copy)
+
+      // Online: login code and switching to another account.
+      if (SERVER_MODE) {
+        const account = this.add
+          .text(copy.x + copy.width + 8 * ui, idText.y, `🔑 ${t('account')}`, {
+            fontFamily: FONT,
+            fontSize: `${Math.round(13 * ui)}px`,
+            fontStyle: 'bold',
+            color: '#0b1020',
+            backgroundColor: '#f5d90a',
+            padding: { x: 8, y: 3 },
+          })
+          .setOrigin(0, 0.5)
+          .setDepth(10)
+          .setInteractive({ useHandCursor: true })
+        account.on('pointerdown', () => transitionTo(this, 'account'))
+        parts.push(account)
+      }
     }
     return parts
   }
@@ -303,7 +322,7 @@ export class ProfileScene extends Phaser.Scene {
  * Clipboard with a fallback: `navigator.clipboard` exists only in secure
  * contexts, and the dev build is often opened over plain http on the LAN.
  */
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text)

@@ -127,6 +127,11 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_marbles text;
 UPDATE users SET public_id = 'MS-' || upper(substr(md5(id::text), 1, 8)) WHERE public_id IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS users_public_id ON users(public_id);
 
+-- v0.7: login code, so one account can be opened on another device.
+-- Stored as scrypt(salt, code): salt (16 bytes) || hash (32 bytes).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS login_hash bytea;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS login_set_at timestamptz;
+
 -- Every manual balance change by an operator, for the record.
 CREATE TABLE IF NOT EXISTS admin_log (
   id         bigserial PRIMARY KEY,

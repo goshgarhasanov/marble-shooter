@@ -13,7 +13,7 @@
  *    tickets with a server-measured duration.
  *  - Generic error bodies; cookies redacted from logs.
  */
-import { createHash, randomBytes, randomInt } from 'node:crypto'
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import cookie from '@fastify/cookie'
 import helmet from '@fastify/helmet'
@@ -70,6 +70,8 @@ interface UserRow {
   inventory: Record<string, number>
   banned: boolean
   suspicion: number
+  created_at: Date
+  login_hash: Uint8Array | null
 }
 
 interface MissionState extends MissionDef {
@@ -86,6 +88,46 @@ export function newPublicId(): string {
   for (let i = 0; i < 8; i++) out += ID_ALPHABET[randomInt(0, ID_ALPHABET.length)]
   return out
 }
+/**
+ * Login code: 12 characters of the same alphabet (60 bits), shown as
+ * XXXX-XXXX-XXXX. Together with the public player id it opens the account on
+ * another device. Only scrypt(salt, code) is stored.
+ */
+const CODE_LEN = 12
+export function newLoginCode(): string {
+  let out = ''
+  for (let i = 0; i < CODE_LEN; i++) out += ID_ALPHABET[randomInt(0, ID_ALPHABET.length)]
+  return out.replace(/(.{4})(?=.)/g, '$1-')
+}
+/** Upper-cases and drops separators; null when it cannot be a code. */
+export function normalizeLoginCode(raw: string): string | null {
+  const code = raw.toUpperCase().replace(/[\s-]/g, '')
+  return new RegExp(`^[${ID_ALPHABET}]{${CODE_LEN}}$`).test(code) ? code : null
+}
+/** Accepts `MS-XXXXXXXX`, `ms-xxxxxxxx` or the bare 8 characters. */
+export function normalizePublicId(raw: string): string | null {
+  const id = raw.trim().toUpperCase().replace(/^MS-?/, '')
+  return new RegExp(`^[${ID_ALPHABET}]{8}$`).test(id) ? 'MS-' + id : null
+}
+const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }
+function scryptHash(code: string, salt: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) =>
+    scrypt(code, salt, 32, SCRYPT, (err, key) => (err ? reject(err) : resolve(key))),
+  )
+}
+async function hashLoginCode(code: string): Promise<Buffer> {
+  const salt = randomBytes(16)
+  return Buffer.concat([salt, await scryptHash(code, salt)])
+}
+async function verifyLoginCode(code: string, stored: Uint8Array | null): Promise<boolean> {
+  const buf = stored ? Buffer.from(stored) : null
+  // Unknown account or no code set: still pay the scrypt cost, so response
+  // time does not reveal which player ids exist.
+  const salt = buf && buf.length === 48 ? buf.subarray(0, 16) : Buffer.alloc(16)
+  const key = await scryptHash(code, salt)
+  return buf !== null && buf.length === 48 && timingSafeEqual(key, buf.subarray(16))
+}
+
 const GEMS = BALANCE.economy.gems
 const dayOf = (d: Date): string => d.toISOString().slice(0, 10)
 
@@ -110,6 +152,7 @@ const runFinishSchema = z
     durationMs: z.number().int().min(0).max(RUN_MAX_HOURS * 3_600_000),
   })
   .strict()
+const loginSchema = z.object({ id: z.string().max(20), code: z.string().max(32) }).strict()
 const nameSchema = z.object({ name: z.string().trim().regex(NAME_RE) }).strict()
 const itemSchema = z.object({ itemId: z.string().max(32) }).strict()
 const equipSchema = z.object({ itemId: z.string().max(32).nullable() }).strict()
@@ -257,6 +300,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     return {
       id: user.public_id,
       name: user.name,
+      createdAt: new Date(user.created_at).toISOString(),
+      hasLoginCode: user.login_hash !== null,
       coins: user.coins,
       gems: user.gems,
       levelReached: user.level_reached,
@@ -319,6 +364,53 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     })
     setSessionCookie(reply, token)
     return { profile: await profile(db, userId) }
+  })
+
+  /**
+   * Log in to an existing account with its player id and login code (a
+   * second device, or back to a saved account). The device's current
+   * account is NOT merged into it: that account stays on the server as it
+   * is and can be reopened with its own code. A fresh session token is
+   * issued (no session fixation) and the old one on this device is revoked.
+   */
+  app.post('/api/session/login', limit(10, '15 minutes', (req) => 'ip:' + req.ip), async (req, reply) => {
+    const body = loginSchema.parse(req.body)
+    const publicId = normalizePublicId(body.id)
+    const code = normalizeLoginCode(body.code)
+    if (!publicId || !code) throw new HttpError(401, 'bad_login')
+    const { rows } = await db.query<UserRow>('SELECT * FROM users WHERE public_id = $1', [publicId])
+    const user = rows[0]
+    const ok = await verifyLoginCode(code, user?.login_hash ?? null)
+    if (!user || !ok) throw new HttpError(401, 'bad_login')
+    if (user.banned) throw new HttpError(403, 'banned')
+
+    const old = req.cookies[COOKIE]
+    const token = randomBytes(32).toString('base64url')
+    await db.tx(async (q) => {
+      if (old && old.length <= 128) await q.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(old)])
+      await q.query('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)', [
+        hashToken(token),
+        user.id,
+        new Date(now().getTime() + SESSION_DAYS * 86_400_000),
+      ])
+    })
+    setSessionCookie(reply, token)
+    return { profile: await profile(db, user.id) }
+  })
+
+  /**
+   * Issues a new login code for the signed-in account and returns it ONCE.
+   * The previous code stops working. Sessions already open stay open.
+   */
+  app.post('/api/account/code', limit(5, '1 hour'), async (req) => {
+    const user = await requireUser(req)
+    const code = newLoginCode()
+    await db.query('UPDATE users SET login_hash = $2, login_set_at = $3 WHERE id = $1', [
+      user.id,
+      await hashLoginCode(normalizeLoginCode(code) as string),
+      now(),
+    ])
+    return { code, profile: await profile(db, user.id) }
   })
 
   app.post('/api/session/logout', async (req, reply) => {

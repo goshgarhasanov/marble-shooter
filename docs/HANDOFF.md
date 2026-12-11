@@ -29,6 +29,7 @@ Backend in `server/`. Fastify 5, zod 4, pg, PGlite for tests and dev.
   - `lockUser()` takes SELECT ... FOR UPDATE in every money transaction, so races are closed.
   - Routes:
     - POST /api/session, /api/session/logout; GET /api/me; PUT /api/me/name.
+    - POST /api/account/code (new login code, shown once); POST /api/session/login {id, code} (open the account on another device).
     - POST /api/runs {level, boosters}; POST /api/runs/:id/finish; POST /api/runs/:id/double (ad, 10/day, within 10 min).
     - POST /api/shop/buy, /api/shop/equip; POST /api/missions/:i/claim, /api/missions/bonus; POST /api/daily/claim.
     - GET /api/leaderboard/:level (hides suspicion ≥ 5 and banned); GET /api/health.
@@ -39,7 +40,7 @@ Backend in `server/`. Fastify 5, zod 4, pg, PGlite for tests and dev.
   - A sweep every 15 min deletes expired sessions and abandons stale runs.
 - `server/dev.ts`: local API on PGlite (`npm run api:dev`, data in .data/pglite).
 - `test/server.test.ts`: 53 red-team tests, all passing. Covers CSRF, forged tokens, SQL injection, mass assignment, prototype pollution, body size, BOLA, replay, double spend, parallel claims, mission lost update, ad double, booster reuse, score/time bounds, headers, rate limit. `npm test`: 124 passing.
-- Client: `src/net/server.ts` (active only when `VITE_SERVER=1`). Every server reply REPLACES the local profile, missions and achievements (`replaceProfile`, `replaceMissions`, `replaceAchievements`). Hooked into:
+- Client: `src/net/server.ts` (active only when `VITE_SERVER=1`). Every server reply REPLACES the local profile, missions and achievements (`replaceProfile`, `replaceMissions`, `replaceAchievements`), but only the newest reply, once the request queue is idle (an older reply would undo a newer optimistic action: the "skins revert on level 2" bug). A failed mutation triggers a GET /me resync; 429s are retried using Retry-After for up to 75 s. `onSync` lets main.ts redraw the open screen; `login()` / `newLoginCode()` back the Account screen (`AccountScene`, from Profile). Hooked into:
   - GameScene: `net.startRun` in applyBoosters, `net.finishRun` in recordRun, `net.doubleLastRun`.
   - ShopScene: buy/equip. MissionsScene: claims. NameScene: rename. main.ts: `net.boot()`.
 - `public/sw.js`: /api/ is now NEVER cached (found as a hole).

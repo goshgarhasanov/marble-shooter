@@ -170,6 +170,20 @@ type Dict = {
   copy: string
   claimAll: string
   copied: string
+  // Account: login code and switching accounts ({id} = player id)
+  account: string
+  loginCodeTitle: string
+  loginCodeHint: string
+  showLoginCode: string
+  newLoginCode: string
+  loginTitle: string
+  loginCodePlaceholder: string
+  logIn: string
+  loginFailed: string
+  loginBusy: string
+  netError: string
+  loginLeaveWarning: string
+  loggedIn: string
   // Daily missions and login calendar ({n} = target)
   missions: string
   missionDone: string
@@ -326,6 +340,19 @@ const STRINGS: Record<Locale, Dict> = {
     playerId: 'Oyuncu kimliği',
     copy: 'Kopyala',
     copied: 'Kopyalandı!',
+    account: 'Hesap',
+    loginCodeTitle: 'Giriş kodun',
+    loginCodeHint: 'Başka bir cihazda oyuncu kimliğin ve bu kodla giriş yap. Yeni kod eskisini iptal eder.',
+    showLoginCode: 'KOD AL',
+    newLoginCode: 'YENİ KOD',
+    loginTitle: 'Başka hesaba giriş',
+    loginCodePlaceholder: 'Giriş kodu',
+    logIn: 'GİRİŞ YAP',
+    loginFailed: 'Kimlik veya kod yanlış',
+    loginBusy: 'Çok fazla deneme, sonra tekrar dene',
+    netError: 'Sunucuya ulaşılamadı',
+    loginLeaveWarning: 'Bu cihazdaki ilerleme {id} hesabında kalır. Geri dönmek için önce onun kodunu al.',
+    loggedIn: 'Giriş yapıldı: {id}',
     claimAll: 'HEPSİNİ AL',
     missions: 'GÖREVLER',
     missionDone: 'GÖREV TAMAM',
@@ -480,6 +507,19 @@ const STRINGS: Record<Locale, Dict> = {
     playerId: 'Oyunçu ID',
     copy: 'Kopyala',
     copied: 'Kopyalandı!',
+    account: 'Hesab',
+    loginCodeTitle: 'Giriş kodun',
+    loginCodeHint: 'Başqa cihazda oyunçu ID-n və bu kodla daxil ol. Yeni kod köhnəni ləğv edir.',
+    showLoginCode: 'KOD AL',
+    newLoginCode: 'YENİ KOD',
+    loginTitle: 'Başqa hesaba giriş',
+    loginCodePlaceholder: 'Giriş kodu',
+    logIn: 'DAXİL OL',
+    loginFailed: 'ID və ya kod səhvdir',
+    loginBusy: 'Çox cəhd, sonra yenə yoxla',
+    netError: 'Serverə qoşulmaq olmadı',
+    loginLeaveWarning: 'Bu cihazdakı irəliləyiş {id} hesabında qalır. Geri qayıtmaq üçün əvvəlcə onun kodunu al.',
+    loggedIn: 'Daxil olundu: {id}',
     claimAll: 'HAMISINI AL',
     missions: 'TAPŞIRIQLAR',
     missionDone: 'TAPŞIRIQ TAMAM',
@@ -634,6 +674,19 @@ const STRINGS: Record<Locale, Dict> = {
     playerId: 'ID игрока',
     copy: 'Копировать',
     copied: 'Скопировано!',
+    account: 'Аккаунт',
+    loginCodeTitle: 'Ваш код входа',
+    loginCodeHint: 'Войдите на другом устройстве по ID игрока и этому коду. Новый код отменяет старый.',
+    showLoginCode: 'ПОЛУЧИТЬ КОД',
+    newLoginCode: 'НОВЫЙ КОД',
+    loginTitle: 'Войти в другой аккаунт',
+    loginCodePlaceholder: 'Код входа',
+    logIn: 'ВОЙТИ',
+    loginFailed: 'Неверный ID или код',
+    loginBusy: 'Слишком много попыток, попробуйте позже',
+    netError: 'Нет связи с сервером',
+    loginLeaveWarning: 'Прогресс на этом устройстве останется в аккаунте {id}. Чтобы вернуться, сначала получите его код.',
+    loggedIn: 'Вход выполнен: {id}',
     claimAll: 'ЗАБРАТЬ ВСЁ',
     missions: 'ЗАДАНИЯ',
     missionDone: 'ЗАДАНИЕ ВЫПОЛНЕНО',
@@ -788,6 +841,19 @@ const STRINGS: Record<Locale, Dict> = {
     playerId: 'Player ID',
     copy: 'Copy',
     copied: 'Copied!',
+    account: 'Account',
+    loginCodeTitle: 'Your login code',
+    loginCodeHint: 'Log in on another device with your player ID and this code. A new code cancels the old one.',
+    showLoginCode: 'GET CODE',
+    newLoginCode: 'NEW CODE',
+    loginTitle: 'Log in to an account',
+    loginCodePlaceholder: 'Login code',
+    logIn: 'LOG IN',
+    loginFailed: 'Wrong ID or code',
+    loginBusy: 'Too many tries, try again later',
+    netError: 'Server unreachable',
+    loginLeaveWarning: 'This device\'s progress stays on {id}. Get its code first to come back.',
+    loggedIn: 'Logged in: {id}',
     claimAll: 'CLAIM ALL',
     missions: 'MISSIONS',
     missionDone: 'MISSION DONE',
