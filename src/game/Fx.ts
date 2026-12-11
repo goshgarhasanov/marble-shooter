@@ -378,6 +378,28 @@ export class Fx {
 
     if (reduced) return
 
+    // Combo light pulse: a big coloured light swells over the board around
+    // the burst and fades, so chains visibly light up the scene.
+    if (combo >= 2) {
+      const light = this.takeImage(TEX.glow, 7)
+      const reach = this.spacing * (9 + Math.min(combo, 6) * 2.5)
+      light
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTint(tint)
+        .setPosition(center.x, center.y)
+        .setDisplaySize(reach * 0.5, reach * 0.5)
+        .setAlpha(0.2 + Math.min(combo, 6) * 0.06)
+      this.scene.tweens.add({
+        targets: light,
+        scaleX: light.scaleX * 2,
+        scaleY: light.scaleY * 2,
+        alpha: 0,
+        duration: 520 + combo * 70,
+        ease: 'Sine.easeOut',
+        onComplete: () => this.freeImage(light),
+      })
+    }
+
     const intensity = Math.min(0.005 + combo * 0.0026, 0.016)
     this.scene.cameras.main.shake(120 + combo * 30, intensity)
 

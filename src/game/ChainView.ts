@@ -30,6 +30,9 @@ export class ChainView {
   private readonly rolling: boolean
   private readonly radius: number
   private readonly icons: Phaser.GameObjects.Image[] = []
+  /** Power marbles: a wide soft halo and a tight hot core (cheap two-size bloom). */
+  private readonly halos: Phaser.GameObjects.Image[] = []
+  private readonly cores: Phaser.GameObjects.Image[] = []
   private readonly pulses = new Map<number, Pulse>()
   private used = 0
 
@@ -62,6 +65,11 @@ export class ChainView {
       this.symbols[index] = this.scene.add.image(0, 0, MARBLE3D.shade).setDepth(12.1).setVisible(false)
       this.shades[index] = this.scene.add.image(0, 0, MARBLE3D.shade).setDepth(12.2)
     }
+
+    const glow = (depth: number): Phaser.GameObjects.Image =>
+      this.scene.add.image(0, 0, TEX.glow).setBlendMode(Phaser.BlendModes.ADD).setDepth(depth).setVisible(false)
+    this.halos[index] = glow(11)
+    this.cores[index] = glow(12.3)
 
     // Güç simgesi topun üstünde durur; güçsüz toplarda gizlenir.
     this.icons[index] = this.scene.add
@@ -113,8 +121,24 @@ export class ChainView {
           .setPosition(pos.x, pos.y)
           .setDisplaySize(this.spacing * 0.78 * beat, this.spacing * 0.78 * beat)
           .setVisible(true)
+        const tint = marbleColorOf(ball.color)
+        const wave = 0.5 + 0.5 * Math.sin(now / 220 + ball.id)
+        this.halos[i]
+          .setTint(tint)
+          .setPosition(pos.x, pos.y)
+          .setDisplaySize(this.spacing * (2.6 + 0.5 * wave), this.spacing * (2.6 + 0.5 * wave))
+          .setAlpha(0.32 + 0.22 * wave)
+          .setVisible(true)
+        this.cores[i]
+          .setTint(0xffffff)
+          .setPosition(pos.x, pos.y)
+          .setDisplaySize(this.spacing * 1.15, this.spacing * 1.15)
+          .setAlpha(0.12 + 0.12 * wave)
+          .setVisible(true)
       } else {
         icon.setVisible(false)
+        this.halos[i].setVisible(false)
+        this.cores[i].setVisible(false)
       }
 
       const size = this.spacing * scale
@@ -155,6 +179,8 @@ export class ChainView {
       this.shades[i]?.setVisible(false)
       this.symbols[i]?.setVisible(false)
       this.icons[i].setVisible(false)
+      this.halos[i].setVisible(false)
+      this.cores[i].setVisible(false)
     }
   }
 
