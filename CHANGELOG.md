@@ -2,6 +2,14 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.9.0 — 2026-12-12
+
+- New shop with six tabs (Boosters, Heroes, Frogs, Marbles, Effects, Chests), rarity frames, live animated previews, a try-on stage, price sorting and paging.
+- 22 hand-painted heroes (turtle, penguin, owl, fox, cobra, octopus, lion, dragon, phoenix, Anubis, sphinx, pharaoh frog, …), each with a named power arriving in a later update; the basic frogs are repainted and there are 4 new ones.
+- 22 new marble sets (jewels, metals, Egyptian, elemental, galaxy, glass, opal), 8 of them animated, every colour with its own symbol; plus shot trails and aim-line styles.
+- Booster bundles and coin-only treasure chests with odds shown and no duplicates.
+- The server checks every purchase and rolls chests itself; all items translated into TR/AZ/RU/EN.
+
 ## 0.8.0 — 2026-12-11
 
 - 100 unique, living level backgrounds: 20 painted scenes (graveyard with burning braziers, ruins, under the sea, volcano, haunted castle, … pirate cove) × 5 variants of time of day, weather and palette; no two neighbouring levels share a scene.
