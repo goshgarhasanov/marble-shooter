@@ -2,6 +2,13 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.8.0 — 2026-12-11
+
+- 100 unique, living level backgrounds: 20 painted scenes (graveyard with burning braziers, ruins, under the sea, volcano, haunted castle, … pirate cove) × 5 variants of time of day, weather and palette; no two neighbouring levels share a scene.
+- Every scene moves: flames, fish and jellyfish, bats and ghosts, aurora, petals, fireflies, rain, snow, fog and lightning, plus a gentle parallax.
+- Each level has its own procedural music in the style of its scene, with a crossfade from the menu and extra drums when the chain nears the hole.
+- The level intro now names the scene.
+
 ## 0.7.1 — 2026-12-11
 
 - Fixed: on every HiDPI/retina/4K screen Phaser silently switched to pixel-art mode (nearest-neighbour textures, pixel-snapped movement), so marbles looked jagged and stepped. Rendering is now smooth and antialiased.
