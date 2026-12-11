@@ -6,17 +6,15 @@ import { claimableCount, dailyAvailable } from '../missions'
 import { getBestScore, getLevelReached, getProfile, isGuest } from '../profile'
 import { coins } from '../wallet'
 import { layoutOf, onResize, type Layout } from './layout'
-import { ANCIENT_FONT, egyptBackdrop, GLYPH_FONT, GLYPHS } from './egyptMenu'
+import { buildLogo, egyptBackdrop, introSlam, plaqueButton, type LogoParts } from './egyptMenu'
 import { createAllTextures, TEX, frogCursorCss } from './textures'
 import {
   appear,
   fadeInScene,
   FONT,
-  makeButton,
   makeLanguageRow,
   panelTexture,
   PALETTE,
-  reducedMotion,
   transitionTo,
 } from './ui'
 
@@ -41,7 +39,8 @@ export class MenuScene extends Phaser.Scene {
     this.input.setDefaultCursor(frogCursorCss(this))
     fadeInScene(this)
 
-    const titleParts = this.buildTitle(l)
+    const logo = this.buildTitle(l)
+    const uiDelay = introSlam(this, logo, l.ui)
 
     const cx = l.w / 2
     const reached = getLevelReached()
@@ -72,7 +71,7 @@ export class MenuScene extends Phaser.Scene {
     entries.push({ label: t('settings'), action: () => transitionTo(this, 'settings') })
     entries.push({ label: t('about'), action: () => transitionTo(this, 'about') })
 
-    const buttons = this.buildMenu(l, cx, entries)
+    const buttons = this.buildMenu(l, cx, entries, logo.bottom)
 
     // Kaydedilmiş ama görünmeyen ilerleme yarım iş: bakiye ve bölüm sayacı
     // ekranın üst köşelerinde, oyunun HUD'ıyla aynı yerde duruyor. Başlıkla
@@ -82,9 +81,8 @@ export class MenuScene extends Phaser.Scene {
 
     // Başlık önce, düğmeler sırayla arkasından: ekran tek hamlede
     // "yapıştırılmak" yerine kurulurken izleniyor.
-    appear(this, titleParts, { delay: 40, step: 110, dy: -26, duration: 420 })
-    appear(this, badges, { delay: 180, step: 60, dy: -14 })
-    appear(this, buttons, { delay: 240, step: 60, dy: 24 })
+    appear(this, badges, { delay: uiDelay + 100, step: 60, dy: -14 })
+    appear(this, buttons, { delay: uiDelay, step: 70, dy: 30, duration: 420 })
 
     // Selamlama + rekor. Adını belirlememiş oyuncuya "Player" yazmak yerine
     // satırı kısaltıyoruz — ad zorunlu değil, o yüzden eksikliği de gösterilmez.
@@ -127,125 +125,10 @@ export class MenuScene extends Phaser.Scene {
     onResize(this, () => this.scene.restart())
   }
 
-  /** Başlık öbeği; giriş animasyonu için parçaları döndürür. */
-  private buildTitle(l: Layout): Phaser.GameObjects.Text[] {
-    const cx = l.w / 2
-    const titleY = l.h * 0.2
-
-    // Başlığın arkasında nabız gibi atan hale.
-    const halo = this.add
-      .image(cx, titleY + 30 * l.ui, TEX.glow)
-      .setDisplaySize(620 * l.ui, 300 * l.ui)
-      .setTint(PALETTE.goldInt)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.16)
-      .setDepth(9)
-    this.tweens.add({
-      targets: halo,
-      alpha: 0.3,
-      scaleX: halo.scaleX * 1.08,
-      duration: 2400,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    })
-
-    const title = this.add
-      .text(cx, titleY, 'MARBLE', {
-        fontFamily: ANCIENT_FONT,
-        fontSize: `${Math.round(84 * l.ui)}px`,
-        fontStyle: '900',
-        color: '#ffd76a',
-        stroke: '#2a1404',
-        strokeThickness: 10 * l.ui,
-      })
-      .setOrigin(0.5)
-      .setDepth(10)
-    // Burnished gold: bright crown, deep amber base.
-    const gold = title.context.createLinearGradient(0, 0, 0, title.height)
-    gold.addColorStop(0.15, '#fff4c2')
-    gold.addColorStop(0.5, '#ffcf4a')
-    gold.addColorStop(0.85, '#b9731c')
-    title.setFill(gold)
-
-    const sub = this.add
-      .text(cx, titleY + 72 * l.ui, 'SHOOTER', {
-        fontFamily: ANCIENT_FONT,
-        fontSize: `${Math.round(46 * l.ui)}px`,
-        fontStyle: '700',
-        color: '#7fe3e8',
-        stroke: '#062226',
-        strokeThickness: 8 * l.ui,
-      })
-      .setOrigin(0.5)
-      .setDepth(10)
-
-    // A cartouche line of hieroglyphs under the name, slowly glowing.
-    const glyphLine = this.add
-      .text(cx, titleY - 66 * l.ui, [...GLYPHS].slice(0, 11).join(' '), {
-        fontFamily: GLYPH_FONT,
-        fontSize: `${Math.round(24 * l.ui)}px`,
-        color: '#ffd76a',
-        stroke: '#2a1404',
-        strokeThickness: 4 * l.ui,
-      })
-      .setOrigin(0.5)
-      .setDepth(10)
-      .setAlpha(0.85)
-    this.tweens.add({ targets: glyphLine, alpha: 0.45, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
-
-    // Nabız tweenleri giriş animasyonu bittikten SONRA başlar; aksi hâlde
-    // `appear`in getirdiği alfayı aynı karede geri yazıyorlardı.
-    this.tweens.add({
-      targets: title,
-      scale: 1.045,
-      duration: 1900,
-      delay: 700,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    })
-    this.tweens.add({
-      targets: sub,
-      alpha: { from: 0.82, to: 1 },
-      duration: 1600,
-      delay: 800,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    })
-
-    // Başlığın üzerinde dolaşan parıltılar.
-    if (reducedMotion()) return [title, sub]
-
-    this.time.addEvent({
-      delay: 260,
-      loop: true,
-      callback: () => {
-        const spark = this.add
-          .image(
-            cx + Phaser.Math.FloatBetween(-1, 1) * 210 * l.ui,
-            titleY + Phaser.Math.FloatBetween(-1, 1) * 44 * l.ui,
-            TEX.spark,
-          )
-          .setTint(0xfff2a8)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDisplaySize(4, 4)
-          .setDepth(12)
-
-        this.tweens.add({
-          targets: spark,
-          displayWidth: 26 * l.ui,
-          displayHeight: 26 * l.ui,
-          alpha: 0,
-          duration: 780,
-          ease: 'Quad.easeOut',
-          onComplete: () => spark.destroy(),
-        })
-      },
-    })
-
-    return [title, sub]
+  /** Carved logo; returns where the button area may start. */
+  private buildTitle(l: Layout): LogoParts {
+    const titleY = l.safeTop + Math.max(l.h * 0.2, 150 * l.ui)
+    return buildLogo(this, l.w / 2, titleY, l.ui, l.w * 0.86)
   }
 
   /**
@@ -257,9 +140,9 @@ export class MenuScene extends Phaser.Scene {
    * en önemli eylem gözle aranmamalı — geri kalanlar dikeyde tek, alçak ve
    * geniş ekranda iki sütuna diziliyor.
    */
-  private buildMenu(l: Layout, cx: number, entries: MenuEntry[]): Phaser.GameObjects.Container[] {
+  private buildMenu(l: Layout, cx: number, entries: MenuEntry[], logoBottom: number): Phaser.GameObjects.Container[] {
     // Alt sınır: bilgi satırı ve dil rozetleri için ayrılan şerit.
-    const areaTop = l.h * 0.42
+    const areaTop = Math.max(l.h * 0.42, logoBottom + 56 * l.ui)
     const areaBottom = l.h - 108 * l.ui - l.safeBottom
     const cols = !l.isPortrait && areaBottom - areaTop < 62 * l.ui * (entries.length - 1) ? 2 : 1
 
@@ -270,7 +153,7 @@ export class MenuScene extends Phaser.Scene {
     const startY = areaTop + Math.max(0, (areaBottom - areaTop - gap * (rows.length - 1)) / 2)
 
     const fullW = Math.min(l.w * 0.86, 400 * l.ui)
-    const colGap = 14 * l.ui
+    const colGap = 30 * l.ui
     const colW = cols === 1 ? fullW : (fullW - colGap) / 2
 
     const buttons: Phaser.GameObjects.Container[] = []
@@ -283,20 +166,14 @@ export class MenuScene extends Phaser.Scene {
       const x0 = cx - rowW / 2 + w / 2
 
       row.forEach((entry, c) => {
-        const h = Math.min((r === 0 ? 64 : 52) * l.ui, gap * 0.86)
-        const btn = makeButton(
-          this,
-          x0 + c * (w + colGap),
-          y,
-          w,
-          h,
-          entry.label,
-          entry.action,
-          { fontSize: Math.round((r === 0 ? 27 : 19) * l.ui) },
-        )
+        const h = Math.min((r === 0 ? 70 : 54) * l.ui, gap * 0.86)
+        const btn = plaqueButton(this, x0 + c * (w + colGap), y, w, h, entry.label, entry.action, {
+          hero: r === 0,
+          fontSize: Math.round((r === 0 ? 30 : 19) * l.ui),
+        })
         // Derinlik 10: süzülen mermerler (derinlik 1) düğmelerin ÜSTÜNE
         // çiziliyordu, yazıyı gölgeliyordu.
-        buttons.push(btn.container.setDepth(10))
+        buttons.push(btn.setDepth(10))
       })
     })
 
