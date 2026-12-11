@@ -2,6 +2,15 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.10.0 — 2026-12-12
+
+- New AAA Egyptian title screen: painted parallax desert with sphinx, obelisk and oasis, god rays, torches, mummies, a falcon, a carved gold logo with a winged-sun emblem and slam intro, gilded plaque buttons.
+- Original Egyptian menu theme (double harmonic scale, choir, ney, oud, frame drums) that crossfades into the level music and comes back when you leave a level.
+- Classic marbles are now rolling 3D glass with veins, specular highlights, rim light and soft shadows on the track.
+- The track is a lit, bevelled stone groove; the end hole is a deep, glowing shaft.
+- The frog is alive: it breathes, blinks, follows your aim with its eyes, flicks its tongue on each shot and holds the next marble in its mouth.
+- Power marbles glow, and combos send a light pulse across the board. Mipmapped textures.
+
 ## 0.9.0 — 2026-12-12
 
 - New shop with six tabs (Boosters, Heroes, Frogs, Marbles, Effects, Chests), rarity frames, live animated previews, a try-on stage, price sorting and paging.
