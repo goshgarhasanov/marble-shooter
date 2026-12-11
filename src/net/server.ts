@@ -45,7 +45,7 @@ export interface ServerProfile {
   levelReached: number
   stats: Profile['stats']
   owned: string[]
-  equipped: { frogSkin?: string; marbleSet?: string }
+  equipped: { frogSkin?: string; marbleSet?: string; trail?: string; aimStyle?: string }
   inventory: Record<string, number>
   levelStars: Record<number, number>
   missions: ServerMissions
@@ -313,6 +313,20 @@ export const equip = (itemId: string | undefined): void =>
   void (SERVER_MODE && call('POST', '/shop/equip', { itemId: itemId ?? null }))
 export const equipMarbles = (itemId: string | undefined): void =>
   void (SERVER_MODE && call('POST', '/shop/equip-marbles', { itemId: itemId ?? null }))
+export const equipCosmetic = (slot: 'trail' | 'aimStyle', itemId: string | undefined): void =>
+  void (SERVER_MODE && call('POST', '/shop/equip-cosmetic', { slot, itemId: itemId ?? null }))
+
+/**
+ * Opens a mystery chest. Server mode: the server rolls and the answer names
+ * the prize (null on failure). Offline builds return undefined and the
+ * caller rolls locally.
+ */
+export async function openChest(itemId: string): Promise<{ itemId: string } | null | undefined> {
+  if (!SERVER_MODE) return undefined
+  const res = await call<{ prize?: string }>('POST', '/shop/buy', { itemId })
+  return res?.prize ? { itemId: res.prize } : null
+}
+
 export const claimMission = (index: number): void => void (SERVER_MODE && call('POST', `/missions/${index}/claim`))
 export const claimBonus = (): void => void (SERVER_MODE && call('POST', '/missions/bonus'))
 export const claimDaily = (): void => void (SERVER_MODE && call('POST', '/daily/claim'))

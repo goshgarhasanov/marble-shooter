@@ -45,7 +45,7 @@ export interface Profile {
   /** Rare premium currency (💎). */
   gems: number
   /** Kuşanılmış kozmetikler. */
-  equipped: { frogSkin?: string; marbleSet?: string }
+  equipped: { frogSkin?: string; marbleSet?: string; trail?: string; aimStyle?: string }
   /** Tüketilebilir booster kimliği → adet. */
   inventory: Record<string, number>
 }
@@ -147,7 +147,12 @@ export function loadProfile(): Profile | null {
       owned: Array.isArray(parsed.owned) ? parsed.owned.filter((id) => typeof id === 'string') : [],
       gems: safeInt(parsed.gems),
       id: typeof parsed.id === 'string' ? parsed.id : undefined,
-      equipped: { frogSkin: parsed.equipped?.frogSkin, marbleSet: parsed.equipped?.marbleSet },
+      equipped: {
+        frogSkin: parsed.equipped?.frogSkin,
+        marbleSet: parsed.equipped?.marbleSet,
+        trail: parsed.equipped?.trail,
+        aimStyle: parsed.equipped?.aimStyle,
+      },
       inventory: sanitizeInventory(parsed.inventory),
     }
     return current
@@ -408,6 +413,19 @@ export function equipMarbleSet(id: string | undefined): void {
   persist()
 }
 
+/** Shot trail / aim-line style slots (v0.7 shop). */
+export type CosmeticSlot = 'trail' | 'aimStyle'
+
+export function getEquippedCosmetic(slot: CosmeticSlot): string | undefined {
+  return loadProfile()?.equipped[slot]
+}
+
+export function equipCosmetic(slot: CosmeticSlot, id: string | undefined): void {
+  const p = getProfile()
+  p.equipped[slot] = id
+  persist()
+}
+
 // ------------------------------------------------------ gems
 
 export function getGems(): number {
@@ -483,6 +501,8 @@ export function replaceProfile(p: Omit<Profile, 'createdAt'> & { createdAt?: str
     equipped: {
       frogSkin: typeof p.equipped?.frogSkin === 'string' ? p.equipped.frogSkin : undefined,
       marbleSet: typeof p.equipped?.marbleSet === 'string' ? p.equipped.marbleSet : undefined,
+      trail: typeof p.equipped?.trail === 'string' ? p.equipped.trail : undefined,
+      aimStyle: typeof p.equipped?.aimStyle === 'string' ? p.equipped.aimStyle : undefined,
     },
     inventory: sanitizeInventory(p.inventory),
   }

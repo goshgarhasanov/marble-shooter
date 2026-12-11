@@ -11,3 +11,18 @@ export { POWER_CONFIG, POWER_UPS } from './powerups'
 export type { PowerUp } from './powerups'
 export { Polyline } from './Polyline'
 export type { PathGeometry, Vec2 } from './types'
+export {
+  AIM_STYLES,
+  CHARACTER_POWERS,
+  BUNDLES,
+  CHARACTERS,
+  COSMETIC_KINDS,
+  MYSTERY,
+  RARITIES,
+  RARITY_COLOR,
+  TRAILS,
+  isCosmetic,
+  mysteryOdds,
+  rollMystery,
+} from './catalog'
+export type { CharacterPower, CosmeticKind, Rarity } from './catalog'

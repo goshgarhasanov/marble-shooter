@@ -75,6 +75,32 @@ export class Shooter {
       },
     })
   }
+  /**
+   * Idle blink: swaps to the eyes-closed frame for a moment every few
+   * seconds (frame painted by characters/shooterTextures.ts).
+   */
+  setBlink(blinkKey: string | undefined): void {
+    if (!blinkKey || this.reduced) return
+    const scene = this.frog.scene
+    const open = this.frog.texture.key
+    const schedule = (): void => {
+      scene.time.delayedCall(2200 + Math.random() * 3200, () => {
+        if (!this.frog.active) return
+        this.frog.setTexture(blinkKey)
+        scene.time.delayedCall(Math.random() < 0.2 ? 90 : 130, () => {
+          if (!this.frog.active) return
+          this.frog.setTexture(open)
+          schedule()
+        })
+      })
+    }
+    schedule()
+  }
+
+  /** Cosmetic hooks (shop trails / aim-line styles), see cosmetics.ts. */
+  trailHook?: (x: number, y: number, color: number) => void
+  sightHook?: (g: Phaser.GameObjects.Graphics, x0: number, y0: number, x1: number, y1: number) => void
+
   private readonly loaded: Phaser.GameObjects.Image
   private readonly nextPreview: Phaser.GameObjects.Image
   /** Topun kurbağanın ağzında durduğu, merkeze olan uzaklık. */
@@ -358,6 +384,7 @@ export class Shooter {
       p.y += p.vy * dt
       p.sprite.setPosition(p.x, p.y)
       this.fx.trailAt(p.x, p.y, p.color)
+      this.trailHook?.(p.x, p.y, p.color)
 
       // Para vurmak mermiyi harcamaz ve seriyi bozmaz — Zuma'da da böyle.
       onCoin?.(p.x, p.y, this.cfg.ballRadius)
@@ -407,6 +434,9 @@ export class Shooter {
     const ex = this.x + Math.cos(this.angle) * length
     const ey = this.y + Math.sin(this.angle) * length
 
+    const x0 = this.x + Math.cos(this.angle) * this.mouthOffset
+    const y0 = this.y + Math.sin(this.angle) * this.mouthOffset
+    if (this.sightHook) return this.sightHook(this.sight, x0, y0, ex, ey)
     this.sight.lineStyle(2, 0xff4d4d, 0.55)
     this.sight.beginPath()
     this.sight.moveTo(this.x + Math.cos(this.angle) * this.mouthOffset, this.y + Math.sin(this.angle) * this.mouthOffset)

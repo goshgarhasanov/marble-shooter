@@ -13,8 +13,28 @@
  */
 
 import { BALANCE } from './balance'
+import {
+  AIM_STYLES,
+  BUNDLES,
+  CHARACTERS,
+  MORE_FROGS,
+  MORE_MARBLES,
+  MYSTERY,
+  TRAILS,
+  type CharacterPower,
+  type MysteryBox,
+  type Rarity,
+} from './catalog'
 
-export type ItemKind = 'booster' | 'frogSkin' | 'marbleSet'
+export type ItemKind =
+  | 'booster'
+  | 'frogSkin'
+  | 'character'
+  | 'marbleSet'
+  | 'trail'
+  | 'aimStyle'
+  | 'bundle'
+  | 'mystery'
 export type Currency = 'coins' | 'gems'
 
 export interface ShopItem {
@@ -33,6 +53,22 @@ export interface ShopItem {
   frogStyle?: string
   /** Marble set material (src/game/marbleStyles.ts). */
   marbleStyle?: string
+  /** common / rare / epic / legendary — the card frame colour. */
+  rarity?: Rarity
+  /** Patterned coin frog (src/game/characters/frogSkins.ts). */
+  frogPattern?: string
+  /** Shooter character painter id (src/game/characters). */
+  character?: string
+  /** Character power (data only; mechanics ship later). */
+  power?: CharacterPower
+  /** Shot trail effect id (src/game/cosmetics.ts). */
+  trail?: string
+  /** Aim-line style id (src/game/cosmetics.ts). */
+  aimStyle?: string
+  /** Bundle contents: booster id → count. */
+  bundle?: Record<string, number>
+  /** Mystery chest rules (src/core/catalog.ts). */
+  mystery?: MysteryBox
 }
 
 const { prices } = BALANCE.economy
@@ -79,6 +115,8 @@ export const CATALOG: readonly ShopItem[] = [
     kind: 'frogSkin',
     price: prices.skinCoral,
     nameKey: 'skinCoral',
+    rarity: 'common',
+    frogPattern: 'coral',
     color: 0xff6f5e,
   },
   {
@@ -86,6 +124,8 @@ export const CATALOG: readonly ShopItem[] = [
     kind: 'frogSkin',
     price: prices.skinAzure,
     nameKey: 'skinAzure',
+    rarity: 'common',
+    frogPattern: 'azure',
     color: 0x3f8ce8,
   },
   {
@@ -93,6 +133,8 @@ export const CATALOG: readonly ShopItem[] = [
     kind: 'frogSkin',
     price: prices.skinViolet,
     nameKey: 'skinViolet',
+    rarity: 'common',
+    frogPattern: 'violet',
     color: 0x9b5de5,
   },
   {
@@ -100,6 +142,8 @@ export const CATALOG: readonly ShopItem[] = [
     kind: 'frogSkin',
     price: prices.skinGold,
     nameKey: 'skinGold',
+    rarity: 'rare',
+    frogPattern: 'gold',
     color: 0xffd75e,
   },
   {
@@ -107,6 +151,8 @@ export const CATALOG: readonly ShopItem[] = [
     kind: 'frogSkin',
     price: prices.skinFrost,
     nameKey: 'skinFrost',
+    rarity: 'rare',
+    frogPattern: 'frost',
     color: 0xeef2ff,
   },
 ]
@@ -115,6 +161,7 @@ export const CATALOG: readonly ShopItem[] = [
 const { gemPrices } = BALANCE.economy
 const premiumFrog = (id: string, price: number, color: number): ShopItem => ({
   id: `frog_${id}`,
+  rarity: price >= 40 ? 'legendary' : 'epic',
   kind: 'frogSkin',
   price,
   currency: 'gems',
@@ -124,6 +171,7 @@ const premiumFrog = (id: string, price: number, color: number): ShopItem => ({
 })
 const marbleSet = (id: string, price: number): ShopItem => ({
   id: `marbles_${id}`,
+  rarity: price >= 40 ? 'legendary' : price >= 15 ? 'epic' : 'rare',
   kind: 'marbleSet',
   price,
   currency: 'gems',
@@ -146,12 +194,25 @@ export const PREMIUM: readonly ShopItem[] = [
   marbleSet('galaxy', gemPrices.marblesGalaxy),
 ]
 
-export const FULL_CATALOG: readonly ShopItem[] = [...CATALOG, ...PREMIUM]
+/** Everything sold since v0.7: see `catalog.ts` for prices and odds. */
+export const EXTRA: readonly ShopItem[] = [
+  ...MORE_FROGS,
+  ...CHARACTERS,
+  ...MORE_MARBLES,
+  ...TRAILS,
+  ...AIM_STYLES,
+  ...BUNDLES,
+  ...MYSTERY,
+]
+
+export const FULL_CATALOG: readonly ShopItem[] = [...CATALOG, ...PREMIUM, ...EXTRA]
+
+const BY_ID = new Map(FULL_CATALOG.map((item) => [item.id, item]))
 
 export function isPremium(item: ShopItem): boolean {
   return item.currency === 'gems'
 }
 
 export function itemById(id: string): ShopItem | undefined {
-  return FULL_CATALOG.find((item) => item.id === id)
+  return BY_ID.get(id)
 }
