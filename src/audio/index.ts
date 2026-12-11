@@ -23,6 +23,11 @@ export class Audio {
     this.sfx = new Sfx(this.engine)
     this.music = new Music(this.engine)
     this.menuMusic = new MenuMusic(this.engine.ctx, this.engine.musicBus)
+    // Out of a level, the title theme takes over (not the ambient piece).
+    this.music.onLeaveLevel = () => {
+      this.music.stop()
+      if (this.musicOn) this.menuMusic.start()
+    }
     this.voice = new Voice()
     this.applySettings()
     // Sekme gizlenince sesi kesen dinleyici. Burada kuruluyor ki ses

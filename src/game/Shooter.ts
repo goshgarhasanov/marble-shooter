@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
 import { BALANCE, POWER_CONFIG, type Chain, type GameConfig, type Polyline } from '../core'
 import { reducedMotion, type Fx } from './Fx'
-import { TEX } from './textures'
+import { frogRig, TEX } from './textures'
 
 interface Projectile {
   sprite: Phaser.GameObjects.Image
@@ -102,6 +102,27 @@ export class Shooter {
   sightHook?: (g: Phaser.GameObjects.Graphics, x0: number, y0: number, x1: number, y1: number) => void
 
   private readonly loaded: Phaser.GameObjects.Image
+  /** Live frog parts (eyes that look and blink, tongue). Null for visor styles. */
+  private readonly rig: {
+    eyes: Phaser.GameObjects.Image[]
+    pupils: Phaser.GameObjects.Image[]
+    glints: Phaser.GameObjects.Image[]
+    lids: Phaser.GameObjects.Image[]
+    tongue: Phaser.GameObjects.Image
+  } | null = null
+  /** Frog canvas unit → world. */
+  private readonly unit: number
+  private readonly baseScale: number
+  /** Where the eyes think we're aiming: lags the real aim, so they lead turns. */
+  private eyeAngle = -Math.PI / 2
+  private look = { x: 0, y: 0.6 }
+  private lookTarget = { x: 0, y: 0.6 }
+  private lastAimChange = 0
+  private nextWander = 0
+  private nextBlink = 0
+  private blinkStart = -1
+  private blinkCount = 1
+  private tongueOut = 0
   private readonly nextPreview: Phaser.GameObjects.Image
   /** Topun kurbağanın ağzında durduğu, merkeze olan uzaklık. */
   private readonly mouthOffset: number
@@ -165,6 +186,32 @@ export class Shooter {
       .image(x, y, this.frogTexture)
       .setDisplaySize(frogSize, frogSize)
       .setDepth(18)
+    this.unit = frogSize / 220
+    this.baseScale = this.frog.scaleX
+
+    // The living frog: eyes on top of the marble it holds, so it really
+    // sits in the mouth between them.
+    const parts = frogRig(scene, this.frogTexture)
+    if (parts) {
+      this.frog.setTexture(parts.body)
+      const u = this.unit
+      const mk = (key: string, size: number, depth: number) =>
+        scene.add.image(x, y, key).setDisplaySize(size * u, size * u).setDepth(depth)
+      this.rig = {
+        eyes: [mk(parts.eye, 46, 21), mk(parts.eye, 46, 21)],
+        pupils: [mk(parts.pupil, 32, 21.1), mk(parts.pupil, 32, 21.1)],
+        glints: [mk(parts.glint, 32, 21.2), mk(parts.glint, 32, 21.2)],
+        lids: [mk(parts.lid, 46, 21.3).setOrigin(0.5, 0), mk(parts.lid, 46, 21.3).setOrigin(0.5, 0)],
+        tongue: scene.add
+          .image(x, y, parts.tongue)
+          .setDisplaySize(40 * u, 120 * u)
+          .setOrigin(0.5, 1)
+          .setDepth(19)
+          .setVisible(false),
+      }
+      for (const lid of this.rig.lids) lid.setVisible(false)
+      this.nextBlink = scene.time.now + 1500
+    }
 
     // Kurbağanın kendisi TAKAS düğmesi. Takas türün temel mekaniğiydi ama
     // yalnızca sağ tık ve SPACE'e bağlıydı: dokunmatikte hiç erişilemiyordu.
@@ -233,7 +280,9 @@ export class Shooter {
   }
 
   aimAt(px: number, py: number): void {
-    this.angle = Math.atan2(py - this.y, px - this.x)
+    const a = Math.atan2(py - this.y, px - this.x)
+    if (Math.abs(Phaser.Math.Angle.Wrap(a - this.angle)) > 0.002) this.lastAimChange = this.scene.time.now
+    this.angle = a
     this.frog.setRotation(this.angle + Math.PI / 2)
     this.placeCarried()
   }
@@ -326,6 +375,12 @@ export class Shooter {
       crossedNearBalls: false,
     })
 
+    // Tongue flick: out with the marble, straight back in.
+    if (this.rig && !this.reduced) {
+      this.tongueOut = 1
+      this.scene.tweens.add({ targets: this, tongueOut: 0, duration: 190, ease: 'Quad.easeIn' })
+    }
+
     // Kurbağa topu tükürürken hafifçe geri sarsılır. Hareket azaltma açıkken
     // atlanıyor: bilgi taşımıyor, sadece his katıyor.
     if (!this.reduced) {
@@ -376,6 +431,7 @@ export class Shooter {
   ): void {
     const margin = 80
     this.drawSight()
+    this.updateRig(dt)
 
     for (const p of this.projectiles) {
       if (!p.alive) continue
@@ -423,6 +479,76 @@ export class Shooter {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       if (!this.projectiles[i].alive) this.projectiles.splice(i, 1)
     }
+  }
+
+  /**
+   * Eyes, lids and tongue follow the frog's rotation and breathing. The eyes
+   * lead the turn while the aim swings (they lag the real angle and look
+   * into the turn), wander when the player rests, and blink now and then.
+   */
+  private updateRig(dt: number): void {
+    const rig = this.rig
+    if (!rig) return
+    const now = this.scene.time.now
+    const diff = Phaser.Math.Angle.Wrap(this.angle - this.eyeAngle)
+    this.eyeAngle += diff * Math.min(1, dt * 5)
+    if (now - this.lastAimChange > 2500 && !this.reduced) {
+      if (now > this.nextWander) {
+        this.nextWander = now + 900 + Math.random() * 1400
+        this.lookTarget = { x: (Math.random() * 2 - 1) * 0.8, y: Math.random() * 1.2 - 0.4 }
+      }
+    } else {
+      this.lookTarget = { x: Phaser.Math.Clamp(diff * 3, -1, 1), y: 0.7 }
+    }
+    const k = Math.min(1, dt * 14)
+    this.look.x += (this.lookTarget.x - this.look.x) * k
+    this.look.y += (this.lookTarget.y - this.look.y) * k
+
+    // Blinks: single or double, every 2-6 s.
+    if (!this.reduced && now >= this.nextBlink && this.blinkStart < 0) {
+      this.blinkStart = now
+      this.blinkCount = Math.random() < 0.2 ? 2 : 1
+    }
+    let lidT = 0
+    if (this.blinkStart >= 0) {
+      const t = (now - this.blinkStart) / 150
+      if (t >= this.blinkCount) {
+        this.blinkStart = -1
+        this.nextBlink = now + 2000 + Math.random() * 4000
+      } else lidT = Math.sin((t % 1) * Math.PI)
+    }
+
+    const rot = this.angle + Math.PI / 2
+    const cos = Math.cos(rot)
+    const sin = Math.sin(rot)
+    const sx = this.frog.scaleX / this.baseScale
+    const sy = this.frog.scaleY / this.baseScale
+    const u = this.unit
+    const place = (obj: Phaser.GameObjects.Image, lx: number, ly: number): void => {
+      const wx = lx * u * sx
+      const wy = ly * u * sy
+      obj.setPosition(this.x + wx * cos - wy * sin, this.y + wx * sin + wy * cos).setRotation(rot)
+    }
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1
+      const ex = side * 30
+      const ey = 42 - 110
+      place(rig.eyes[i], ex, ey)
+      // Slight vergence: both pupils turn in a little when looking ahead.
+      const px = ex + this.look.x * 3.6 - side * 0.8 * Math.max(0, this.look.y)
+      const py = ey - this.look.y * 3
+      place(rig.pupils[i], px, py)
+      place(rig.glints[i], ex - 5, ey - 7)
+      const lid = rig.lids[i]
+      if (lidT > 0.02) {
+        place(lid, ex, ey - 22)
+        lid.setVisible(true).setScale(lid.scaleX, (46 * u * lidT) / lid.height)
+      } else lid.setVisible(false)
+    }
+    if (this.tongueOut > 0.01) {
+      place(rig.tongue, 0, 36 - 110 + 8)
+      rig.tongue.setVisible(true).setScale(rig.tongue.scaleX, ((120 * u) / rig.tongue.height) * this.tongueOut)
+    } else rig.tongue.setVisible(false)
   }
 
   /** Nişan gücü ya da booster açıkken merminin yolunu gösteren lazer çizgisi. */

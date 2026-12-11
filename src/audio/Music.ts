@@ -150,11 +150,19 @@ export class Music {
    * with a crossfade. The same level again is a no-op, so restarting a
    * level after losing a life does not restart its music.
    */
+  /** Called by `setLevel(null)` instead of returning to the ambient piece. */
+  onLeaveLevel: (() => void) | null = null
+
   setLevel(level: number | null): void {
     if (level === this.levelNumber) return
     this.levelNumber = level
     this.level?.fadeOut()
     this.level = null
+    // Leaving the game: hand over to the title theme if one is wired up.
+    if (level === null && this.onLeaveLevel) {
+      this.onLeaveLevel()
+      return
+    }
     const t = this.engine.ctx.currentTime
     for (const g of this.ambient) {
       g.gain.cancelScheduledValues(t)

@@ -25,7 +25,7 @@ const TAU = Math.PI * 2
 /** Mermerler yüksek çözünürlükte üretilip küçültülüyor: retina ekranda net durur. */
 const MARBLE_RES = 128
 /** Frog texture supersampling (logical frog canvas is 220 px). */
-const FROG_RES = 2
+const FROG_RES = 3
 
 export const TEX = {
   /**
@@ -180,9 +180,10 @@ function drawFrog(
   color: number = DEFAULT_THEME.frog,
   style?: FrogStyle,
 ): void {
-  // Painted at 2x (440 px): the frog is the most looked-at sprite in the game.
+  // Painted at 3x (660 px): the frog is the most looked-at sprite in the game.
   const S = 220 * FROG_RES
   const key = style ? TEX.premiumFrog(style.id) : TEX.frogOf(color)
+  FROG_SOURCES.set(key, { color: style ? style.base : color, style })
   const ctx = canvas(scene, key, S, S)
   if (!ctx) return
   ctx.scale(FROG_RES, FROG_RES)
@@ -190,12 +191,215 @@ function drawFrog(
   commit(scene, key)
 }
 
+/** What each frog texture was painted from, so its animated rig can be built. */
+const FROG_SOURCES = new Map<string, { color: number; style?: FrogStyle }>()
+
+/** Textures of the live frog: body without pupils, plus moving eye parts. */
+export interface FrogRig {
+  body: string
+  eye: string
+  pupil: string
+  glint: string
+  lid: string
+  tongue: string
+}
+
+/**
+ * Builds the animated rig for a frog texture made by `drawFrog` (null for
+ * styles that replace the eyes, e.g. a visor). Geometry: 220 canvas units,
+ * eyes at (110 ± 30, 42), iris r13, bulge r21, mouth (110, 36).
+ */
+export function frogRig(scene: Phaser.Scene, frogKey: string): FrogRig | null {
+  const src = FROG_SOURCES.get(frogKey)
+  if (!src || src.style?.replacesEyes) return null
+  const rig: FrogRig = {
+    body: `${frogKey}_rig`,
+    eye: `${frogKey}_eye`,
+    pupil: 'frog_pupil',
+    glint: 'frog_glint',
+    lid: `${frogKey}_lid`,
+    tongue: 'frog_tongue',
+  }
+  const S = 220 * FROG_RES
+  const body = canvas(scene, rig.body, S, S)
+  if (body) {
+    body.scale(FROG_RES, FROG_RES)
+    paintFrog(body, src.color, src.style, { eyes: false })
+    commit(scene, rig.body)
+  }
+  const L = 46 * FROG_RES
+  const eye = canvas(scene, rig.eye, L, L)
+  if (eye) {
+    eye.scale(FROG_RES, FROG_RES)
+    paintEye(eye, 23, 23, src.color, src.style, false)
+    commit(scene, rig.eye)
+  }
+  const E = 32 * FROG_RES
+  const pupil = canvas(scene, rig.pupil, E, E)
+  if (pupil) {
+    pupil.scale(FROG_RES, FROG_RES)
+    const g = pupil.createRadialGradient(16, 14, 1, 16, 16, 12)
+    g.addColorStop(0, '#202020')
+    g.addColorStop(1, '#000000')
+    pupil.fillStyle = g
+    pupil.beginPath()
+    pupil.ellipse(16, 16, 4.6, 11, 0, 0, TAU)
+    pupil.fill()
+    commit(scene, rig.pupil)
+  }
+  const glint = canvas(scene, rig.glint, E, E)
+  if (glint) {
+    glint.scale(FROG_RES, FROG_RES)
+    glint.fillStyle = 'rgba(255,255,255,0.95)'
+    glint.beginPath()
+    glint.ellipse(16, 16, 4.6, 3.2, -0.5, 0, TAU)
+    glint.fill()
+    glint.fillStyle = 'rgba(255,255,255,0.6)'
+    glint.beginPath()
+    glint.arc(22, 23, 1.6, 0, TAU)
+    glint.fill()
+    commit(scene, rig.glint)
+  }
+  const lid = canvas(scene, rig.lid, L, L)
+  if (lid) {
+    lid.scale(FROG_RES, FROG_RES)
+    const skin = (a: number) => shade(src.color, a)
+    const g = lid.createRadialGradient(17, 16, 3, 23, 23, 22)
+    g.addColorStop(0, skin(0.55))
+    g.addColorStop(0.6, skin(0.05))
+    g.addColorStop(1, skin(-0.4))
+    lid.fillStyle = g
+    lid.beginPath()
+    lid.arc(23, 23, 21, 0, TAU)
+    lid.fill()
+    lid.strokeStyle = 'rgba(0,0,0,0.5)'
+    lid.lineWidth = 3
+    lid.stroke()
+    // Lid crease near the lower edge.
+    lid.strokeStyle = shade(src.color, -0.55, 0.8)
+    lid.lineWidth = 2.5
+    lid.beginPath()
+    lid.arc(23, 23, 15, Math.PI * 0.15, Math.PI * 0.85)
+    lid.stroke()
+    commit(scene, rig.lid)
+  }
+  const tongue = canvas(scene, rig.tongue, 40 * FROG_RES, 120 * FROG_RES)
+  if (tongue) {
+    tongue.scale(FROG_RES, FROG_RES)
+    const g = tongue.createLinearGradient(8, 0, 32, 0)
+    g.addColorStop(0, '#a8264a')
+    g.addColorStop(0.45, '#ff7aa0')
+    g.addColorStop(1, '#b8305a')
+    tongue.fillStyle = g
+    tongue.strokeStyle = 'rgba(60,0,20,0.7)'
+    tongue.lineWidth = 2.5
+    tongue.beginPath()
+    tongue.moveTo(13, 120)
+    tongue.lineTo(12, 22)
+    tongue.quadraticCurveTo(20, 2, 28, 22)
+    tongue.lineTo(27, 120)
+    tongue.closePath()
+    tongue.fill()
+    tongue.stroke()
+    tongue.fillStyle = 'rgba(255,255,255,0.5)'
+    tongue.beginPath()
+    tongue.ellipse(17, 26, 2.5, 7, 0, 0, TAU)
+    tongue.fill()
+    commit(scene, rig.tongue)
+  }
+  return rig
+}
+
+/** One bulging frog eye at (ex, ey) in frog canvas units. */
+export function paintEye(
+  ctx: CanvasRenderingContext2D,
+  ex: number,
+  ey: number,
+  color: number,
+  style: FrogStyle | undefined,
+  pupils: boolean,
+): void {
+  const skin = (a: number, alpha = 1) => shade(color, a, alpha)
+  const [irisLight, irisMid, irisDark] = style ? style.eyes : irisTone(color)
+
+  // Göz kabartısı.
+  const bulge = ctx.createRadialGradient(ex - 6, ey - 7, 3, ex, ey, 22)
+  bulge.addColorStop(0, skin(0.62))
+  bulge.addColorStop(0.6, skin(0.08))
+  bulge.addColorStop(1, skin(-0.4))
+  ctx.fillStyle = bulge
+  ctx.beginPath()
+  ctx.arc(ex, ey, 21, 0, TAU)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)'
+  ctx.lineWidth = 4
+  ctx.stroke()
+
+  // İris. Çevresindeki ince koyu halka, iris ile tenin yakın olduğu
+  // temalarda (kehribar, limon) gözün sınırını koruyor.
+  const iris = ctx.createRadialGradient(ex - 3, ey - 4, 1, ex, ey, 13)
+  iris.addColorStop(0, irisLight)
+  iris.addColorStop(0.65, irisMid)
+  iris.addColorStop(1, irisDark)
+  ctx.fillStyle = iris
+  if (style?.eyeGlow) {
+    ctx.shadowColor = style.eyeGlow
+    ctx.shadowBlur = 14
+  }
+  ctx.beginPath()
+  ctx.arc(ex, ey, 13, 0, TAU)
+  ctx.fill()
+  ctx.shadowBlur = 0
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)'
+  ctx.lineWidth = 2.5
+  ctx.stroke()
+
+  // Iris fibres and a dark limbal ring: an eye, not a dot.
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(ex, ey, 12.5, 0, TAU)
+  ctx.clip()
+  ctx.strokeStyle = 'rgba(0,0,0,0.18)'
+  ctx.lineWidth = 0.8
+  for (let k = 0; k < 28; k++) {
+    const a = (k / 28) * TAU
+    ctx.beginPath()
+    ctx.moveTo(ex + Math.cos(a) * 5, ey + Math.sin(a) * 5)
+    ctx.lineTo(ex + Math.cos(a) * 12.5, ey + Math.sin(a) * 12.5)
+    ctx.stroke()
+  }
+  const limbal = ctx.createRadialGradient(ex, ey, 8, ex, ey, 13)
+  limbal.addColorStop(0, 'rgba(0,0,0,0)')
+  limbal.addColorStop(1, 'rgba(0,0,0,0.45)')
+  ctx.fillStyle = limbal
+  ctx.fillRect(ex - 13, ey - 13, 26, 26)
+  ctx.restore()
+
+  if (!pupils) return
+  // Dikey gözbebeği.
+  ctx.fillStyle = '#0a0a0a'
+  ctx.beginPath()
+  ctx.ellipse(ex, ey, 4.5, 11, 0, 0, TAU)
+  ctx.fill()
+
+  // Parlama.
+  ctx.fillStyle = 'rgba(255,255,255,0.92)'
+  ctx.beginPath()
+  ctx.ellipse(ex - 5, ey - 7, 4.5, 3.2, -0.5, 0, TAU)
+  ctx.fill()
+}
+
 /** The frog painter itself; engine-free so previews and icons share it. */
-export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: FrogStyle): void {
+export function paintFrog(
+  ctx: CanvasRenderingContext2D,
+  color: number,
+  style?: FrogStyle,
+  opts: { pupils?: boolean; eyes?: boolean } = {},
+): void {
+  const pupils = opts.pupils !== false
   const S = 220
   const cx = S / 2
   const skin = (a: number, alpha = 1) => shade(color, a, alpha)
-  const [irisLight, irisMid, irisDark] = style ? style.eyes : irisTone(color)
 
   ctx.lineJoin = 'round'
   if (style) paintAura(ctx, cx, style.aura)
@@ -250,6 +454,37 @@ export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: 
     ctx.restore()
   }
 
+  /** Webbed toes with round pads at a foot tip (local, leg frame). */
+  const toes = (tipY: number, spread: number, pad: number): void => {
+    const dir = Math.sign(tipY)
+    for (const k of [-1, 0, 1]) {
+      const bx = k * spread * 0.35
+      const by = tipY - dir * pad * 1.6
+      const tx = k * spread
+      const ty = tipY + dir * (k === 0 ? pad * 1.4 : pad * 0.8)
+      ctx.strokeStyle = 'rgba(0,0,0,0.42)'
+      ctx.lineCap = 'round'
+      ctx.lineWidth = pad * 1.25 + 2.4
+      ctx.beginPath()
+      ctx.moveTo(bx, by)
+      ctx.lineTo(tx, ty)
+      ctx.stroke()
+      ctx.strokeStyle = skin(0.12)
+      ctx.lineWidth = pad * 1.25
+      ctx.stroke()
+      const g = ctx.createRadialGradient(tx - pad * 0.3, ty - pad * 0.4, 0, tx, ty, pad)
+      g.addColorStop(0, skin(0.6))
+      g.addColorStop(1, skin(-0.1))
+      ctx.fillStyle = g
+      ctx.beginPath()
+      ctx.arc(tx, ty, pad, 0, TAU)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(0,0,0,0.4)'
+      ctx.lineWidth = 1.4
+      ctx.stroke()
+    }
+  }
+
   // Contact shadow on the ground: anchors the frog in 3D space.
   ctx.save()
   ctx.shadowColor = 'rgba(0,0,0,0.55)'
@@ -261,6 +496,20 @@ export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: 
   ctx.ellipse(cx, 118, 66, 72, 0, 0, TAU)
   ctx.fill()
   ctx.restore()
+
+  // Toes first, so the legs cover their roots.
+  for (const side of [-1, 1]) {
+    ctx.save()
+    ctx.translate(cx + side * 52, 148)
+    ctx.rotate(side * 0.62)
+    toes(37, 12, 5.5)
+    ctx.restore()
+    ctx.save()
+    ctx.translate(cx + side * 44, 92)
+    ctx.rotate(side * -0.35)
+    toes(-25, 8, 4)
+    ctx.restore()
+  }
 
   // --- Arka bacaklar (gövdenin altında kalsın diye önce) ---
   for (const side of [-1, 1]) {
@@ -315,6 +564,20 @@ export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: 
   ctx.stroke()
   material(() => ctx.ellipse(cx, 112, 55.8, 63.8, 0, 0, TAU), cx, 112, 66)
   gloss(cx - 26, 90, 14, 7)
+  gloss(cx + 18, 132, 7, 3.5)
+  // Subsurface: light passing through the thin skin at the lower-right edge.
+  ctx.save()
+  ctx.beginPath()
+  ctx.ellipse(cx, 112, 56, 64, 0, 0, TAU)
+  ctx.clip()
+  const sss = ctx.createRadialGradient(cx - 10, 100, 40, cx - 10, 100, 72)
+  sss.addColorStop(0, 'rgba(0,0,0,0)')
+  sss.addColorStop(0.8, shade(color, 0.5, 0))
+  sss.addColorStop(1, shade(color, 0.6, 0.35))
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.fillStyle = sss
+  ctx.fillRect(cx - 70, 40, 140, 150)
+  ctx.restore()
 
   // Sırt benekleri (premium materials bring their own pattern).
   if (!style) {
@@ -331,6 +594,24 @@ export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: 
     ]) {
       ctx.beginPath()
       ctx.ellipse(px, py, rx, ry, 0.3, 0, TAU)
+      ctx.fill()
+    }
+    // Skin texture: small raised bumps, each catching the key light.
+    let seed = 11
+    const rnd = (): number => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)
+    for (let i = 0; i < 46; i++) {
+      const a = rnd() * TAU
+      const rr = Math.sqrt(rnd())
+      const bx = cx + Math.cos(a) * 52 * rr
+      const by = 116 + Math.sin(a) * 58 * rr
+      const br = 1.4 + rnd() * 2.4
+      ctx.fillStyle = skin(-0.3, 0.3)
+      ctx.beginPath()
+      ctx.arc(bx + 0.6, by + 0.8, br, 0, TAU)
+      ctx.fill()
+      ctx.fillStyle = skin(0.45, 0.35)
+      ctx.beginPath()
+      ctx.arc(bx - br * 0.3, by - br * 0.35, br * 0.55, 0, TAU)
       ctx.fill()
     }
     ctx.restore()
@@ -365,53 +646,8 @@ export function paintFrog(ctx: CanvasRenderingContext2D, color: number, style?: 
   ctx.stroke()
 
   // --- Gözler: kafanın üstünde kabarık ---
-  for (const side of style?.replacesEyes ? [] : [-1, 1]) {
-    const ex = cx + side * 30
-    const ey = 42
-
-    // Göz kabartısı.
-    const bulge = ctx.createRadialGradient(ex - 6, ey - 7, 3, ex, ey, 22)
-    bulge.addColorStop(0, skin(0.62))
-    bulge.addColorStop(0.6, skin(0.08))
-    bulge.addColorStop(1, skin(-0.4))
-    ctx.fillStyle = bulge
-    ctx.beginPath()
-    ctx.arc(ex, ey, 21, 0, TAU)
-    ctx.fill()
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)'
-    ctx.lineWidth = 4
-    ctx.stroke()
-
-    // İris. Çevresindeki ince koyu halka, iris ile tenin yakın olduğu
-    // temalarda (kehribar, limon) gözün sınırını koruyor.
-    const iris = ctx.createRadialGradient(ex - 3, ey - 4, 1, ex, ey, 13)
-    iris.addColorStop(0, irisLight)
-    iris.addColorStop(0.65, irisMid)
-    iris.addColorStop(1, irisDark)
-    ctx.fillStyle = iris
-    if (style?.eyeGlow) {
-      ctx.shadowColor = style.eyeGlow
-      ctx.shadowBlur = 14
-    }
-    ctx.beginPath()
-    ctx.arc(ex, ey, 13, 0, TAU)
-    ctx.fill()
-    ctx.shadowBlur = 0
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)'
-    ctx.lineWidth = 2.5
-    ctx.stroke()
-
-    // Dikey gözbebeği.
-    ctx.fillStyle = '#0a0a0a'
-    ctx.beginPath()
-    ctx.ellipse(ex, ey, 4.5, 11, 0, 0, TAU)
-    ctx.fill()
-
-    // Parlama.
-    ctx.fillStyle = 'rgba(255,255,255,0.92)'
-    ctx.beginPath()
-    ctx.ellipse(ex - 5, ey - 7, 4.5, 3.2, -0.5, 0, TAU)
-    ctx.fill()
+  if (opts.eyes !== false) {
+    for (const side of style?.replacesEyes ? [] : [-1, 1]) paintEye(ctx, cx + side * 30, 42, color, style, pupils)
   }
 
   style?.accessory?.(ctx, cx)
