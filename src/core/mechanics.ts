@@ -187,9 +187,9 @@ export class ChainSet implements ShotTarget {
 
   // --- ShotTarget
 
-  hitTest(p: Vec2, radius: number): HitResult | null {
+  hitTest(p: Vec2, radius: number, skip?: (b: Ball) => boolean): HitResult | null {
     for (let t = 0; t < this.chains.length; t++) {
-      const hit = this.chains[t].hitTest(p, radius)
+      const hit = this.chains[t].hitTest(p, radius, skip)
       if (hit) return { ...hit, track: t }
     }
     return null

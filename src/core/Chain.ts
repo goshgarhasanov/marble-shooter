@@ -65,7 +65,8 @@ export interface HitResult {
 
 /** What the shooter needs from the board: one chain or several. */
 export interface ShotTarget {
-  hitTest(p: Vec2, radius: number): HitResult | null
+  /** `skip`: marbles the shot passes through (hero powers: pounce, lock-on). */
+  hitTest(p: Vec2, radius: number, skip?: (b: Ball) => boolean): HitResult | null
   insert(hit: HitResult, color: number): Ball | null
   /** Screen position of a marble (after `insert`, even if it popped). */
   pointOf(ball: Ball): Vec2
@@ -126,6 +127,11 @@ export class Chain implements ShotTarget {
   private surgeUntil = 0
   private nextRecolor = 0
   private readonly rng: Rng
+  /**
+   * Hero powers (slowdown, dam, sandstorm): multiplies the march. Set by the
+   * host every tick from `marchFactorAt` (src/core/powers).
+   */
+  marchScale = 1
 
   constructor(
     private readonly path: PathGeometry,
@@ -306,7 +312,7 @@ export class Chain implements ShotTarget {
       // Tide rolling back: the whole chain drifts away from the hole.
       this.shiftAll(-this.cfg.marchSpeed * RULES.tideBack * dt)
     } else if (!lead.retreating) {
-      let factor = this.time < this.slowUntil ? POWER_CONFIG.slowFactor : 1
+      let factor = (this.time < this.slowUntil ? POWER_CONFIG.slowFactor : 1) * this.marchScale
       if (this.opts.tide) factor *= RULES.tideSurge
       if (this.time < this.surgeUntil) factor *= RULES.bossSurge
       this.shift(lead, this.cfg.marchSpeed * factor * dt)
@@ -371,6 +377,23 @@ export class Chain implements ShotTarget {
   }
 
   /**
+   * Hero powers: removes the visible marbles with these ids (no score, no
+   * match events; the host scores them). The gap closes as after any pop,
+   * so the halves may meet and chain-react. Returns the removed marbles.
+   */
+  removeIds(ids: readonly number[]): Ball[] {
+    if (ids.length === 0) return []
+    const set = new Set(ids)
+    return this.removeBalls((b) => b.d >= 0 && set.has(b.id))
+  }
+
+  /** Hero powers: shoves the chain `distance` px back and holds it still. */
+  pushBack(distance: number, pauseSeconds: number): void {
+    if (distance > 0) this.knockbackRemaining += distance
+    this.pauseRemaining = Math.max(this.pauseRemaining, pauseSeconds)
+  }
+
+  /**
    * Zuma çubuğu doldu: artık yeni top gelmiyor. Kuyrukta bekleyen (henüz
    * yola çıkmamış) toplar silinir, oyuncu sadece ekrandakileri temizler.
    */
@@ -411,7 +434,7 @@ export class Chain implements ShotTarget {
    * Mermi çarpışma testi. Zincirdeki top sayısı birkaç yüzü geçmediği için
    * doğrusal tarama yeterli ve fizik motorundan çok daha ucuz/deterministik.
    */
-  hitTest(p: Vec2, radius: number): HitResult | null {
+  hitTest(p: Vec2, radius: number, skip?: (b: Ball) => boolean): HitResult | null {
     const limit = (radius + this.cfg.ballRadius) ** 2
     let best: HitResult | null = null
     let bestDist = Number.POSITIVE_INFINITY
@@ -421,6 +444,7 @@ export class Chain implements ShotTarget {
       for (let i = 0; i < balls.length; i++) {
         // Henüz delikten çıkmamış toplar vurulamaz.
         if (balls[i].d < 0) continue
+        if (skip?.(balls[i])) continue
 
         const pos = this.path.pointAt(balls[i].d)
         const dx = p.x - pos.x
