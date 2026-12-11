@@ -9,7 +9,7 @@ import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../server/app'
 import { migrate, type Db, type Queryable } from '../server/db'
 import { feedSeconds, maxCoins } from '../server/validate'
-import { BALANCE, levelSpec } from '../src/core'
+import { BALANCE, FULL_CATALOG, itemById, levelSpec } from '../src/core'
 
 const ORIGIN = 'https://marble.test'
 
@@ -28,6 +28,8 @@ let pg: PGlite
 let db: Db
 let app: FastifyInstance
 let clock = new Date('2026-12-09T10:00:00Z')
+/** Chest dice; tests may pin it. Reset to Math.random before each test. */
+let dice: () => number = Math.random
 const advance = (seconds: number): void => {
   clock = new Date(clock.getTime() + seconds * 1000)
 }
@@ -36,12 +38,13 @@ before(async () => {
   pg = new PGlite()
   db = pgliteDb(pg)
   await migrate(db)
-  app = await buildApp(db, { origin: ORIGIN, secureCookies: true, trustProxy: true, logger: false, now: () => clock })
+  app = await buildApp(db, { origin: ORIGIN, secureCookies: true, trustProxy: true, logger: false, now: () => clock, random: () => dice() })
 })
 
 beforeEach(async () => {
   await pg.exec('TRUNCATE users CASCADE')
   clock = new Date('2026-12-09T10:00:00Z')
+  dice = Math.random
 })
 
 // ------------------------------------------------------------ helpers
@@ -797,5 +800,92 @@ describe('abuse limits', () => {
     assert.match(String(res.headers['content-security-policy']), /default-src 'none'/)
     assert.ok(res.headers['strict-transport-security'])
     assert.equal(res.headers['x-powered-by'], undefined)
+  })
+})
+
+describe('shop v0.8: characters, bundles, cosmetics, mystery chests', () => {
+  const user = async () =>
+    (await pg.query<{ coins: number; gems: number; owned: string[]; inventory: Record<string, number> }>(
+      'SELECT coins, gems, owned, inventory FROM users LIMIT 1',
+    )).rows[0]
+
+  test('a character is bought with its own currency and worn in the shooter slot', async () => {
+    const p = await newPlayer()
+    await setCoins(5000)
+    const bought = await p.call('POST', '/api/shop/buy', { itemId: 'char_fox' })
+    assert.equal(bought.status, 200)
+    assert.equal((await user()).coins, 5000 - itemById('char_fox')!.price)
+    assert.equal(bought.body.profile.owned.includes('char_fox'), true)
+    const worn = await p.call('POST', '/api/shop/equip', { itemId: 'char_fox' })
+    assert.equal(worn.body.profile.equipped.frogSkin, 'char_fox')
+    // Gem characters refuse coins.
+    await setCoins(1_000_000)
+    assert.equal((await p.call('POST', '/api/shop/buy', { itemId: 'char_dragon' })).status, 402)
+  })
+
+  test('a bundle fills the inventory and charges once, even in parallel', async () => {
+    const p = await newPlayer()
+    const price = itemById('bundle_starter')!.price
+    await setCoins(price * 2 + 10)
+    await Promise.all(Array.from({ length: 6 }, () => p.call('POST', '/api/shop/buy', { itemId: 'bundle_starter' })))
+    const u = await user()
+    assert.equal(u.coins, 10)
+    assert.equal(u.inventory.aimLine, 6)
+    assert.equal(u.inventory.startBomb, 4)
+    assert.equal(u.inventory.extraLife, 2)
+  })
+
+  test('trail and aim slots only take owned items of that kind', async () => {
+    const p = await newPlayer()
+    const eq = (slot: string, itemId: string | null) => p.call('POST', '/api/shop/equip-cosmetic', { slot, itemId })
+    assert.equal((await eq('trail', 'trail_sparkle')).status, 403)
+    await setCoins(10_000)
+    await p.call('POST', '/api/shop/buy', { itemId: 'trail_sparkle' })
+    assert.equal((await eq('aimStyle', 'trail_sparkle')).status, 403)
+    assert.equal((await eq('trail', 'trail_sparkle')).body.profile.equipped.trail, 'trail_sparkle')
+    assert.equal((await eq('trail', null)).body.profile.equipped.trail, undefined)
+    assert.equal((await p.call('POST', '/api/shop/equip-cosmetic', { slot: 'owned', itemId: null })).status, 400)
+  })
+
+  test('the chest is rolled on the server, by the published odds, never a duplicate', async () => {
+    const p = await newPlayer()
+    await setCoins(1_000_000)
+    // A dice of 0.999 lands in the last rarity of the scarab chest (epic, coins only).
+    dice = () => 0.999
+    const res = await p.call('POST', '/api/shop/buy', { itemId: 'chest_scarab' })
+    assert.equal(res.status, 200)
+    const prize = itemById(res.body.prize)!
+    assert.equal(prize.rarity, 'epic')
+    assert.equal(prize.currency ?? 'coins', 'coins')
+    const u = await user()
+    assert.ok(u.owned.includes(prize.id))
+    assert.equal(u.coins, 1_000_000 - itemById('chest_scarab')!.price)
+    // Ten more chests: ten new items.
+    dice = Math.random
+    for (let i = 0; i < 10; i++) await p.call('POST', '/api/shop/buy', { itemId: 'chest_scarab' })
+    const owned = (await user()).owned
+    assert.equal(new Set(owned).size, owned.length)
+    assert.equal(owned.length, 11)
+  })
+
+  test('a complete collection cannot buy the chest and is not charged', async () => {
+    const p = await newPlayer()
+    const all = FULL_CATALOG.filter((i) => i.price > 0 && ['frogSkin', 'character', 'marbleSet', 'trail', 'aimStyle'].includes(i.kind)).map((i) => i.id)
+    await pg.query('UPDATE users SET owned = $1, coins = 50000', [all])
+    const res = await p.call('POST', '/api/shop/buy', { itemId: 'chest_pharaoh' })
+    assert.equal(res.status, 409)
+    assert.equal(res.body.error, 'collection_complete')
+    assert.equal((await user()).coins, 50000)
+  })
+
+  test('parallel chest opens with coins for one chest pay once and grant one prize', async () => {
+    const p = await newPlayer()
+    const price = itemById('chest_pharaoh')!.price
+    await pg.query('UPDATE users SET coins = $1', [price])
+    const results = await Promise.all(Array.from({ length: 5 }, () => p.call('POST', '/api/shop/buy', { itemId: 'chest_pharaoh' })))
+    assert.equal(results.filter((r) => r.status === 200).length, 1)
+    const u = await user()
+    assert.equal(u.coins, 0)
+    assert.equal(u.owned.length, 1)
   })
 })

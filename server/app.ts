@@ -19,7 +19,7 @@ import cookie from '@fastify/cookie'
 import helmet from '@fastify/helmet'
 import rateLimit from '@fastify/rate-limit'
 import { z } from 'zod'
-import { BALANCE, CATALOG, LEVEL_COUNT, isPremium, itemById, starsFor } from '../src/core'
+import { BALANCE, CATALOG, FULL_CATALOG, LEVEL_COUNT, isPremium, itemById, rollMystery, starsFor } from '../src/core'
 import { ALL_DONE_BONUS, advance, dailyReward, missionsFor, type MissionDef } from '../src/core/missions'
 import { newlyUnlocked, type Achievement } from '../src/core/achievements'
 import type { Db, Queryable } from './db'
@@ -39,6 +39,8 @@ export interface Config {
   logger: boolean
   /** Clock override for tests. */
   now?: () => Date
+  /** Mystery-chest dice override for tests; crypto-backed by default. */
+  random?: () => number
 }
 
 const COOKIE = 'ms_sid'
@@ -67,6 +69,8 @@ interface UserRow {
   stats: Record<string, number>
   owned: string[]
   equipped_skin: string | null
+  equipped_trail: string | null
+  equipped_aim: string | null
   inventory: Record<string, number>
   banned: boolean
   suspicion: number
@@ -156,6 +160,14 @@ const loginSchema = z.object({ id: z.string().max(20), code: z.string().max(32) 
 const nameSchema = z.object({ name: z.string().trim().regex(NAME_RE) }).strict()
 const itemSchema = z.object({ itemId: z.string().max(32) }).strict()
 const equipSchema = z.object({ itemId: z.string().max(32).nullable() }).strict()
+const cosmeticSchema = z
+  .object({ slot: z.enum(['trail', 'aimStyle']), itemId: z.string().max(32).nullable() })
+  .strict()
+/** Equip slot → column; a fixed map, never built from input. */
+const COSMETIC_COLUMN = { trail: 'equipped_trail', aimStyle: 'equipped_aim' } as const
+/** Uniform [0, 1) from the CSPRNG: the chest roll must not be predictable. */
+const cryptoRandom = (): number => randomInt(0, 2 ** 48) / 2 ** 48
+const OWNABLE = new Set(['frogSkin', 'character', 'marbleSet', 'trail', 'aimStyle'])
 const uuidParam = z.object({ id: z.uuid() }).strict()
 const indexParam = z.object({ index: z.coerce.number().int().min(0).max(9) }).strict()
 const levelParam = z.object({ level: z.coerce.number().int().min(1).max(LEVEL_COUNT) }).strict()
@@ -187,6 +199,7 @@ const limit = (max: number, timeWindow: string, keyGenerator = accountKey) => ({
 
 export async function buildApp(db: Db, config: Config): Promise<FastifyInstance> {
   const now = config.now ?? (() => new Date())
+  const random = config.random ?? cryptoRandom
   const app = Fastify({
     logger: config.logger
       ? { redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'] }
@@ -307,7 +320,12 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       levelReached: user.level_reached,
       stats: user.stats,
       owned: user.owned,
-      equipped: { frogSkin: user.equipped_skin ?? undefined, marbleSet: user.equipped_marbles ?? undefined },
+      equipped: {
+        frogSkin: user.equipped_skin ?? undefined,
+        marbleSet: user.equipped_marbles ?? undefined,
+        trail: user.equipped_trail ?? undefined,
+        aimStyle: user.equipped_aim ?? undefined,
+      },
       inventory: user.inventory,
       levelStars: Object.fromEntries(stars.rows.map((r) => [r.level, r.stars])),
       bestScores: Object.fromEntries(stars.rows.map((r) => [r.level, r.best_score])),
@@ -628,7 +646,36 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     if (!item) throw new HttpError(404, 'no_item')
     return db.tx(async (q) => {
       const user = await lockUser(q, session.id)
-      if (item.kind === 'frogSkin' || item.kind === 'marbleSet') {
+      if (item.kind === 'mystery') {
+        // The server rolls, from the same published odds the shop shows;
+        // never a duplicate. Payment and grant are one statement.
+        const prize = rollMystery(item, FULL_CATALOG, user.owned, random)
+        if (!prize) throw new HttpError(409, 'collection_complete')
+        const sql = isPremium(item)
+          ? `UPDATE users SET owned = array_append(owned, $2), gems = gems - $3
+             WHERE id = $1 AND NOT ($2 = ANY(owned)) AND gems >= $3 RETURNING id`
+          : `UPDATE users SET owned = array_append(owned, $2), coins = coins - $3
+             WHERE id = $1 AND NOT ($2 = ANY(owned)) AND coins >= $3 RETURNING id`
+        const { rows } = await q.query(sql, [user.id, prize.id, item.price])
+        if (!rows.length) throw new HttpError(402, isPremium(item) ? 'not_enough_gems' : 'not_enough_coins')
+        return { prize: prize.id, profile: await profile(q, user.id) }
+      }
+      if (item.kind === 'bundle' && item.bundle) {
+        const paid = isPremium(item)
+          ? await q.query('UPDATE users SET gems = gems - $2 WHERE id = $1 AND gems >= $2 RETURNING id', [user.id, item.price])
+          : { rows: (await spendCoins(q, user.id, item.price)) ? [1] : [] }
+        if (!paid.rows.length) throw new HttpError(402, isPremium(item) ? 'not_enough_gems' : 'not_enough_coins')
+        for (const [booster, count] of Object.entries(item.bundle)) {
+          if (!BOOSTER_IDS.includes(booster)) continue
+          await q.query(
+            `UPDATE users SET inventory = jsonb_set(inventory, ARRAY[$2::text], to_jsonb(COALESCE((inventory->>$2)::int, 0) + $3))
+             WHERE id = $1`,
+            [user.id, booster, count],
+          )
+        }
+        return { profile: await profile(q, user.id) }
+      }
+      if (OWNABLE.has(item.kind)) {
         // One statement: ownership check, payment and grant cannot be split
         // by a parallel request. The currency column is chosen from a fixed
         // pair — never from input.
@@ -644,6 +691,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
           throw new HttpError(402, isPremium(item) ? 'not_enough_gems' : 'not_enough_coins')
         }
       } else {
+        if (item.kind !== 'booster') throw new HttpError(404, 'no_item')
         if (!(await spendCoins(q, user.id, item.price))) throw new HttpError(402, 'not_enough_coins')
         await q.query(
           `UPDATE users SET inventory = jsonb_set(inventory, ARRAY[$2::text], to_jsonb(COALESCE((inventory->>$2)::int, 0) + 1))
@@ -660,7 +708,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     const { itemId } = equipSchema.parse(req.body)
     return db.tx(async (q) => {
       const user = await lockUser(q, session.id)
-      if (itemId !== null && (itemById(itemId)?.kind !== 'frogSkin' || !user.owned.includes(itemId))) {
+      const kind = itemId === null ? undefined : itemById(itemId)?.kind
+      if (itemId !== null && ((kind !== 'frogSkin' && kind !== 'character') || !user.owned.includes(itemId))) {
         throw new HttpError(403, 'not_owned')
       }
       await q.query('UPDATE users SET equipped_skin = $2 WHERE id = $1', [user.id, itemId])
@@ -677,6 +726,19 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
         throw new HttpError(403, 'not_owned')
       }
       await q.query('UPDATE users SET equipped_marbles = $2 WHERE id = $1', [user.id, itemId])
+      return { profile: await profile(q, user.id) }
+    })
+  })
+
+  app.post('/api/shop/equip-cosmetic', async (req) => {
+    const session = await requireUser(req)
+    const { slot, itemId } = cosmeticSchema.parse(req.body)
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      if (itemId !== null && (itemById(itemId)?.kind !== slot || !user.owned.includes(itemId))) {
+        throw new HttpError(403, 'not_owned')
+      }
+      await q.query(`UPDATE users SET ${COSMETIC_COLUMN[slot]} = $2 WHERE id = $1`, [user.id, itemId])
       return { profile: await profile(q, user.id) }
     })
   })

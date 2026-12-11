@@ -103,7 +103,12 @@ function expectLocalEquals(s: net.ServerProfile): void {
   assert.equal(l.gems, s.gems)
   assert.equal(l.levelReached, s.levelReached)
   assert.deepEqual(l.owned, s.owned)
-  assert.deepEqual(l.equipped, { frogSkin: s.equipped.frogSkin, marbleSet: s.equipped.marbleSet })
+  assert.deepEqual(l.equipped, {
+    frogSkin: s.equipped.frogSkin,
+    marbleSet: s.equipped.marbleSet,
+    trail: s.equipped.trail,
+    aimStyle: s.equipped.aimStyle,
+  })
   assert.deepEqual(l.inventory, s.inventory)
   assert.deepEqual(l.levelStars, Object.fromEntries(Object.entries(s.levelStars).filter(([, v]) => v > 0)))
   for (const [k, v] of Object.entries(s.stats)) assert.equal(l.stats[k as keyof typeof l.stats], v, k)

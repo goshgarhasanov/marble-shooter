@@ -12,6 +12,8 @@
  *   login 15–100). Gems come only from achievements: ~1 per first 3-star
  *   clear, +5 on login day 7, +1 per achievement — a few hundred over the
  *   whole game.
+ * Heroes follow the research doc exactly: 1 500 / 4 000 coins, 140 / 300 gems.
+ * Cosmetics:
  * - common  (coins)  200–1 400   → today or tomorrow
  * - rare    (coins)  1 500–4 500 → a few days
  * - epic    (coins 6 000–9 000 or gems 12–35) → one to two weeks
@@ -43,53 +45,61 @@ export function isCosmetic(item: ShopItem): boolean {
 // ------------------------------------------------------------ powers
 
 /**
- * Character powers — DATA ONLY for now (the mechanics ship later). A power
- * charges by shots fired (`chargeShots`, lower = more often) and then fires
- * once. Rarer characters get stronger or more frequent powers; every power
- * does something different so the choice of shooter matters. The frog has
- * none: it is the honest baseline.
+ * Hero powers — DATA ONLY for now; the mechanics ship in a later round
+ * (docs/research/economy-and-heroes.md, section 1). One charge rule for
+ * everyone: the meter fills from marbles the player pops (+1 each, +50% in
+ * chains/combos) and resets every level; when full, tap the hero.
+ *
+ * Rarity buys a more UNUSUAL power, never a stronger one: every hero can
+ * clear every level, and the charge cost balances the strength.
  */
 export interface CharacterPower {
   id: string
-  /** Shots needed to charge the power once. */
-  chargeShots: number
-  /** Power-specific size: marbles, ball-widths, shots… (see `unit`). */
+  /** Marbles popped to fill the meter at hero level 1. */
+  charge: number
+  /** Power-specific size (see `unit`). */
   magnitude?: number
-  unit?: 'marbles' | 'ballWidths' | 'shots' | 'seconds' | 'percent'
+  unit?: 'marbles' | 'ballWidths' | 'shots' | 'seconds' | 'percent' | 'trackPercent' | 'radius'
   /** Seconds the effect lasts, for timed powers. */
   durationSec?: number
-  /** Always-on bonus next to the charged power. */
-  passive?: 'rebirth'
+  /** Passive powers never charge. */
+  passive?: boolean
 }
 
+/** The default frog: the honest baseline with a tiny utility power. */
+export const FROG_POWER: CharacterPower = { id: 'colorPick', charge: 40, magnitude: 1, unit: 'marbles' }
+
 export const CHARACTER_POWERS: Record<string, CharacterPower> = {
-  // common — small, slow to charge
-  turtle: { id: 'slowChain', chargeShots: 30, magnitude: 40, unit: 'percent', durationSec: 6 },
-  penguin: { id: 'freeze', chargeShots: 32, durationSec: 2.5, unit: 'seconds' },
-  bunny: { id: 'rapidFire', chargeShots: 26, magnitude: 6, unit: 'shots' },
-  cat: { id: 'luckyColor', chargeShots: 26, magnitude: 3, unit: 'shots' },
-  panda: { id: 'nudge', chargeShots: 28, magnitude: 4, unit: 'ballWidths' },
-  axolotl: { id: 'wildcard', chargeShots: 30, magnitude: 1, unit: 'shots' },
+  // common
+  turtle: { id: 'slowdown', charge: 45, magnitude: 50, unit: 'percent', durationSec: 6 },
+  penguin: { id: 'bankShot', charge: 30, durationSec: 15, unit: 'seconds' },
+  bunny: { id: 'rapidFire', charge: 35, durationSec: 6, unit: 'seconds' },
+  owl: { id: 'foresight', charge: 30, magnitude: 3, unit: 'marbles', durationSec: 20 },
+  axolotl: { id: 'stash', charge: 35, magnitude: 1, unit: 'marbles' },
   // rare
-  fox: { id: 'ricochet', chargeShots: 22, magnitude: 1, unit: 'shots' },
-  owl: { id: 'foresight', chargeShots: 20, magnitude: 3, unit: 'marbles', durationSec: 8 },
-  chameleon: { id: 'recolor', chargeShots: 24, magnitude: 5, unit: 'marbles' },
-  octopus: { id: 'doubleShot', chargeShots: 22, magnitude: 2, unit: 'marbles' },
-  cobra: { id: 'poisonShot', chargeShots: 24, magnitude: 1, unit: 'shots' },
-  scarab: { id: 'goldRush', chargeShots: 20, magnitude: 10, unit: 'marbles' },
+  fox: { id: 'pickpocket', charge: 40, magnitude: 25, unit: 'percent' },
+  chameleon: { id: 'wildcard', charge: 50, magnitude: 1, unit: 'shots' },
+  scarab: { id: 'bombMarble', charge: 55, magnitude: 2, unit: 'radius' },
+  cobra: { id: 'venom', charge: 50, magnitude: 1, unit: 'shots' },
+  panda: { id: 'dam', charge: 55, durationSec: 4, unit: 'seconds' },
+  cat: { id: 'pounce', charge: 40, magnitude: 1, unit: 'marbles' },
   // epic
-  lion: { id: 'roar', chargeShots: 22, magnitude: 7, unit: 'ballWidths' },
-  unicorn: { id: 'prismShot', chargeShots: 24, magnitude: 3, unit: 'marbles' },
-  sphinx: { id: 'riddle', chargeShots: 28, magnitude: 1, unit: 'shots' },
-  sobek: { id: 'devour', chargeShots: 24, magnitude: 8, unit: 'marbles' },
-  anubis: { id: 'pullBack', chargeShots: 24, magnitude: 12, unit: 'ballWidths', durationSec: 2 },
-  robot: { id: 'laser', chargeShots: 26, magnitude: 6, unit: 'marbles' },
-  // legendary — strong, plus the phoenix's second life
-  kitsune: { id: 'foxFire', chargeShots: 24, magnitude: 3, unit: 'shots' },
-  phoenix: { id: 'fireShot', chargeShots: 20, magnitude: 3, unit: 'marbles', passive: 'rebirth' },
-  dragon: { id: 'fireBreath', chargeShots: 26, magnitude: 12, unit: 'marbles' },
-  pharaoh: { id: 'sandstorm', chargeShots: 26, magnitude: 10, unit: 'marbles', durationSec: 3 },
+  octopus: { id: 'doubleShot', charge: 60, magnitude: 3, unit: 'shots' },
+  sobek: { id: 'chomp', charge: 65, magnitude: 6, unit: 'marbles' },
+  lion: { id: 'roar', charge: 60, magnitude: 6, unit: 'ballWidths' },
+  unicorn: { id: 'colorPurge', charge: 75, magnitude: 15, unit: 'marbles' },
+  robot: { id: 'lockOn', charge: 60, magnitude: 3, unit: 'shots' },
+  kitsune: { id: 'foxFire', charge: 65, magnitude: 3, unit: 'shots' },
+  dragon: { id: 'fireBreath', charge: 70, magnitude: 12, unit: 'marbles' },
+  // legendary
+  phoenix: { id: 'fireShot', charge: 70, magnitude: 3, unit: 'marbles' },
+  anubis: { id: 'judgement', charge: 80, magnitude: 25, unit: 'trackPercent' },
+  sphinx: { id: 'riddle', charge: 80, magnitude: 5, unit: 'marbles' },
+  pharaoh: { id: 'sandstorm', charge: 85, magnitude: 10, unit: 'marbles', durationSec: 3 },
 }
+
+/** Hero prices by rarity (research doc, section 2.5). */
+export const HERO_PRICE = { common: 1500, rare: 4000, epic: 140, legendary: 300 } as const
 
 // ------------------------------------------------------------ builders
 
@@ -135,28 +145,28 @@ function bundle(id: string, rarity: Rarity, [price, currency]: Price, contents: 
 
 /** Shooter characters: the frog is no longer the only one who can shoot. */
 export const CHARACTERS: readonly ShopItem[] = [
-  character('turtle', 'common', coins(600), 0x46b37a),
-  character('penguin', 'common', coins(750), 0x5ab8ff),
-  character('bunny', 'common', coins(900), 0xffb3d1),
-  character('cat', 'common', coins(1000), 0xffa94d),
-  character('panda', 'common', coins(1200), 0xe8eef5),
-  character('axolotl', 'common', coins(1400), 0xff8fc0),
-  character('fox', 'rare', coins(2200), 0xff7a1f),
-  character('owl', 'rare', coins(2600), 0xc9935a),
-  character('chameleon', 'rare', coins(3000), 0x5fe06a),
-  character('octopus', 'rare', coins(3400), 0xb35cff),
-  character('cobra', 'rare', coins(3800), 0x2fd08a),
-  character('scarab', 'rare', coins(4500), 0x1fc8c8),
-  character('lion', 'epic', coins(8000), 0xffb02e),
-  character('unicorn', 'epic', coins(9000), 0xf3b8ff),
-  character('sphinx', 'epic', gems(25), 0xf2d28a),
-  character('sobek', 'epic', gems(25), 0x44c08a),
-  character('anubis', 'epic', gems(30), 0xffd24a),
-  character('robot', 'epic', gems(30), 0x37e6ff),
-  character('kitsune', 'legendary', gems(50), 0xff9a3c),
-  character('phoenix', 'legendary', gems(60), 0xff5a1f),
-  character('dragon', 'legendary', gems(75), 0x35e08a),
-  character('pharaoh', 'legendary', gems(90), 0xffd24a),
+  character('turtle', 'common', coins(HERO_PRICE.common), 0x46b37a),
+  character('penguin', 'common', coins(HERO_PRICE.common), 0x5ab8ff),
+  character('bunny', 'common', coins(HERO_PRICE.common), 0xffb3d1),
+  character('owl', 'common', coins(HERO_PRICE.common), 0xc9935a),
+  character('axolotl', 'common', coins(HERO_PRICE.common), 0xff8fc0),
+  character('fox', 'rare', coins(HERO_PRICE.rare), 0xff7a1f),
+  character('cat', 'rare', coins(HERO_PRICE.rare), 0xffa94d),
+  character('panda', 'rare', coins(HERO_PRICE.rare), 0xe8eef5),
+  character('chameleon', 'rare', coins(HERO_PRICE.rare), 0x5fe06a),
+  character('cobra', 'rare', coins(HERO_PRICE.rare), 0x2fd08a),
+  character('scarab', 'rare', coins(HERO_PRICE.rare), 0x1fc8c8),
+  character('octopus', 'epic', gems(HERO_PRICE.epic), 0xb35cff),
+  character('sobek', 'epic', gems(HERO_PRICE.epic), 0x44c08a),
+  character('lion', 'epic', gems(HERO_PRICE.epic), 0xffb02e),
+  character('unicorn', 'epic', gems(HERO_PRICE.epic), 0xf3b8ff),
+  character('robot', 'epic', gems(HERO_PRICE.epic), 0x37e6ff),
+  character('kitsune', 'epic', gems(HERO_PRICE.epic), 0xff9a3c),
+  character('dragon', 'epic', gems(HERO_PRICE.epic), 0x35e08a),
+  character('phoenix', 'legendary', gems(HERO_PRICE.legendary), 0xff5a1f),
+  character('anubis', 'legendary', gems(HERO_PRICE.legendary), 0xffd24a),
+  character('sphinx', 'legendary', gems(HERO_PRICE.legendary), 0xf2d28a),
+  character('pharaoh', 'legendary', gems(HERO_PRICE.legendary), 0xffd24a),
 ]
 
 /** New patterned frogs (the five original coin skins are upgraded in place). */
@@ -229,10 +239,15 @@ export const BUNDLES: readonly ShopItem[] = [
 export interface MysteryBox {
   /** Base weight per rarity; a rarity with nothing left to win drops out. */
   weights: Partial<Record<Rarity, number>>
-  /** Which currency the pooled items are priced in ('any' = both). */
-  pool: 'coins' | 'any'
 }
 
+/**
+ * Mystery chests: COINS ONLY, by design. Gems may be sold for real money
+ * later, and a gem-priced random box would then be a paid loot box (banned
+ * or legally risky in Belgium, Brazil, Turkey). Chests also never contain a
+ * hero — heroes are always picked and bought deterministically — and only
+ * hold coin-priced cosmetics, so they cannot be a back door to gem items.
+ */
 export const MYSTERY: readonly ShopItem[] = [
   {
     id: 'chest_scarab',
@@ -241,16 +256,16 @@ export const MYSTERY: readonly ShopItem[] = [
     currency: 'coins',
     rarity: 'rare',
     nameKey: 'chest_scarab',
-    mystery: { weights: { common: 70, rare: 27, epic: 3 }, pool: 'coins' },
+    mystery: { weights: { common: 70, rare: 27, epic: 3 } },
   },
   {
     id: 'chest_pharaoh',
     kind: 'mystery',
-    price: 25,
-    currency: 'gems',
-    rarity: 'legendary',
+    price: 5000,
+    currency: 'coins',
+    rarity: 'epic',
     nameKey: 'chest_pharaoh',
-    mystery: { weights: { rare: 45, epic: 42, legendary: 13 }, pool: 'any' },
+    mystery: { weights: { rare: 75, epic: 25 } },
   },
 ]
 
@@ -265,8 +280,9 @@ export function mysteryPool(box: ShopItem, catalog: readonly ShopItem[], owned: 
       item.price > 0 &&
       !have.has(item.id) &&
       item.rarity !== undefined &&
+      item.kind !== 'character' &&
       (m.weights[item.rarity] ?? 0) > 0 &&
-      (m.pool === 'any' || (item.currency ?? 'coins') === 'coins'),
+      (item.currency ?? 'coins') === 'coins',
   )
 }
 

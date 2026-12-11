@@ -6,6 +6,7 @@
  * hue, and keeps the colour-blind symbol on top of the body.
  */
 import { shade, symbolPath, type MarbleSymbol } from './paint'
+import { isExtraSet, paintSetMarble } from './marbles/sets'
 
 const TAU = Math.PI * 2
 
@@ -259,6 +260,8 @@ export function paintStyledMarble(
   symbol: MarbleSymbol,
   style: Exclude<MarbleStyleId, 'classic'>,
 ): void {
+  // v0.7 sets (src/game/marbles/sets.ts) have their own painter.
+  if (isExtraSet(style)) return paintSetMarble(ctx, size, color, symbol, style)
   const R = size / 2
   const r = R - size * 0.025
   ctx.save()

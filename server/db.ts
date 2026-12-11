@@ -132,6 +132,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_public_id ON users(public_id);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS login_hash bytea;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS login_set_at timestamptz;
 
+-- v0.8: shop slots for shot trails and aim-line styles.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_trail text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_aim text;
+
 -- Every manual balance change by an operator, for the record.
 CREATE TABLE IF NOT EXISTS admin_log (
   id         bigserial PRIMARY KEY,
