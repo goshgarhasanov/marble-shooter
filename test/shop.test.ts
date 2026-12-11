@@ -143,3 +143,22 @@ test('the roll follows the published odds and never repeats', () => {
   assert.equal(mysteryOdds(box, FULL_CATALOG, owned).length, 0)
   assert.ok(RARITIES.length === 4)
 })
+
+test('every item name and hero power is translated in all four languages', async () => {
+  const { LOCALES, setLocale, t } = await import('../src/i18n/index')
+  const { hasShopText, shopT } = await import('../src/i18n/shop')
+  for (const locale of LOCALES) {
+    try {
+      setLocale(locale)
+    } catch {
+      // storage may be unavailable under node; the locale is still set
+    }
+    for (const item of FULL_CATALOG) {
+      const name = hasShopText(item.nameKey) ? shopT(item.nameKey) : t(item.nameKey as Parameters<typeof t>[0])
+      assert.ok(name && name.length > 0, `${locale}: no name for ${item.id}`)
+    }
+    for (const p of Object.values(CHARACTER_POWERS)) {
+      assert.ok(hasShopText(`power_${p.id}`) && hasShopText(`power_${p.id}_desc`), `power ${p.id}`)
+    }
+  }
+})

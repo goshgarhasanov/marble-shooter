@@ -18,8 +18,10 @@ import {
   type PowerUp,
   type Vec2,
 } from '../core'
-import { CATALOG, itemById, type ShopItem } from '../core/shop'
-import type { FrogStyleId } from './frogStyles'
+import { CATALOG, itemById } from '../core/shop'
+import { shooterLook } from './characters/shooterTextures'
+import { applyCosmetics } from './cosmetics'
+import { animateMarbles } from './marbles/animate'
 import { sceneName, t } from '../i18n'
 import { levelScene } from '../core/scenes'
 import {
@@ -45,7 +47,6 @@ import { buildLevelPath } from './levelPath'
 import { Shooter } from './Shooter'
 import {
   createAllTextures,
-  createPremiumFrog,
   drawTrackTexture,
   frogCursorCss,
   TEX,
@@ -318,8 +319,9 @@ export class GameScene extends Phaser.Scene {
     // hem kurbağayı hem fare imlecini tek yerden kapsıyor.
     const frogColor = this.frogColor()
     createAllTextures(this, { ...this.theme, frog: frogColor })
-    const premium = this.premiumFrog()
-    const frogTexture = premium ? createPremiumFrog(this, premium.frogStyle as FrogStyleId) : TEX.frogOf(frogColor)
+    const skinId = getEquippedSkin()
+    const look = shooterLook(this, skinId ? itemById(skinId) : undefined, frogColor)
+    const frogTexture = look.key
     buildScenery(this, l, this.levelNumber)
 
     const level = buildLevelPath(this.spec.path, {
@@ -414,7 +416,10 @@ export class GameScene extends Phaser.Scene {
       this.cfg,
       frogTexture,
     )
-    if (premium?.color !== undefined) this.shooter.addAura(premium.color)
+    if (look.aura !== undefined) this.shooter.addAura(look.aura)
+    this.shooter.setBlink(look.blinkKey)
+    applyCosmetics(this, this.shooter)
+    animateMarbles(this)
     // Kurbağaya dokunmak = takas. Mobilde takasın TEK erişilebilir yolu buydu;
     // HUD'daki takas düğmesi de aynı kapıdan geçiyor (bkz. `swapBall`).
     this.shooter.setSwapHandler(() => this.swapBall())
@@ -688,13 +693,6 @@ export class GameScene extends Phaser.Scene {
         ease: 'Sine.easeInOut',
       })
     }
-  }
-
-  /** The equipped skin when it is a premium (material) frog. */
-  private premiumFrog(): ShopItem | undefined {
-    const id = getEquippedSkin()
-    const item = id ? itemById(id) : undefined
-    return item?.frogStyle ? item : undefined
   }
 
   /** Kuşanılmış derinin rengi; deri yoksa bölümün tema kurbağası. */
