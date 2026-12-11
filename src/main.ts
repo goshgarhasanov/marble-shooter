@@ -1,4 +1,7 @@
 import Phaser from 'phaser'
+import '@fontsource/cinzel-decorative/latin-700.css'
+import '@fontsource/cinzel-decorative/latin-900.css'
+import '@fontsource/noto-sans-egyptian-hieroglyphs/egyptian-hieroglyphs-400.css'
 import { createAdProvider, setAdProvider } from './ads'
 import * as net from './net/server'
 import { AboutScene } from './game/AboutScene'
@@ -23,6 +26,17 @@ async function boot(): Promise<void> {
   await ads.init()
   setAdProvider(ads)
   net.boot()
+
+  // Canvas text does not wait for web fonts: load the menu's ancient fonts
+  // first (bounded, so a slow network never blocks the game).
+  await Promise.race([
+    Promise.all([
+      document.fonts.load('900 64px "Cinzel Decorative"'),
+      document.fonts.load('700 32px "Cinzel Decorative"'),
+      document.fonts.load('32px "Noto Sans Egyptian Hieroglyphs"', '𓂀𓋹𓆣'),
+    ]),
+    new Promise((resolve) => setTimeout(resolve, 2500)),
+  ]).catch(() => undefined)
 
   const game = new Phaser.Game({
     type: Phaser.AUTO,

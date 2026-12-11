@@ -212,7 +212,31 @@ export class ProfileScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
       .setDepth(10)
 
-    return [avatar, name, since, idText]
+    const parts: Array<Phaser.GameObjects.Image | Phaser.GameObjects.Text> = [avatar, name, since, idText]
+    if (profile.id) {
+      const id = profile.id
+      const copy = this.add
+        .text(idText.x + idText.width + 10 * ui, idText.y, `⧉ ${t('copy')}`, {
+          fontFamily: FONT,
+          fontSize: `${Math.round(13 * ui)}px`,
+          fontStyle: 'bold',
+          color: '#0b1020',
+          backgroundColor: '#bfe9ff',
+          padding: { x: 8, y: 3 },
+        })
+        .setOrigin(0, 0.5)
+        .setDepth(10)
+        .setInteractive({ useHandCursor: true })
+      copy.on('pointerdown', () => {
+        void copyText(id).then((ok) => {
+          if (!ok) return
+          copy.setText(`✓ ${t('copied')}`).setBackgroundColor('#8dffb0')
+          this.time.delayedCall(1400, () => copy.setText(`⧉ ${t('copy')}`).setBackgroundColor('#bfe9ff'))
+        })
+      })
+      parts.push(copy)
+    }
+    return parts
   }
 
   /** Alt sıra: ad değiştir · sıfırla · geri. */
@@ -273,4 +297,33 @@ export class ProfileScene extends Phaser.Scene {
     // Derinlik 10: süzülen mermerler (derinlik 1) düğmelerin üstüne çiziliyordu.
     return [rename.container, resetBtn.container, back.container].map((c) => c.setDepth(10))
   }
+}
+
+/**
+ * Clipboard with a fallback: `navigator.clipboard` exists only in secure
+ * contexts, and the dev build is often opened over plain http on the LAN.
+ */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // fall through to the legacy path
+  }
+  const area = document.createElement('textarea')
+  area.value = text
+  area.style.position = 'fixed'
+  area.style.opacity = '0'
+  document.body.appendChild(area)
+  area.select()
+  let ok = false
+  try {
+    ok = document.execCommand('copy')
+  } catch {
+    ok = false
+  }
+  area.remove()
+  return ok
 }

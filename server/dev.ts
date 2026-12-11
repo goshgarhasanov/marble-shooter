@@ -7,6 +7,7 @@
  *   VITE_SERVER=1 npm run dev
  */
 import { mkdirSync } from 'node:fs'
+import { networkInterfaces } from 'node:os'
 import { PGlite } from '@electric-sql/pglite'
 import { buildApp } from './app'
 import { migrate, type Db, type Queryable } from './db'
@@ -21,9 +22,19 @@ const db: Db = { ...wrap(pg), tx: (fn) => pg.transaction((tx) => fn(wrap(tx))), 
 await migrate(db)
 
 const app = await buildApp(db, {
-  origin: process.env.SITE_ORIGIN ?? 'http://localhost:5173',
+  // Dev only: the game may be opened as localhost or via this machine's LAN
+  // address (Vite runs with --host, e.g. from a phone).
+  origin: process.env.SITE_ORIGIN?.split(',') ?? devOrigins(5173),
   secureCookies: false,
   trustProxy: '127.0.0.1',
   logger: true,
 })
+function devOrigins(port: number): string[] {
+  const hosts = ['localhost', '127.0.0.1']
+  for (const list of Object.values(networkInterfaces())) {
+    for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal) hosts.push(a.address)
+  }
+  return hosts.map((h) => `http://${h}:${port}`)
+}
+
 await app.listen({ host: '127.0.0.1', port: Number(process.env.PORT ?? 8787) })

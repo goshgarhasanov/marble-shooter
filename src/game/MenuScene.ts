@@ -1,25 +1,23 @@
 import Phaser from 'phaser'
 import { Audio } from '../audio'
-import { BALANCE, LEVEL_COUNT } from '../core'
+import { LEVEL_COUNT } from '../core'
 import { LOCALES, getLocale, setLocale, t } from '../i18n'
 import { claimableCount, dailyAvailable } from '../missions'
 import { getBestScore, getLevelReached, getProfile, isGuest } from '../profile'
 import { coins } from '../wallet'
 import { layoutOf, onResize, type Layout } from './layout'
-import { createAllTextures, drawBackground, TEX, frogCursorCss } from './textures'
+import { ANCIENT_FONT, egyptBackdrop, GLYPH_FONT, GLYPHS } from './egyptMenu'
+import { createAllTextures, TEX, frogCursorCss } from './textures'
 import {
   appear,
-  driftingMarbles,
   fadeInScene,
   FONT,
   makeButton,
   makeLanguageRow,
-  nebula,
   panelTexture,
   PALETTE,
   reducedMotion,
   transitionTo,
-  twinkles,
 } from './ui'
 
 /** Menü girişi. `hero` olan tek satır tam genişlikte durur. */
@@ -37,17 +35,8 @@ export class MenuScene extends Phaser.Scene {
     const l = layoutOf(this)
 
     createAllTextures(this)
-    drawBackground(this, l.w, l.h)
-    nebula(this, l.w, l.h, BALANCE.colors)
-    twinkles(this, l.w, l.h, l.isPortrait ? 20 : 30)
-
-    driftingMarbles(
-      this,
-      (i) => TEX.marble(BALANCE.colors[i % BALANCE.colors.length]),
-      l.isPortrait ? 10 : 14,
-      l.w,
-      l.h,
-    )
+    // Egypt at dusk: pyramids, sphinx, hieroglyph pillars, torches, mummies.
+    egyptBackdrop(this, l.w, l.h, l.ui)
 
     this.input.setDefaultCursor(frogCursorCss(this))
     fadeInScene(this)
@@ -163,27 +152,47 @@ export class MenuScene extends Phaser.Scene {
 
     const title = this.add
       .text(cx, titleY, 'MARBLE', {
-        fontFamily: FONT,
-        fontSize: `${Math.round(86 * l.ui)}px`,
-        fontStyle: 'bold',
-        color: PALETTE.gold,
-        stroke: '#1a1206',
-        strokeThickness: 12 * l.ui,
+        fontFamily: ANCIENT_FONT,
+        fontSize: `${Math.round(84 * l.ui)}px`,
+        fontStyle: '900',
+        color: '#ffd76a',
+        stroke: '#2a1404',
+        strokeThickness: 10 * l.ui,
+      })
+      .setOrigin(0.5)
+      .setDepth(10)
+    // Burnished gold: bright crown, deep amber base.
+    const gold = title.context.createLinearGradient(0, 0, 0, title.height)
+    gold.addColorStop(0.15, '#fff4c2')
+    gold.addColorStop(0.5, '#ffcf4a')
+    gold.addColorStop(0.85, '#b9731c')
+    title.setFill(gold)
+
+    const sub = this.add
+      .text(cx, titleY + 72 * l.ui, 'SHOOTER', {
+        fontFamily: ANCIENT_FONT,
+        fontSize: `${Math.round(46 * l.ui)}px`,
+        fontStyle: '700',
+        color: '#7fe3e8',
+        stroke: '#062226',
+        strokeThickness: 8 * l.ui,
       })
       .setOrigin(0.5)
       .setDepth(10)
 
-    const sub = this.add
-      .text(cx, titleY + 74 * l.ui, 'SHOOTER', {
-        fontFamily: FONT,
-        fontSize: `${Math.round(54 * l.ui)}px`,
-        fontStyle: 'bold',
-        color: PALETTE.text,
-        stroke: '#0b1020',
-        strokeThickness: 9 * l.ui,
+    // A cartouche line of hieroglyphs under the name, slowly glowing.
+    const glyphLine = this.add
+      .text(cx, titleY - 66 * l.ui, [...GLYPHS].slice(0, 11).join(' '), {
+        fontFamily: GLYPH_FONT,
+        fontSize: `${Math.round(24 * l.ui)}px`,
+        color: '#ffd76a',
+        stroke: '#2a1404',
+        strokeThickness: 4 * l.ui,
       })
       .setOrigin(0.5)
       .setDepth(10)
+      .setAlpha(0.85)
+    this.tweens.add({ targets: glyphLine, alpha: 0.45, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
 
     // Nabız tweenleri giriş animasyonu bittikten SONRA başlar; aksi hâlde
     // `appear`in getirdiği alfayı aynı karede geri yazıyorlardı.

@@ -167,6 +167,9 @@ type Dict = {
   marbles_galaxy: string
   gemsEarned: string
   playerId: string
+  copy: string
+  claimAll: string
+  copied: string
   // Daily missions and login calendar ({n} = target)
   missions: string
   missionDone: string
@@ -321,6 +324,9 @@ const STRINGS: Record<Locale, Dict> = {
     marbles_galaxy: 'Galaksi',
     gemsEarned: '+{n} elmas!',
     playerId: 'Oyuncu kimliği',
+    copy: 'Kopyala',
+    copied: 'Kopyalandı!',
+    claimAll: 'HEPSİNİ AL',
     missions: 'GÖREVLER',
     missionDone: 'GÖREV TAMAM',
     claim: 'AL',
@@ -472,6 +478,9 @@ const STRINGS: Record<Locale, Dict> = {
     marbles_galaxy: 'Qalaktika',
     gemsEarned: '+{n} almaz!',
     playerId: 'Oyunçu ID',
+    copy: 'Kopyala',
+    copied: 'Kopyalandı!',
+    claimAll: 'HAMISINI AL',
     missions: 'TAPŞIRIQLAR',
     missionDone: 'TAPŞIRIQ TAMAM',
     claim: 'AL',
@@ -623,6 +632,9 @@ const STRINGS: Record<Locale, Dict> = {
     marbles_galaxy: 'Галактика',
     gemsEarned: '+{n} кристаллов!',
     playerId: 'ID игрока',
+    copy: 'Копировать',
+    copied: 'Скопировано!',
+    claimAll: 'ЗАБРАТЬ ВСЁ',
     missions: 'ЗАДАНИЯ',
     missionDone: 'ЗАДАНИЕ ВЫПОЛНЕНО',
     claim: 'ЗАБРАТЬ',
@@ -774,6 +786,9 @@ const STRINGS: Record<Locale, Dict> = {
     marbles_galaxy: 'Galaxy',
     gemsEarned: '+{n} gems!',
     playerId: 'Player ID',
+    copy: 'Copy',
+    copied: 'Copied!',
+    claimAll: 'CLAIM ALL',
     missions: 'MISSIONS',
     missionDone: 'MISSION DONE',
     claim: 'CLAIM',

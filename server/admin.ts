@@ -8,7 +8,7 @@
  * Local dev:   npm run admin -- show MS-7K3F9QXA      (stop `npm run api:dev` first: PGlite is single-process)
  *
  *   show   <id>                           profile, balance, suspicion
- *   grant  <id> [--coins N] [--gems N]    add (or subtract with negative N) currency
+ *   grant  <id> [--coins N] [--gems N] [--level N]   add currency (negative N subtracts); unlock up to level N
  *   ban    <id> | unban <id>
  *   top    [N]                            richest / most suspicious accounts
  */
@@ -49,7 +49,8 @@ async function main(): Promise<void> {
   try {
     if (cmd === 'show') {
       const { rows } = await db.query(
-        `SELECT public_id, name, coins, gems, level_reached, suspicion, banned, created_at FROM users WHERE public_id = $1`,
+        `SELECT public_id, name, coins, gems, level_reached, suspicion, banned, owned, equipped_skin, equipped_marbles
+         FROM users WHERE public_id = $1`,
         [publicId(args[0])],
       )
       console.table(rows)
@@ -57,18 +58,20 @@ async function main(): Promise<void> {
       const id = publicId(args[0])
       const coins = flag(args, 'coins')
       const gems = flag(args, 'gems')
-      if (!coins && !gems) throw new Error('nothing to grant: use --coins N and/or --gems N')
+      const level = Math.max(0, Math.min(100, flag(args, 'level')))
+      if (!coins && !gems && !level) throw new Error('nothing to grant: use --coins N, --gems N and/or --level N')
       await db.tx(async (q) => {
         const { rows } = await q.query<{ id: string; coins: number; gems: number }>(
-          `UPDATE users SET coins = GREATEST(0, coins + $2), gems = GREATEST(0, gems + $3)
+          `UPDATE users SET coins = GREATEST(0, coins + $2), gems = GREATEST(0, gems + $3),
+             level_reached = GREATEST(level_reached, $4)
            WHERE public_id = $1 RETURNING id, coins, gems`,
-          [id, coins, gems],
+          [id, coins, gems, level],
         )
         if (!rows[0]) throw new Error(`no player ${id}`)
         await q.query(`INSERT INTO admin_log (operator, user_id, action, detail) VALUES ($1, $2, 'grant', $3)`, [
           operator,
           rows[0].id,
-          JSON.stringify({ coins, gems }),
+          JSON.stringify({ coins, gems, level }),
         ])
         console.log(`${id}: coins ${rows[0].coins}, gems ${rows[0].gems}`)
       })

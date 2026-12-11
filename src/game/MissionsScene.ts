@@ -6,6 +6,8 @@ import { t } from '../i18n'
 import {
   allDoneBonusAvailable,
   claimAllDoneBonus,
+  claimableCount,
+  dailyAvailable,
   claimDaily,
   claimMission,
   dailyInfo,
@@ -77,17 +79,46 @@ export class MissionsScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(10)
 
+    // Claim everything ready in one tap: daily reward, finished missions,
+    // then the all-done bonus (it needs the missions claimed first; the
+    // server calls are queued in the same order).
+    const pending = (dailyAvailable() ? 1 : 0) + claimableCount()
+    const btnW = Math.min(l.w * 0.44, 230 * l.ui)
+    const btnGap = 14 * l.ui
     const back = makeButton(
       this,
-      cx,
+      pending ? cx - btnW / 2 - btnGap / 2 : cx,
       l.h - 50 * l.ui,
-      Math.min(l.w * 0.5, 230 * l.ui),
+      btnW,
       54 * l.ui,
       t('back'),
       () => transitionTo(this, 'menu'),
       { fontSize: Math.round(22 * l.ui) },
     )
     back.container.setDepth(10)
+    const bottomButtons = [back.container]
+    if (pending) {
+      const all = makeButton(
+        this,
+        cx + btnW / 2 + btnGap / 2,
+        l.h - 50 * l.ui,
+        btnW,
+        54 * l.ui,
+        `${t('claimAll')} (${pending})`,
+        () => {
+          if (claimDaily() > 0) net.claimDaily()
+          dailyMissions().forEach((m, i) => {
+            if (isDone(m) && !m.claimed && claimMission(i) > 0) net.claimMission(i)
+          })
+          if (claimAllDoneBonus() > 0) net.claimBonus()
+          Audio.get().sfx.win()
+          this.scene.restart()
+        },
+        { fontSize: Math.round(20 * l.ui), accent: 0x30a46c },
+      )
+      all.container.setDepth(10)
+      bottomButtons.push(all.container)
+    }
 
     const top = title.y + 44 * l.ui
     const bottom = back.container.y - 44 * l.ui
@@ -154,7 +185,7 @@ export class MissionsScene extends Phaser.Scene {
 
     appear(this, [title], { delay: 0, dy: -18 })
     appear(this, items, { delay: 80, step: 30, dy: 14 })
-    appear(this, [back.container], { delay: 380, dy: 18 })
+    appear(this, bottomButtons, { delay: 380, dy: 18 })
     onResize(this, () => this.scene.restart())
   }
 

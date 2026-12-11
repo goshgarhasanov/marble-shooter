@@ -26,8 +26,11 @@ import type { Db, Queryable } from './db'
 import { validateRun } from './validate'
 
 export interface Config {
-  /** Exact site origin, e.g. https://marble.example.com. Mutations from other origins are refused. */
-  origin: string
+  /**
+   * Exact site origin, e.g. https://marble.example.com. Mutations from other
+   * origins are refused. A list is accepted for local dev (localhost + LAN IP).
+   */
+  origin: string | readonly string[]
   /** Send cookies with the Secure flag (true in production behind TLS). */
   secureCookies: boolean
   /** Trust X-Forwarded-For from these proxies (nginx on localhost). */
@@ -168,7 +171,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
   app.addHook('onRequest', async (req) => {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return
     const origin = req.headers.origin
-    if (origin !== config.origin) throw new HttpError(403, 'bad_origin')
+    const allowed = typeof config.origin === 'string' ? [config.origin] : config.origin
+    if (!origin || !allowed.includes(origin)) throw new HttpError(403, 'bad_origin')
     if (req.headers['x-requested-with'] !== 'marble') throw new HttpError(403, 'bad_request_header')
   })
 
@@ -524,7 +528,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     })
   })
 
-  app.post('/api/shop/buy', limit(30, '1 minute'), async (req) => {
+  // Generous: boosters are bought in bursts. Each buy is still atomic and paid.
+  app.post('/api/shop/buy', limit(120, '1 minute'), async (req) => {
     const session = await requireUser(req)
     const { itemId } = itemSchema.parse(req.body)
     const item = itemById(itemId)

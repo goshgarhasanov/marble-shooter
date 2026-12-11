@@ -36,7 +36,7 @@ export interface ServerProfile {
 
 let queue: Promise<unknown> = Promise.resolve()
 let sessionReady: Promise<void> | null = null
-let openRun: { id: string; level: number } | null = null
+let openRun: { id: string; level: number; startedAt: number } | null = null
 let lastRunId: string | null = null
 
 function apply(p: ServerProfile | undefined): void {
@@ -87,6 +87,13 @@ function call<T = any>(method: string, path: string, body?: unknown): Promise<T 
         await ensureSession()
         res = await raw(method, path, body)
       }
+      // Rate limited: wait out the window instead of dropping the action
+      // (a dropped purchase made the server profile disagree with the screen).
+      for (let attempt = 0; res.status === 429 && attempt < 4; attempt++) {
+        const wait = Number(res.data?.retryAfterMs) || 1500 * 2 ** attempt
+        await new Promise((resolve) => setTimeout(resolve, Math.min(wait, 20_000)))
+        res = await raw(method, path, body)
+      }
       apply(res.data?.profile)
       return res.status >= 200 && res.status < 300 ? (res.data as T) : null
     } catch {
@@ -125,7 +132,7 @@ export function startRun(level: number, boosters: string[]): void {
   if (!SERVER_MODE) return
   if (openRun && openRun.level === level) return
   void call<{ runId: string }>('POST', '/runs', { level, boosters }).then((r) => {
-    openRun = r ? { id: r.runId, level } : null
+    openRun = r ? { id: r.runId, level, startedAt: performance.now() } : null
   })
 }
 
@@ -150,8 +157,11 @@ export function finishRun(report: RunReport): void {
     openRun = null
     if (!run) return
     lastRunId = run.id
+    // The level may have started before the server registered the run (the
+    // request queue was busy). Never claim more time than the server saw.
+    const capped = { ...report, durationMs: Math.min(report.durationMs, performance.now() - run.startedAt) }
     const clean = Object.fromEntries(
-      Object.entries(report).map(([k, v]) => [k, typeof v === 'number' ? Math.max(0, Math.round(v)) : v]),
+      Object.entries(capped).map(([k, v]) => [k, typeof v === 'number' ? Math.max(0, Math.round(v)) : v]),
     )
     void call('POST', `/runs/${run.id}/finish`, clean)
   })
