@@ -912,3 +912,103 @@ export function setLocale(locale: Locale): void {
 export function t(key: keyof Dict): string {
   return STRINGS[current][key]
 }
+
+// ------------------------------------------------------------ scene names
+
+import type { ArchetypeId } from '../core/scenes'
+
+/** Level scene names, shown under "LEVEL n" in the level intro. */
+const SCENE_NAMES: Record<Locale, Record<ArchetypeId, string>> = {
+  tr: {
+    graveyard: 'MEZARLIK',
+    ruins: 'HARABELER',
+    underwater: 'DENİZ ALTI',
+    volcano: 'YANARDAĞ',
+    castle: 'LANETLİ ŞATO',
+    jungle: 'ORMAN TAPINAĞI',
+    desert: 'PİRAMİTLER',
+    iceCave: 'BUZ MAĞARASI',
+    city: 'GECE ŞEHRİ',
+    mushroom: 'MANTAR ORMANI',
+    skyIslands: 'GÖK ADALARI',
+    reef: 'MERCAN RESİFİ',
+    crystal: 'KRİSTAL MAĞARA',
+    steampunk: 'BUHAR FABRİKASI',
+    sakura: 'KİRAZ BAHÇESİ',
+    tundra: 'KUTUP IŞIKLARI',
+    swamp: 'BATAKLIK',
+    space: 'UZAY İSTASYONU',
+    candy: 'ŞEKER DİYARI',
+    pirate: 'KORSAN KOYU',
+  },
+  az: {
+    graveyard: 'QƏBİRSTANLIQ',
+    ruins: 'XARABALIQLAR',
+    underwater: 'SUALTI',
+    volcano: 'VULKAN',
+    castle: 'LƏNƏTLİ QALA',
+    jungle: 'CƏNGƏLLİK MƏBƏDİ',
+    desert: 'PİRAMİDALAR',
+    iceCave: 'BUZ MAĞARASI',
+    city: 'GECƏ ŞƏHƏRİ',
+    mushroom: 'GÖBƏLƏK MEŞƏSİ',
+    skyIslands: 'SƏMA ADALARI',
+    reef: 'MƏRCAN RİFİ',
+    crystal: 'KRİSTAL MAĞARA',
+    steampunk: 'BUXAR FABRİKİ',
+    sakura: 'ALBALI BAĞI',
+    tundra: 'QÜTB İŞIQLARI',
+    swamp: 'BATAQLIQ',
+    space: 'KOSMİK STANSİYA',
+    candy: 'KONFET DİYARI',
+    pirate: 'PİRAT KÖRFƏZİ',
+  },
+  ru: {
+    graveyard: 'КЛАДБИЩЕ',
+    ruins: 'РУИНЫ',
+    underwater: 'ПОД ВОДОЙ',
+    volcano: 'ВУЛКАН',
+    castle: 'ПРОКЛЯТЫЙ ЗАМОК',
+    jungle: 'ХРАМ В ДЖУНГЛЯХ',
+    desert: 'ПИРАМИДЫ',
+    iceCave: 'ЛЕДЯНАЯ ПЕЩЕРА',
+    city: 'НОЧНОЙ ГОРОД',
+    mushroom: 'ГРИБНОЙ ЛЕС',
+    skyIslands: 'НЕБЕСНЫЕ ОСТРОВА',
+    reef: 'КОРАЛЛОВЫЙ РИФ',
+    crystal: 'ХРУСТАЛЬНАЯ ПЕЩЕРА',
+    steampunk: 'ПАРОВАЯ ФАБРИКА',
+    sakura: 'САД САКУРЫ',
+    tundra: 'СЕВЕРНОЕ СИЯНИЕ',
+    swamp: 'БОЛОТО',
+    space: 'КОСМИЧЕСКАЯ СТАНЦИЯ',
+    candy: 'КОНФЕТНАЯ СТРАНА',
+    pirate: 'ПИРАТСКАЯ БУХТА',
+  },
+  en: {
+    graveyard: 'GRAVEYARD',
+    ruins: 'RUINS',
+    underwater: 'UNDER THE SEA',
+    volcano: 'VOLCANO',
+    castle: 'HAUNTED CASTLE',
+    jungle: 'JUNGLE TEMPLE',
+    desert: 'PYRAMIDS',
+    iceCave: 'ICE CAVE',
+    city: 'NIGHT CITY',
+    mushroom: 'MUSHROOM FOREST',
+    skyIslands: 'SKY ISLANDS',
+    reef: 'CORAL REEF',
+    crystal: 'CRYSTAL CAVE',
+    steampunk: 'STEAM FACTORY',
+    sakura: 'CHERRY GARDEN',
+    tundra: 'NORTHERN LIGHTS',
+    swamp: 'SWAMP',
+    space: 'SPACE STATION',
+    candy: 'CANDY LAND',
+    pirate: 'PIRATE COVE',
+  },
+}
+
+export function sceneName(id: ArchetypeId): string {
+  return SCENE_NAMES[current][id]
+}

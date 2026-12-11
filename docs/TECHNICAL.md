@@ -61,6 +61,41 @@ The shooter is a top-down frog drawn facing up; aiming rotates it. The same
 drawing, tinted very dark, becomes the stone idols in the corners. A smaller
 32 px version is exported as a `data:` URI and set as the CSS cursor.
 
+### Level scenery: one hundred living backgrounds
+
+`src/core/scenes.ts` maps level n to one of 20 scene archetypes (graveyard,
+ruins, under the sea, volcano, ... pirate cove) and one of 5 variants. Level n
+walks the archetypes in order and moves to the next variant every 20 levels,
+so all 100 (archetype, variant) pairs are distinct and neighbouring levels
+never share an archetype (`test/scenes.test.ts`).
+
+`src/game/scenery/` paints each scene on canvas: a far layer (sky, sun or
+moon, distant silhouettes) at half resolution, which gives a soft depth blur
+for a quarter of the memory, and a near layer at full device resolution,
+slightly wider than the screen so it can drift with the pointer (parallax).
+While painting, props record anchors (fire, glow, blink, smoke, gear, kelp,
+beam, waterfall, lava) that `life.ts` brings to life with small cached
+sprites, capped particle emitters and tweens, plus per-variant weather
+(rain, snow, fog, lightning, ash, dust). Reduced motion keeps the glows and
+drops the motion. A radial scrim, scaled by how bright the sky is, darkens
+the play field so the track and marbles stay readable. The track and frog
+palette comes from the measured `theme.ts` palette that suits the scene.
+Painting costs at most ~15 ms per level even at 4K. The previous level's
+layers are evicted, so memory stays flat across 100 levels. Contact sheets
+are in `docs/screenshots/backgrounds/`.
+
+### Level music
+
+`src/audio/levelMusic.ts` composes each level's piece from its scene:
+the archetype sets the style (mode, tempo range, instruments, groove), and
+the variant sets the key, tempo, motif seed and section order. A piece is
+a two-bar motif that repeats and varies over a chord progression, laid out
+in 8-bar A/B/C sections and looping in 62-90 s. `levelSynth.ts` plays the
+score with one or two oscillators per note (tone colour from PeriodicWaves
+built once, filters shared per part), on `Music`'s existing lookahead timer.
+`Music.setLevel(n)` crossfades from the ambient piece to the level piece;
+near the hole, a "hot" drum layer joins and the tempo rises up to 8 %.
+
 ## Audio: everything is synthesised
 
 No audio files either. `src/audio/` builds every sound from oscillators and

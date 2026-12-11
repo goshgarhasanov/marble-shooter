@@ -1,4 +1,6 @@
 import { AudioEngine, envelope } from './AudioEngine'
+import { compose, levelMusicParams } from './levelMusic'
+import { LevelSynth } from './levelSynth'
 
 /**
  * Sakin, üretken (generative) fon müziği. Ses dosyası yok — nota nota
@@ -67,19 +69,31 @@ export class Music {
   private readonly reverb: ConvolverNode
   private readonly dry: GainNode
   private readonly wet: GainNode
+  /** Faders (dry, wet) on the ambient piece, so it can crossfade with level music. */
+  private readonly ambient: [GainNode, GainNode]
+
+  /** The level's own piece while a level is being played (see levelMusic.ts). */
+  private level: LevelSynth | null = null
+  private levelNumber: number | null = null
 
   constructor(private readonly engine: AudioEngine) {
     const ctx = engine.ctx
 
+    this.reverb = this.buildReverb()
+    this.reverb.connect(engine.musicBus)
+
+    // Ambient piece: dry and wet both pass one fader before the buses.
+    this.ambient = [ctx.createGain(), ctx.createGain()]
+    this.ambient[0].connect(engine.musicBus)
+    this.ambient[1].connect(this.reverb)
+
     this.dry = ctx.createGain()
     this.dry.gain.value = 0.8
-    this.dry.connect(engine.musicBus)
+    this.dry.connect(this.ambient[0])
 
-    this.reverb = this.buildReverb()
     this.wet = ctx.createGain()
     this.wet.gain.value = 0.55
-    this.wet.connect(this.reverb)
-    this.reverb.connect(engine.musicBus)
+    this.wet.connect(this.ambient[1])
   }
 
   /**
@@ -131,6 +145,27 @@ export class Music {
     this.intensity = Math.min(Math.max(value, 0), 1)
   }
 
+  /**
+   * Switches to level n's own piece (null = back to the ambient piece),
+   * with a crossfade. The same level again is a no-op, so restarting a
+   * level after losing a life does not restart its music.
+   */
+  setLevel(level: number | null): void {
+    if (level === this.levelNumber) return
+    this.levelNumber = level
+    this.level?.fadeOut()
+    this.level = null
+    const t = this.engine.ctx.currentTime
+    for (const g of this.ambient) {
+      g.gain.cancelScheduledValues(t)
+      g.gain.setValueAtTime(g.gain.value, t)
+      g.gain.linearRampToValueAtTime(level === null ? 1 : 0, t + 1.5)
+    }
+    if (level === null) return
+    this.level = new LevelSynth(this.engine, compose(levelMusicParams(level)), this.engine.musicBus, this.reverb)
+    this.level.fadeIn()
+  }
+
   /** Sekizlik nota süresi. Tempo sabit. */
   private get stepDuration(): number {
     return 60 / BPM / 2
@@ -145,6 +180,11 @@ export class Music {
     // çalar. Geride kaldıysak yeniden senkronla.
     if (this.nextNoteTime < ctx.currentTime) {
       this.nextNoteTime = ctx.currentTime + 0.05
+    }
+
+    if (this.level) {
+      this.level.tick(ctx.currentTime + LOOKAHEAD_S, this.intensity)
+      return
     }
 
     while (this.nextNoteTime < ctx.currentTime + LOOKAHEAD_S) {

@@ -9,7 +9,7 @@ Keep this list in sync. Each finished item = version bump + CHANGELOG + tag.
    - Premium marble sets: pearl, chrome, neon, gem, galaxy, swirl (`src/game/marbleStyles.ts`, paintStyledMarble). DONE painter.
    - Shop: three tabs (boosters / frogs / marbles), premium badge, previews.
    - The server must also handle gems: a `users.gems` column, earning rules, buying with gems, equipping a marble set.
-2. **100 unique, living backgrounds**: the user wants a graveyard with burning flames, ruins, underwater, … with no repeats up to level 100.
+2. **100 unique, living backgrounds** (DONE on feat/backgrounds, with per-level music): the user wants a graveyard with burning flames, ruins, underwater, … with no repeats up to level 100.
    Plan: 20 scene archetypes × 5 variants (time of day / weather / palette / layout seed) = 100.
    - Archetypes: graveyard, ruins, underwater, volcano, haunted castle, jungle temple, desert pyramids, ice cave, night city, mushroom forest, sky islands, coral reef, crystal cave, steampunk factory, cherry-blossom Japan, aurora tundra, swamp, space station, candy land, pirate cove.
    - Each archetype has parallax silhouette layers plus animated life: flames, bubbles, fish, bats, fog, lightning, rain, snow, lava, fireflies, aurora.

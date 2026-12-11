@@ -10,7 +10,6 @@ import {
   levelSpec,
   type LevelSpec,
   type Segment,
-  type ThemeId,
   POWER_UPS,
   POWER_CONFIG,
   scaledConfig,
@@ -21,7 +20,8 @@ import {
 } from '../core'
 import { CATALOG, itemById, type ShopItem } from '../core/shop'
 import type { FrogStyleId } from './frogStyles'
-import { t } from '../i18n'
+import { sceneName, t } from '../i18n'
+import { levelScene } from '../core/scenes'
 import {
   consumeItem,
   getBestScore,
@@ -46,31 +46,13 @@ import { Shooter } from './Shooter'
 import {
   createAllTextures,
   createPremiumFrog,
-  drawBackground,
   drawTrackTexture,
   frogCursorCss,
   TEX,
 } from './textures'
 import { levelTheme, themeOf, type Theme } from './theme'
-import { FONT, twinkles } from './ui'
-import { livelyBackdrop } from './backdrop'
-
-/**
- * Tema kimliğinden çeviri anahtarı. Sözlük tipli olduğu için yeni bir tema
- * eklendiğinde burada karşılığı yoksa derleme hata verir.
- */
-const THEME_TITLES = {
-  temple: 'themeTemple',
-  jungle: 'themeJungle',
-  ice: 'themeIce',
-  volcano: 'themeVolcano',
-  dusk: 'themeDusk',
-  abyss: 'themeAbyss',
-} as const
-
-function themeTitle(id: ThemeId): string {
-  return t(THEME_TITLES[id])
-}
+import { FONT } from './ui'
+import { buildScenery, sceneryTrack } from './scenery'
 
 /** Bölüm tanımı yokken (olmamalı) çökmemek için makul bir varsayılan. */
 const FALLBACK_COLORS = BALANCE.colors.slice(0, 5)
@@ -316,10 +298,20 @@ export class GameScene extends Phaser.Scene {
     this.audio.unlock()
     if (!this.audio.music.isPlaying) this.audio.music.start()
     this.audio.music.setIntensity(0)
+    // Every level has its own piece, in the style of its scene.
+    this.audio.music.setLevel(this.levelNumber)
+    this.events.once('shutdown', () => {
+      // A restart or the next level starts this scene again right away;
+      // only a real exit hands the music back to the ambient piece.
+      window.setTimeout(() => {
+        if (!this.scene.isActive()) this.audio.music.setLevel(null)
+      }, 150)
+    })
 
     // Tema bölümden geliyor: zemin, taş kanal ve kurbağa rengi birlikte
     // değişince aynı mekanik her bölümde yeni bir yer gibi hissettiriyor.
-    this.theme = levelTheme(this.spec.theme, this.levelNumber)
+    // The track palette follows the scene (graveyard, reef, volcano...).
+    this.theme = levelTheme(sceneryTrack(this.levelNumber), this.levelNumber)
 
     // Satın alınmış deri varsa kurbağanın rengini o belirler; yoksa tema.
     // Dokular tema nesnesi üzerinden üretildiği için rengi burada değiştirmek
@@ -328,9 +320,7 @@ export class GameScene extends Phaser.Scene {
     createAllTextures(this, { ...this.theme, frog: frogColor })
     const premium = this.premiumFrog()
     const frogTexture = premium ? createPremiumFrog(this, premium.frogStyle as FrogStyleId) : TEX.frogOf(frogColor)
-    drawBackground(this, l.w, l.h, this.theme)
-    livelyBackdrop(this, l, this.theme)
-    twinkles(this, l.w, l.h, l.isPortrait ? 22 : 34)
+    buildScenery(this, l, this.levelNumber)
 
     const level = buildLevelPath(this.spec.path, {
       cx: l.play.cx,
@@ -499,7 +489,7 @@ export class GameScene extends Phaser.Scene {
         l,
         {
           number: this.levelNumber,
-          title: themeTitle(this.spec.theme),
+          title: sceneName(levelScene(this.levelNumber).archetype),
           note:
             this.levelNumber > 1 && this.spec.colors > levelSpec(this.levelNumber - 1).colors
               ? t('newColor')
