@@ -56,7 +56,9 @@ async function boot(): Promise<void> {
       height: Math.round(window.innerHeight * RS),
       zoom: 1 / RS,
     },
-    render: { antialias: true },
+    // pixelArt defaults to (zoom !== 1) in Phaser 3.90, which forced nearest-neighbour
+    // sampling and pixel snapping on every HiDPI screen. Keep it smooth.
+    render: { antialias: true, pixelArt: false, roundPixels: false },
     // Kullanıcı adı ekranı gerçek bir <input> kullanıyor: mobilde sistem
     // klavyesi, kopyala-yapıştır ve dil desteği ancak böyle çalışır.
     dom: { createContainer: true },

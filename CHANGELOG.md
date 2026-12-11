@@ -2,6 +2,11 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.7.1 — 2026-12-11
+
+- Fixed: on every HiDPI/retina/4K screen Phaser silently switched to pixel-art mode (nearest-neighbour textures, pixel-snapped movement), so marbles looked jagged and stepped. Rendering is now smooth and antialiased.
+- Research docs: economy and heroes, curiosity (EN+RU sources), premium look and feel, market and players (docs/research/).
+
 ## 0.7.0 — 2026-12-11
 
 - Accounts: get a login code on Profile → Account and open the same account on another device with your player ID and that code. Everything comes back: coins, gems, levels, stars, frogs and marble sets (owned and worn), boosters, missions, daily calendar, achievements and name.
