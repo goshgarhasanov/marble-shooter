@@ -15,4 +15,6 @@ export interface PathGeometry {
   pointAt(d: number): Vec2
   /** `d` noktasındaki birim ilerleme yönü. */
   tangentAt(d: number): Vec2
+  /** Distance from a point to the path (optional; Polyline has it). */
+  distanceTo?(p: Vec2, step?: number): number
 }

@@ -7,6 +7,7 @@ import { getBestScore, getLevelReached, getProfile, isGuest } from '../profile'
 import { coins } from '../wallet'
 import { layoutOf, onResize, type Layout } from './layout'
 import { buildLogo, egyptBackdrop, introSlam, plaqueButton, type LogoParts } from './egyptMenu'
+import { addSessionHook } from './sessionHook'
 import { createAllTextures, TEX, frogCursorCss } from './textures'
 import {
   appear,
@@ -125,6 +126,9 @@ export class MenuScene extends Phaser.Scene {
     }
     if (audio.engine.ctx.state === 'running') playTheme()
     else this.input.once('pointerdown', playTheme)
+
+    // End-of-session hook: one concrete open thread (src/game/sessionHook.ts).
+    addSessionHook(this, l)
 
     // Pencere/yön değişince yerleşimi baştan kur.
     onResize(this, () => this.scene.restart())

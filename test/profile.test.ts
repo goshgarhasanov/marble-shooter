@@ -216,3 +216,26 @@ test('kayıt gzip sonrası 10 KB altında kalır', async () => {
   // bütçemiz — sınıra dayanmadan büyümeye yer bırakıyor.
   assert.ok(gz < 10 * 1024, `gzip boyutu ${gz} bayt (ham ${json.length})`)
 })
+
+test('chapter chest opens once, only after the chapter, item then fallback gems', async () => {
+  const profile = await freshProfile()
+  const { chestOf, fallbackGems } = await import('../src/core')
+  profile.createProfile('Tester')
+  assert.equal(profile.openChapterChest(1), null, 'chapter not cleared yet')
+  profile.setLevelReached(31)
+  const coins = profile.getCoins()
+  const gems = profile.getGems()
+  const one = profile.openChapterChest(1)
+  assert.ok(one)
+  assert.equal(profile.getCoins(), coins + chestOf(1).coins)
+  assert.equal(profile.getGems(), gems + chestOf(1).gems)
+  assert.equal(profile.openChapterChest(1), null, 'only once')
+  assert.deepEqual(profile.claimableChests(), [2, 3])
+  // Chapter 3 holds an item; owning it already turns it into gems.
+  const item = chestOf(3).item!
+  profile.grantItem(item)
+  const before = profile.getGems()
+  const three = profile.openChapterChest(3)
+  assert.equal(three?.itemGranted, undefined)
+  assert.equal(profile.getGems(), before + chestOf(3).gems + fallbackGems(item))
+})

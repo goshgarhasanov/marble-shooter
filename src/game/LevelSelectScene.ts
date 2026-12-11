@@ -1,10 +1,25 @@
 import Phaser from 'phaser'
-import { BALANCE, LEVEL_COUNT, LEVELS_PER_PAGE, levelSpec, type ThemeId } from '../core'
+import {
+  BALANCE,
+  LEVEL_COUNT,
+  LEVELS_PER_PAGE,
+  chapterComplete,
+  chapterLevels,
+  fragmentsOf,
+  GREAT_TABLET,
+  greatTabletPieces,
+  itemById,
+  levelSpec,
+  upcomingNovelties,
+} from '../core'
 import { t } from '../i18n'
-import { getLevelReached, getLevelStars } from '../profile'
+import { chapterName, chapterSecret, mechanicName, tv } from '../i18n/variety'
+import { showStory } from './StoryPanels'
+import * as net from '../net/server'
+import { getLevelReached, getLevelStars, isChestOpened, openChapterChest } from '../profile'
+import { MECHANIC_COLOR, chestTexture, mechanicIcon } from './mechanicArt'
 import { layoutOf, onResize, type Layout } from './layout'
 import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
-import { themeOf } from './theme'
 import {
   appear,
   fadeInScene,
@@ -19,6 +34,15 @@ import {
 } from './ui'
 
 /**
+ * World map: ten chapters of the tomb, one per page.
+ *
+ * Each page is a winding trail of ten level nodes ending at the chapter
+ * chest. Nodes show their mechanic (icon), boss levels are larger, cleared
+ * nodes carry their stars and the trail is gilded up to the player. Above
+ * the trail: the chapter's name, its star count and the hieroglyph tablet,
+ * one fragment per cleared level — a complete tablet reveals its line and
+ * unseals the chest (rewards mirrored on the server).
+ *
  * Bölüm haritası.
  *
  * "Oyna" düğmesi oyuncuyu doğrudan sıradaki bölüme atıyordu; nerede olduğunu,
@@ -30,19 +54,8 @@ import {
  * arrows to move between pages.
  */
 
-/** Kutucuklar arası boşluk (ölçeklenmemiş). */
-const TILE_GAP = 12
-/** Yıldız satırının kutucuk içindeki payı. */
-const STAR_SIZE = 15
-
-const THEME_KEY: Record<ThemeId, Parameters<typeof t>[0]> = {
-  temple: 'themeTemple',
-  jungle: 'themeJungle',
-  ice: 'themeIce',
-  volcano: 'themeVolcano',
-  dusk: 'themeDusk',
-  abyss: 'themeAbyss',
-}
+/** Star size under a map node (unscaled). */
+const STAR_SIZE = 13
 
 /**
  * Yıldız dokusu. Metin karakteri (★) yazı tipine göre bazen kutu olarak
@@ -113,7 +126,7 @@ function lockTexture(scene: Phaser.Scene, key: string, size: number): void {
 }
 
 export class LevelSelectScene extends Phaser.Scene {
-  /** Görüntülenen tur (0 tabanlı). Turlar arası gezinmede korunur. */
+  /** Görüntülenen kısım (0 tabanlı). Kısımlar arası gezinmede korunur. */
   private lap = 0
   /** Kilitli kutucuğa basınca çıkan açıklama. */
   private hint?: Phaser.GameObjects.Text
@@ -125,9 +138,9 @@ export class LevelSelectScene extends Phaser.Scene {
 
   init(data: { lap?: number } = {}): void {
     const maxLap = Math.ceil(LEVEL_COUNT / LEVELS_PER_PAGE) - 1
-    // Ekrana ilk girişte oyuncunun BULUNDUĞU tur açılır; ok tuşlarıyla
-    // gezinirken sahne yeniden kurulduğunda seçilen tur korunur.
-    this.lap = Phaser.Math.Clamp(data.lap ?? this.maxLap(), 0, maxLap)
+    // Ekrana ilk girişte oyuncunun BULUNDUĞU kısım açılır — ya da açılmayı
+    // bekleyen bir sandık varsa onun kısmı.
+    this.lap = Phaser.Math.Clamp(data.lap ?? this.defaultLap(), 0, maxLap)
   }
 
   create(): void {
@@ -145,9 +158,9 @@ export class LevelSelectScene extends Phaser.Scene {
     const back = makeButton(
       this,
       cx,
-      l.h - 46 * l.ui,
+      l.h - 40 * l.ui,
       Math.min(l.w * 0.5, 230 * l.ui),
-      52 * l.ui,
+      48 * l.ui,
       t('back'),
       () => transitionTo(this, 'menu'),
       { fontSize: Math.round(20 * l.ui), accent: PALETTE.borderInt },
@@ -155,29 +168,33 @@ export class LevelSelectScene extends Phaser.Scene {
     back.container.setDepth(10)
 
     const header = this.buildHeader(l, cx)
-    const tiles = this.buildGrid(l, header.bottom, back.container.y - 74 * l.ui)
+    const nodes = this.buildMap(l, header.bottom, back.container.y - 40 * l.ui)
 
-    // Kilitli kutucuk açıklaması: sabit bir yer tutar, boşken görünmez.
     this.hint = this.add
-      .text(cx, back.container.y - 46 * l.ui, '', {
+      .text(cx, back.container.y - 38 * l.ui, '', {
         fontFamily: FONT,
         fontSize: `${Math.round(16 * l.ui)}px`,
         color: PALETTE.muted,
       })
       .setOrigin(0.5)
       .setAlpha(0)
-      .setDepth(10)
+      .setDepth(12)
 
     appear(this, header.parts, { delay: 0, step: 50, dy: -18 })
-    // Kutucuklar hızlı ve kısa adımlarla düşer: on iki öğe için 70 ms'lik
-    // menü temposu ekranı bir saniye boyunca kurulur hâlde bırakıyordu.
-    appear(this, tiles, { delay: 140, step: 22, dy: 16, duration: 260 })
+    appear(this, nodes, { delay: 140, step: 30, dy: 16, duration: 260 })
     appear(this, [back.container], { delay: 460, dy: 18 })
 
     onResize(this, () => this.scene.restart({ lap: this.lap }))
   }
 
-  /** Oyuncunun ulaştığı en yüksek tur (0 tabanlı). */
+  /** The chapter to open on: an unopened chest first, else where the player is. */
+  private defaultLap(): number {
+    const reached = this.reached()
+    for (let c = 1; c <= 10; c++) if (chapterComplete(c, reached) && !isChestOpened(c)) return c - 1
+    return this.maxLap()
+  }
+
+  /** Oyuncunun ulaştığı en yüksek kısım (0 tabanlı). */
   private maxLap(): number {
     return Math.floor((Math.min(this.reached(), LEVEL_COUNT) - 1) / LEVELS_PER_PAGE)
   }
@@ -191,90 +208,155 @@ export class LevelSelectScene extends Phaser.Scene {
     return Phaser.Math.Clamp(getLevelStars(level), 0, 3)
   }
 
-  /** Başlık + ilerleme rozetleri + tur okları. Alt kenarını da döndürür. */
+  /** Chapter title, progress badges, page arrows and the tablet. */
   private buildHeader(
     l: Layout,
     cx: number,
-  ): { parts: Array<Phaser.GameObjects.Text | Phaser.GameObjects.Container>; bottom: number } {
-    const top = l.h * 0.045
-    const parts: Array<Phaser.GameObjects.Text | Phaser.GameObjects.Container> = []
+  ): { parts: Array<Phaser.GameObjects.Text | Phaser.GameObjects.Container | Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle | Phaser.GameObjects.Arc>; bottom: number } {
+    const top = l.h * 0.035
+    const ui = l.ui
+    const chapter = this.lap + 1
+    const parts: Array<Phaser.GameObjects.Text | Phaser.GameObjects.Container | Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle | Phaser.GameObjects.Arc> = []
+    const reached = this.reached()
+    const unlocked = reached >= chapterLevels(chapter).first
+    const playerChapter = Math.floor((Math.min(reached, LEVEL_COUNT) - 1) / LEVELS_PER_PAGE) + 1
+    // The next chapter shows its name as a silhouette; beyond it, sealed stone.
+    const isNext = !unlocked && chapter === playerChapter + 1
 
-    const title = this.add
-      .text(cx, top + 22 * l.ui, t('levels'), {
+    const kicker = this.add
+      .text(cx, top + 12 * ui, tv('chapterN', { n: chapter }), {
         fontFamily: FONT,
-        fontSize: `${Math.round(38 * l.ui)}px`,
+        fontSize: `${Math.round(16 * ui)}px`,
         fontStyle: 'bold',
-        color: PALETTE.gold,
-        stroke: '#1a1206',
-        strokeThickness: 7 * l.ui,
+        color: PALETTE.muted,
       })
       .setOrigin(0.5)
       .setDepth(10)
-    parts.push(title)
+    const title = this.add
+      .text(cx, top + 40 * ui, unlocked || isNext ? chapterName(chapter).toUpperCase() : tv('lockedChapter').toUpperCase(), {
+        fontFamily: FONT,
+        fontSize: `${Math.round(30 * ui)}px`,
+        fontStyle: 'bold',
+        color: unlocked ? PALETTE.gold : isNext ? '#4a5470' : PALETTE.dim,
+        stroke: '#1a1206',
+        strokeThickness: 7 * ui,
+      })
+      .setOrigin(0.5)
+      .setDepth(10)
+    if (title.width > l.w * 0.7) title.setScale((l.w * 0.7) / title.width)
+    parts.push(kicker, title)
 
-    // --- İlerleme özeti ---
-    // "Kaç bölüm açıldı" ve "kaç yıldız toplandı" ayrı iki rozet: tek satırda
-    // birleştirilince hangi sayının neyi saydığı okunmuyordu.
-    // Badges count the whole game: levels cleared out of 100, stars out of 300.
-    const cleared = Phaser.Math.Clamp(this.reached() - 1, 0, LEVEL_COUNT)
+    // Page arrows beside the title.
+    const maxLap = Math.ceil(LEVEL_COUNT / LEVELS_PER_PAGE) - 1
+    const arrowX = Math.min(l.w * 0.42, Math.max(title.displayWidth / 2 + 40 * ui, 150 * ui))
+    parts.push(
+      this.lapArrow(cx - arrowX, title.y, '<', ui, this.lap > 0, () => this.scene.restart({ lap: this.lap - 1 })),
+      this.lapArrow(cx + arrowX, title.y, '>', ui, this.lap < maxLap, () => this.scene.restart({ lap: this.lap + 1 })),
+    )
+
+    // Badges: this chapter's stars, and the whole game's progress.
+    const { first, last } = chapterLevels(chapter)
+    let chapterStars = 0
+    for (let i = first; i <= last; i++) chapterStars += this.starsOf(i)
     let stars = 0
     for (let i = 1; i <= LEVEL_COUNT; i++) stars += this.starsOf(i)
+    const cleared = Phaser.Math.Clamp(reached - 1, 0, LEVEL_COUNT)
 
-    const rowY = top + 62 * l.ui
-    const starKey = `lvl_star_on_${Math.round(20 * l.ui)}`
-    starTexture(this, starKey, Math.round(20 * l.ui), PALETTE.gold)
+    const rowY = top + 74 * ui
+    const starKey = `lvl_star_on_${Math.round(18 * ui)}`
+    starTexture(this, starKey, Math.round(18 * ui), PALETTE.gold)
+    const b1 = this.summaryBadge(0, 0, `${chapterStars}/30`, starKey, ui)
+    const b2 = this.summaryBadge(0, 0, `${cleared}/${LEVEL_COUNT}  ·  ★ ${stars}/${LEVEL_COUNT * 3}`, null, ui)
+    const gap = 10 * ui
+    const totalW = b1.width + b2.width + gap
+    b1.container.setPosition(cx - totalW / 2 + b1.width / 2, rowY)
+    b2.container.setPosition(cx + totalW / 2 - b2.width / 2, rowY)
+    parts.push(b1.container, b2.container)
 
-    const levelBadge = this.summaryBadge(
-      0,
-      0,
-      `${cleared}/${LEVEL_COUNT}`,
-      null,
-      l.ui,
-    )
-    const starBadge = this.summaryBadge(
-      0,
-      0,
-      `${stars}/${LEVEL_COUNT * 3}`,
-      starKey,
-      l.ui,
-    )
+    // Hieroglyph tablet: one fragment per cleared level of this chapter.
+    const found = fragmentsOf(chapter, reached)
+    const segW = Math.min(26 * ui, (l.w * 0.7) / 12)
+    const segGap = 4 * ui
+    const tabW = segW * 10 + segGap * 9
+    const tabY = rowY + 32 * ui
+    for (let i = 0; i < 10; i++) {
+      const r = this.add
+        .rectangle(cx - tabW / 2 + i * (segW + segGap), tabY, segW, 14 * ui, i < found ? 0xf5c531 : 0x2f3d59)
+        .setOrigin(0, 0.5)
+        .setStrokeStyle(1, 0x000000, 0.7)
+        .setDepth(10)
+      parts.push(r)
+    }
+    const line = this.add
+      .text(
+        cx,
+        tabY + 14 * ui,
+        found >= 10
+          ? `“${chapterSecret(chapter)}”`
+          : unlocked
+            ? `${tv('fragment', { n: found })}  ·  ???`
+            : tv('breakSeal', { n: chapter - 1 }),
+        {
+        fontFamily: FONT,
+        fontSize: `${Math.round(14 * ui)}px`,
+        fontStyle: found >= 10 ? 'italic' : 'bold',
+        color: found >= 10 ? '#ffe7a8' : PALETTE.muted,
+        align: 'center',
+        wordWrap: { width: Math.min(l.w * 0.9, 640 * ui) },
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(10)
+    parts.push(line)
 
-    const gap = 12 * l.ui
-    const totalW = levelBadge.width + starBadge.width + gap
-    levelBadge.container.setPosition(cx - totalW / 2 + levelBadge.width / 2, rowY)
-    starBadge.container.setPosition(cx + totalW / 2 - starBadge.width / 2, rowY)
-    parts.push(levelBadge.container, starBadge.container)
-
-    // --- Page navigation ---
-    // Every page can be browsed, locked ones included, so the player can see
-    // how far the hundred levels go.
-    const maxLap = Math.ceil(LEVEL_COUNT / LEVELS_PER_PAGE) - 1
-    {
-      const first = this.lap * LEVELS_PER_PAGE + 1
-      const last = Math.min(first + LEVELS_PER_PAGE - 1, LEVEL_COUNT)
-      const badge = this.add
-        .text(cx, rowY + 34 * l.ui, `${first} – ${last}`, {
+    // Replay the chapter's story beat once its tablet is complete.
+    if (found >= 10) {
+      const story = this.add
+        .text(cx + Math.min(l.w * 0.45, line.width / 2 + 50 * ui), line.y + line.height / 2, `📜 ${tv('story')}`, {
           fontFamily: FONT,
-          fontSize: `${Math.round(17 * l.ui)}px`,
+          fontSize: `${Math.round(14 * ui)}px`,
           fontStyle: 'bold',
-          color: PALETTE.text,
+          color: '#2b1a08',
+          backgroundColor: '#e8d5a3',
+          padding: { x: 6, y: 3 },
         })
         .setOrigin(0.5)
-        .setDepth(10)
-      parts.push(badge)
-
-      const arrowX = Math.min(badge.width / 2 + 28 * l.ui, l.w * 0.3)
-      parts.push(
-        this.lapArrow(cx - arrowX, badge.y, '<', l.ui, this.lap > 0, () =>
-          this.scene.restart({ lap: this.lap - 1 }),
-        ),
-        this.lapArrow(cx + arrowX, badge.y, '>', l.ui, this.lap < maxLap, () =>
-          this.scene.restart({ lap: this.lap + 1 }),
-        ),
-      )
-
-      return { parts, bottom: badge.y + 22 * l.ui }
+        .setDepth(11)
+        .setInteractive({ useHandCursor: true })
+      story.on('pointerdown', () => showStory(this, l, chapter, () => undefined))
+      parts.push(story)
     }
+
+    // Chapter strip: all ten chapters at a glance. Done = gold, current =
+    // lit, next = dark silhouette, beyond = sealed stone (no name).
+    const stripY = line.y + line.height + 18 * ui
+    const r = 9 * ui
+    const stripW = 10 * r * 2 + 9 * 8 * ui
+    for (let c = 1; c <= 10; c++) {
+      const done = chapterComplete(c, reached)
+      const cur = c === playerChapter && !done
+      const next = c === playerChapter + 1
+      const x = cx - stripW / 2 + r + (c - 1) * (r * 2 + 8 * ui)
+      const dot = this.add
+        .circle(x, stripY, c === chapter ? r * 1.25 : r, done ? 0xf5c531 : cur ? 0x30a46c : next ? 0x1c2233 : 0x3a3f4a)
+        .setStrokeStyle(2, c === chapter ? 0xffffff : 0x000000, 0.8)
+        .setDepth(10)
+        .setInteractive({ useHandCursor: true })
+      dot.on('pointerdown', () => this.scene.restart({ lap: c - 1 }))
+      parts.push(dot)
+    }
+    const great = this.add
+      .text(cx + stripW / 2 + 14 * ui, stripY, tv('greatTablet', { n: greatTabletPieces(reached), m: GREAT_TABLET }), {
+        fontFamily: FONT,
+        fontSize: `${Math.round(13 * ui)}px`,
+        fontStyle: 'bold',
+        color: '#ffd27a',
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(10)
+    if (great.x + great.width > l.w - 6) great.setOrigin(0.5, 0).setPosition(cx, stripY + r + 4 * ui)
+    parts.push(great)
+
+    return { parts, bottom: Math.max(stripY + r, great.y + (great.originY === 0 ? great.height : great.height / 2)) + 8 * ui }
   }
 
   /** "7/12" gibi tek bakışta okunan rozet; istenirse başında bir simge. */
@@ -288,16 +370,16 @@ export class LevelSelectScene extends Phaser.Scene {
     const text = this.add
       .text(0, 0, value, {
         fontFamily: FONT,
-        fontSize: `${Math.round(20 * ui)}px`,
+        fontSize: `${Math.round(17 * ui)}px`,
         fontStyle: 'bold',
         color: PALETTE.gold,
       })
       .setOrigin(0, 0.5)
 
-    const iconW = iconKey ? 24 * ui : 0
-    const padX = 16 * ui
+    const iconW = iconKey ? 22 * ui : 0
+    const padX = 14 * ui
     const w = Math.round(text.width + iconW + padX * 2)
-    const h = Math.round(34 * ui)
+    const h = Math.round(30 * ui)
 
     const key = `lvl_sum_${w}x${h}`
     panelTexture(this, key, w, h, PALETTE.goldInt, { radius: Math.round(10 * ui), alpha: 0.9 })
@@ -307,9 +389,7 @@ export class LevelSelectScene extends Phaser.Scene {
 
     let cursor = -w / 2 + padX
     if (iconKey) {
-      children.push(
-        this.add.image(cursor + 10 * ui, 0, iconKey).setDisplaySize(19 * ui, 19 * ui),
-      )
+      children.push(this.add.image(cursor + 9 * ui, 0, iconKey).setDisplaySize(17 * ui, 17 * ui))
       cursor += iconW
     }
     text.setPosition(cursor, 0)
@@ -318,7 +398,7 @@ export class LevelSelectScene extends Phaser.Scene {
     return { container: this.add.container(x, y, children).setDepth(10), width: w }
   }
 
-  /** Tur değiştirme oku. Sınırdaysa sönük ve tıklanamaz. */
+  /** Kısım değiştirme oku. Sınırdaysa sönük ve tıklanamaz. */
   private lapArrow(
     x: number,
     y: number,
@@ -327,7 +407,7 @@ export class LevelSelectScene extends Phaser.Scene {
     enabled: boolean,
     onClick: () => void,
   ): Phaser.GameObjects.Container {
-    const size = Math.round(34 * ui)
+    const size = Math.round(38 * ui)
     const key = `lvl_arrow_${size}`
     panelTexture(this, key, size, size, PALETTE.borderInt, { radius: Math.round(9 * ui) })
 
@@ -335,7 +415,7 @@ export class LevelSelectScene extends Phaser.Scene {
     const text = this.add
       .text(0, -1, glyph, {
         fontFamily: FONT,
-        fontSize: `${Math.round(20 * ui)}px`,
+        fontSize: `${Math.round(22 * ui)}px`,
         fontStyle: 'bold',
         color: enabled ? PALETTE.text : PALETTE.dim,
       })
@@ -354,193 +434,263 @@ export class LevelSelectScene extends Phaser.Scene {
     return container
   }
 
-  /** Lays out one page of level tiles. */
-  private buildGrid(l: Layout, top: number, bottom: number): Phaser.GameObjects.Container[] {
-    const cols = l.isPortrait || l.w < 720 ? 3 : 4
-    const count = Math.min(LEVELS_PER_PAGE, LEVEL_COUNT - this.lap * LEVELS_PER_PAGE)
-    const rows = Math.ceil(LEVELS_PER_PAGE / cols)
+  /**
+   * The chapter trail: ten nodes on a winding path, then the chest.
+   * Landscape winds left→right, portrait top→bottom.
+   */
+  private buildMap(l: Layout, top: number, bottom: number): Array<Phaser.GameObjects.Container | Phaser.GameObjects.Graphics> {
+    const ui = l.ui
+    const chapter = this.lap + 1
+    const { first } = chapterLevels(chapter)
+    const reached = this.reached()
+    const W = Math.min(l.w * 0.9, 980 * ui)
+    const H = Math.max(120 * ui, bottom - top)
+    const cx = l.w / 2
+    const cy = top + H / 2
+    const portrait = l.isPortrait || W < H
 
-    const gap = TILE_GAP * l.ui
-    const availW = Math.min(l.w * 0.94, 760 * l.ui)
-    const availH = bottom - top
-
-    // Kutucuk kare yerine hafif dikey: rakam, tema adı ve yıldız satırı alt
-    // alta giriyor. Genişlik ve yükseklikten hangisi darsa o belirliyor.
-    const tw = (availW - gap * (cols - 1)) / cols
-    const th = Math.min((availH - gap * (rows - 1)) / rows, tw * 1.18)
-
-    const gridW = tw * cols + gap * (cols - 1)
-    const gridH = th * rows + gap * (rows - 1)
-    const startX = l.w / 2 - gridW / 2 + tw / 2
-    const startY = top + Math.max(0, (availH - gridH) / 2) + th / 2
-
-    const tiles: Phaser.GameObjects.Container[] = []
-    for (let i = 0; i < count; i++) {
-      const col = i % cols
-      const row = Math.floor(i / cols)
-      tiles.push(
-        this.buildTile(
-          this.lap * LEVELS_PER_PAGE + i + 1,
-          startX + col * (tw + gap),
-          startY + row * (th + gap),
-          tw,
-          th,
-          l.ui,
-        ),
-      )
+    // Node positions along a sine trail (11 stops: ten levels + the chest).
+    const stops: Array<{ x: number; y: number }> = []
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10
+      if (portrait) {
+        const y = top + H * 0.06 + t * H * 0.86
+        stops.push({ x: cx + Math.sin(t * Math.PI * 2.5) * W * 0.3, y })
+      } else {
+        const x = cx - W / 2 + W * 0.05 + t * W * 0.9
+        stops.push({ x, y: cy + Math.sin(t * Math.PI * 2.5 + 0.4) * H * 0.3 })
+      }
     }
-    return tiles
+    const step = Math.hypot(stops[1].x - stops[0].x, stops[1].y - stops[0].y)
+    const node = Phaser.Math.Clamp(step * 0.62, 34 * ui, 78 * ui)
+
+    // Trail: gold where the player has been, dotted grey ahead.
+    const trail = this.add.graphics().setDepth(9)
+    for (let i = 0; i < 10; i++) {
+      const a = stops[i]
+      const b = stops[i + 1]
+      const done = first + i < reached
+      const dots = Math.max(3, Math.floor(Math.hypot(b.x - a.x, b.y - a.y) / (9 * ui)))
+      trail.fillStyle(done ? 0xf5c531 : 0x6a7ea6, done ? 0.95 : 0.5)
+      for (let k = 1; k < dots; k++) {
+        const f = k / dots
+        trail.fillCircle(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, (done ? 3.2 : 2.4) * ui)
+      }
+    }
+
+    const out: Array<Phaser.GameObjects.Container | Phaser.GameObjects.Graphics> = [trail]
+    for (let i = 0; i < 10; i++) out.push(this.buildNode(first + i, stops[i].x, stops[i].y, node, ui))
+    out.push(this.buildChest(chapter, stops[10].x, stops[10].y, node * 1.25, ui))
+    return out
   }
 
-  /** Tek bölüm kutucuğu: numara, tema, yıldızlar, kilit. */
-  private buildTile(
-    level: number,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    ui: number,
-  ): Phaser.GameObjects.Container {
+  /** One level node: number, mechanic badge, stars, lock, frog marker. */
+  private buildNode(level: number, x: number, y: number, size: number, ui: number): Phaser.GameObjects.Container {
     const spec = levelSpec(level)
-    const theme = themeOf(spec.theme)
-    const locked = level > this.reached()
+    const reached = this.reached()
+    const locked = level > reached
+    const current = level === Math.min(reached, LEVEL_COUNT)
+    const boss = spec.rules.bossHp > 0
+    const d = boss ? size * 1.22 : size
     const stars = locked ? 0 : this.starsOf(level)
+    const main = spec.mechanics[0]
+    const accent = locked ? PALETTE.borderInt : boss ? 0xe5484d : main ? MECHANIC_COLOR[main] : PALETTE.goldInt
 
-    // Kilitli kutucuk temanın rengini almıyor: açık bölümler renkleriyle
-    // birbirinden ayrılırken kilitliler tek tip gri bir duvar olarak okunmalı.
-    const accent = locked ? PALETTE.borderInt : theme.accent
-    const key = `lvl_tile_${Math.round(w)}x${Math.round(h)}_${accent.toString(16)}`
-    panelTexture(this, key, w, h, accent, { radius: Math.round(14 * ui) })
-
-    const bg = this.add.image(0, 0, key)
-    // Kilitli zemin bir ton daha karanlık: on iki kutucuk arasında AÇIK
-    // olanlar öne çıkmalı. (Container alfası KULLANILMIYOR — giriş animasyonu
-    // alfayı 1'e çekiyor ve sönüklüğü geri alıyordu.)
-    if (locked) bg.setTint(0x8f9ab2)
-    const children: Phaser.GameObjects.GameObject[] = [bg]
-
-    // Açık kutucukta temanın rengi zeminde de hissedilsin — sadece kenar
-    // çizgisi renkliyse ızgara uzaktan tek renk görünüyordu.
+    const children: Phaser.GameObjects.GameObject[] = []
+    const disc = this.add.circle(0, 0, d / 2, locked ? 0x1c2436 : 0x162038, 0.95).setStrokeStyle(Math.max(2, 3 * ui), accent, locked ? 0.6 : 1)
+    children.push(disc)
     if (!locked) {
-      children.push(
-        this.add
-          .image(0, -h * 0.06, TEX.glow)
-          .setDisplaySize(w * 0.9, h * 0.7)
-          .setTint(theme.accent)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setAlpha(0.1),
-      )
+      children.push(this.add.circle(0, 0, d * 0.38, accent, 0.16))
     }
-
-    // Numara kilitli kutucukta da duruyor: "hangi bölüm kilitli" sorusunun
-    // cevabı kilit simgesinde yok. Kilit, numaranın üstüne binmeyecek şekilde
-    // köşede küçük bir rozet olarak oturuyor.
-    children.push(
-      this.add
-        .text(0, -h * 0.14, `${level}`, {
-          fontFamily: FONT,
-          fontSize: `${Math.round(Math.min(w, h) * 0.4)}px`,
-          fontStyle: 'bold',
-          color: locked ? PALETTE.dim : PALETTE.text,
-          stroke: '#0a0f1c',
-          strokeThickness: 4,
-        })
-        .setOrigin(0.5),
-    )
-
-    if (locked) {
-      const lockSize = Math.round(Math.min(w, h) * 0.26)
-      const lockKey = `lvl_lock_${lockSize}`
-      lockTexture(this, lockKey, lockSize)
-      children.push(
-        this.add.image(w / 2 - lockSize * 0.6, -h / 2 + lockSize * 0.62, lockKey).setAlpha(0.9),
-      )
-    }
-
-    // Tema adı: bölümün numarası değil, NEREYE gidildiği merak uyandırır.
-    const name = this.add
-      .text(0, h * 0.16, t(THEME_KEY[spec.theme]), {
+    const label = this.add
+      .text(0, 0, `${level}`, {
         fontFamily: FONT,
-        fontSize: `${Math.round(Math.max(11, w * 0.11))}px`,
-        color: locked ? PALETTE.dim : PALETTE.muted,
+        fontSize: `${Math.round(d * 0.36)}px`,
         fontStyle: 'bold',
+        color: locked ? PALETTE.dim : PALETTE.text,
+        stroke: '#0a0f1c',
+        strokeThickness: 4,
       })
       .setOrigin(0.5)
-    // Uzun çeviriler ("ALACAKARANLIK") kutucuktan taşıyordu; kırpmaktansa küçült.
-    if (name.width > w - 12) name.setScale((w - 12) / name.width)
-    children.push(name)
+    children.push(label)
 
-    // --- Yıldız satırı ---
-    const ss = Math.max(11, Math.round(STAR_SIZE * ui))
+    // F2: ahead of the player only the next two novelties are marked, with
+    // a "?" — something new waits there, not what. Played levels show
+    // their mechanics openly.
+    const teased = locked && upcomingNovelties(reached, 2).includes(level)
+    if (teased) {
+      children.push(this.add.circle(d * 0.36, -d * 0.36, d * 0.22, 0xf5d90a).setStrokeStyle(2, 0x000000, 0.8))
+      children.push(
+        this.add
+          .text(d * 0.36, -d * 0.36, '?', { fontFamily: FONT, fontSize: `${Math.round(d * 0.3)}px`, fontStyle: 'bold', color: '#0b0f1a' })
+          .setOrigin(0.5),
+      )
+    }
+    if (main && !locked) {
+      const iconD = d * (boss ? 0.5 : 0.44)
+      const icon = this.add.image(d * 0.36, -d * 0.36, mechanicIcon(this, boss ? 'boss' : main, 64)).setDisplaySize(iconD, iconD)
+      children.push(icon)
+      if (spec.intro) {
+        children.push(
+          this.add
+            .text(-d * 0.42, -d * 0.48, tv('newMechanic'), {
+              fontFamily: FONT,
+              fontSize: `${Math.round(11 * ui)}px`,
+              fontStyle: 'bold',
+              color: '#0b0f1a',
+              backgroundColor: '#f5d90a',
+              padding: { x: 3, y: 1 },
+            })
+            .setOrigin(0.5),
+        )
+      }
+    }
+    if (locked) {
+      const lockSize = Math.round(d * 0.3)
+      const lockKey = `lvl_lock_${lockSize}`
+      lockTexture(this, lockKey, lockSize)
+      children.push(this.add.image(-d * 0.34, d * 0.32, lockKey).setAlpha(0.85))
+    }
+
+    // Stars under the node.
+    const ss = Math.max(10, Math.round(STAR_SIZE * ui))
     const onKey = `lvl_star_on_${ss}`
     const offKey = `lvl_star_off_${ss}`
     starTexture(this, onKey, ss, PALETTE.gold)
     starTexture(this, offKey, ss, 'rgba(255,255,255,0.16)')
+    if (!locked) {
+      for (let i = 0; i < 3; i++) {
+        const star = this.add.image((i - 1) * ss * 1.1, d / 2 + ss * 0.55, i < stars ? onKey : offKey).setDisplaySize(ss, ss)
+        children.push(star)
+        if (i < stars && !reducedMotion()) {
+          star.setScale(0)
+          this.tweens.add({ targets: star, scale: ss / star.width, duration: 240, delay: 300 + (level % 10) * 40 + i * 80, ease: 'Back.easeOut' })
+        }
+      }
+    }
 
-    const starGap = ss * 1.15
-    for (let i = 0; i < 3; i++) {
-      const star = this.add
-        .image((i - 1) * starGap, h * 0.35, i < stars ? onKey : offKey)
-        .setDisplaySize(ss, ss)
-      children.push(star)
-
-      // Kazanılmış yıldızlar sırayla "basılır": ilerleme ödül gibi görünsün.
-      if (i < stars && !reducedMotion()) {
-        star.setScale(0)
-        this.tweens.add({
-          targets: star,
-          scale: 1,
-          duration: 260,
-          delay: 320 + level * 18 + i * 90,
-          ease: 'Back.easeOut',
-        })
+    // The player's frog waits on the current node.
+    if (current) {
+      const marker = this.add.image(0, -d * 0.78, TEX.frog).setDisplaySize(d * 0.62, d * 0.62)
+      children.push(marker)
+      if (!reducedMotion()) {
+        this.tweens.add({ targets: marker, y: marker.y - 6 * ui, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
+        const ring = this.add.circle(0, 0, d / 2, accent, 0).setStrokeStyle(3 * ui, accent, 0.9)
+        children.push(ring)
+        this.tweens.add({ targets: ring, scale: 1.35, alpha: 0, duration: 1100, repeat: -1 })
       }
     }
 
     const container = this.add.container(x, y, children).setDepth(10)
-
-    // Girdi ayrı bir Zone'da: ölçeklenen container'ın isabet testi bozuluyor
-    // (bkz. ui.ts/makeButton).
-    const zone = this.add.zone(0, 0, w, h).setInteractive({ useHandCursor: true })
+    const zone = this.add.zone(0, 0, d * 1.1, d * 1.1).setInteractive({ useHandCursor: true })
     container.add(zone)
-
-    const visual = children.filter(
-      (c): c is Phaser.GameObjects.Image | Phaser.GameObjects.Text =>
-        c instanceof Phaser.GameObjects.Image || c instanceof Phaser.GameObjects.Text,
-    )
-
     zone.on('pointerover', () => {
-      this.tweens.add({ targets: visual, scale: 1.05, duration: 130, ease: 'Back.easeOut' })
-      if (!locked) bg.setTint(0xffffff)
+      this.tweens.add({ targets: container, scale: 1.08, duration: 120, ease: 'Back.easeOut' })
+      if (!locked && spec.mechanics.length) this.say(spec.mechanics.map(mechanicName).join(' + '))
+      else if (teased) this.say(tv('somethingNew'))
     })
-    zone.on('pointerout', () => {
-      this.tweens.add({ targets: visual, scale: 1, duration: 140 })
-      if (!locked) bg.clearTint()
-    })
+    zone.on('pointerout', () => this.tweens.add({ targets: container, scale: 1, duration: 130 }))
     zone.on('pointerdown', () => {
       if (locked) {
-        this.rejectLocked(container)
+        this.rejectLocked(container, t('levelLocked'))
         return
       }
       transitionTo(this, 'game', { fresh: true, level })
     })
-
     return container
   }
 
-  /** Kilitli kutucuk: sarsıl ve NEDEN kilitli olduğunu söyle. */
-  private rejectLocked(tile: Phaser.GameObjects.Container): void {
-    const hint = this.hint
-    if (hint) {
-      hint.setText(t('levelLocked'))
-      this.tweens.killTweensOf(hint)
-      this.tweens.add({ targets: hint, alpha: 1, duration: 120 })
-      this.hintTimer?.remove()
-      this.hintTimer = this.time.delayedCall(2200, () => {
-        this.tweens.add({ targets: hint, alpha: 0, duration: 260 })
-      })
+  /** The chapter chest: sealed, ready (shakes, OPEN), or opened. */
+  private buildChest(chapter: number, x: number, y: number, size: number, ui: number): Phaser.GameObjects.Container {
+    const ready = chapterComplete(chapter, this.reached())
+    const opened = isChestOpened(chapter)
+    const img = this.add.image(0, 0, chestTexture(this, opened)).setDisplaySize(size, size)
+    const children: Phaser.GameObjects.GameObject[] = []
+    if (ready && !opened) {
+      const glow = this.add.image(0, 0, TEX.glow).setDisplaySize(size * 2, size * 2).setTint(0xf5c531).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.5)
+      children.push(glow)
+      if (!reducedMotion()) this.tweens.add({ targets: glow, alpha: 0.2, duration: 700, yoyo: true, repeat: -1 })
     }
+    children.push(img)
+    if (!ready) img.setTint(0x6a6a7a)
+    const caption = this.add
+      .text(0, size * 0.62, ready ? (opened ? tv('chestOpened') : tv('openChest')) : '?', {
+        fontFamily: FONT,
+        fontSize: `${Math.round(15 * ui)}px`,
+        fontStyle: 'bold',
+        color: ready && !opened ? '#0b0f1a' : PALETTE.muted,
+        backgroundColor: ready && !opened ? '#f5d90a' : undefined,
+        padding: { x: 6, y: 2 },
+      })
+      .setOrigin(0.5, 0)
+    children.push(caption)
+    const container = this.add.container(x, y, children).setDepth(10)
+    if (ready && !opened && !reducedMotion()) {
+      this.tweens.add({ targets: img, angle: { from: -7, to: 7 }, duration: 140, yoyo: true, repeat: -1, repeatDelay: 1100 })
+    }
+    const zone = this.add.zone(0, 0, size * 1.2, size * 1.4).setInteractive({ useHandCursor: true })
+    container.add(zone)
+    zone.on('pointerdown', () => {
+      if (!ready) return this.rejectLocked(container, tv('chestSealed'))
+      if (opened) return
+      const got = openChapterChest(chapter)
+      if (!got) return
+      net.claimChest(chapter)
+      this.showTreasure(got)
+    })
+    return container
+  }
 
+  /** Reward reveal: the chest's hidden contents, then the page refreshes. */
+  private showTreasure(got: { coins: number; gems: number; itemGranted?: string }): void {
+    const l = layoutOf(this)
+    const ui = l.ui
+    const cx = l.w / 2
+    const cy = l.h / 2
+    const w = Math.min(l.w * 0.8, 420 * ui)
+    const h = 250 * ui
+    const key = `treasure_${Math.round(w)}x${Math.round(h)}`
+    panelTexture(this, key, w, h, 0xf5c531, { radius: Math.round(20 * ui) })
+    const dim = this.add.rectangle(0, 0, l.w, l.h, 0x05070d, 0.75).setOrigin(0).setInteractive()
+    const panel = this.add.image(cx, cy, key)
+    const chest = this.add.image(cx, cy - h * 0.25, chestTexture(this, true)).setDisplaySize(90 * ui, 90 * ui)
+    const title = this.add
+      .text(cx, cy - h * 0.02, tv('treasure'), { fontFamily: FONT, fontSize: `${Math.round(30 * ui)}px`, fontStyle: 'bold', color: PALETTE.gold, stroke: '#000', strokeThickness: 6 })
+      .setOrigin(0.5)
+    const item = got.itemGranted ? itemById(got.itemGranted) : undefined
+    const lines = [`+${got.coins} 🪙`, `+${got.gems} 💎`]
+    if (item) lines.push(`★ ${t(item.nameKey as Parameters<typeof t>[0]) ?? item.id}`)
+    const body = this.add
+      .text(cx, cy + h * 0.16, lines.join('    '), { fontFamily: FONT, fontSize: `${Math.round(20 * ui)}px`, fontStyle: 'bold', color: '#ffffff', align: 'center', wordWrap: { width: w * 0.9 } })
+      .setOrigin(0.5)
+    const root = this.add.container(0, 0, [dim, panel, chest, title, body]).setDepth(40)
+    if (!reducedMotion()) {
+      chest.setScale(0.2)
+      this.tweens.add({ targets: chest, scale: (90 * ui) / chest.width, duration: 520, ease: 'Back.easeOut' })
+      title.setScale(0.5)
+      this.tweens.add({ targets: title, scale: 1, duration: 420, delay: 200, ease: 'Back.easeOut' })
+    }
+    dim.once('pointerdown', () => {
+      root.destroy()
+      this.scene.restart({ lap: this.lap })
+    })
+  }
+
+  private say(text: string): void {
+    const hint = this.hint
+    if (!hint) return
+    hint.setText(text)
+    this.tweens.killTweensOf(hint)
+    this.tweens.add({ targets: hint, alpha: 1, duration: 120 })
+    this.hintTimer?.remove()
+    this.hintTimer = this.time.delayedCall(2200, () => {
+      this.tweens.add({ targets: hint, alpha: 0, duration: 260 })
+    })
+  }
+
+  /** Kilitli düğüm: sarsıl ve NEDEN kilitli olduğunu söyle. */
+  private rejectLocked(tile: Phaser.GameObjects.Container, why: string): void {
+    this.say(why)
     if (reducedMotion()) return
     const x0 = tile.x
     this.tweens.killTweensOf(tile)

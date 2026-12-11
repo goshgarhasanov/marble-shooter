@@ -324,3 +324,43 @@ export function fromCurve(curve: Phaser.Curves.Path, samples = 720): LevelPath {
   const points = curve.getPoints(samples).map((p) => ({ x: p.x, y: p.y }))
   return build(points)
 }
+
+/**
+ * Twin-track levels: two spirals side by side (landscape) or one above the
+ * other (portrait), each ending in its own hole, with the frog in the gap
+ * between them. `gap` is the clearance kept free around the frog.
+ *
+ * The second spiral turns the other way, so the board reads as a mirrored
+ * pair rather than a copy.
+ */
+export function buildTwinPaths(o: PathOptions, gap: number): [LevelPath, LevelPath] {
+  const halfW = o.outer * o.squash
+  const halfH = o.outer
+  const wide = halfW >= halfH
+  const make = (side: -1 | 1): LevelPath => {
+    let cx = o.cx
+    let cy = o.cy
+    let rx: number
+    let ry: number
+    if (wide) {
+      rx = (halfW - gap / 2) / 2
+      ry = halfH
+      cx = o.cx + side * (gap / 2 + rx)
+    } else {
+      rx = halfW
+      ry = (halfH - gap / 2) / 2
+      cy = o.cy + side * (gap / 2 + ry)
+    }
+    const outer = ry
+    const squash = rx / ry
+    const turns = 1.7
+    const inner = outer * 0.34
+    const raw = sample(RAW, (t) => {
+      const angle = side * (t * Math.PI * 2 * turns) - Math.PI / 2
+      const radius = outer + (inner - outer) * t
+      return { x: cx + Math.cos(angle) * radius * squash, y: cy + Math.sin(angle) * radius }
+    })
+    return build(resample(raw, Math.round(STEPS * 0.7)))
+  }
+  return [make(-1), make(1)]
+}

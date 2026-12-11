@@ -19,7 +19,7 @@ import cookie from '@fastify/cookie'
 import helmet from '@fastify/helmet'
 import rateLimit from '@fastify/rate-limit'
 import { z } from 'zod'
-import { BALANCE, CATALOG, FULL_CATALOG, LEVEL_COUNT, isPremium, itemById, rollMystery, starsFor } from '../src/core'
+import { BALANCE, CATALOG, CHAPTER_COUNT, FULL_CATALOG, LEVEL_COUNT, chapterComplete, chestOf, fallbackGems, isPremium, itemById, rollMystery, starsFor } from '../src/core'
 import { ALL_DONE_BONUS, advance, dailyReward, missionsFor, type MissionDef } from '../src/core/missions'
 import { newlyUnlocked, type Achievement } from '../src/core/achievements'
 import type { Db, Queryable } from './db'
@@ -171,6 +171,7 @@ const OWNABLE = new Set(['frogSkin', 'character', 'marbleSet', 'trail', 'aimStyl
 const uuidParam = z.object({ id: z.uuid() }).strict()
 const indexParam = z.object({ index: z.coerce.number().int().min(0).max(9) }).strict()
 const levelParam = z.object({ level: z.coerce.number().int().min(1).max(LEVEL_COUNT) }).strict()
+const chapterParam = z.object({ chapter: z.coerce.number().int().min(1).max(CHAPTER_COUNT) }).strict()
 
 class HttpError extends Error {
   constructor(
@@ -308,6 +309,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       [userId],
     )
     const ach = await q.query<{ id: string }>('SELECT id FROM achievements WHERE user_id = $1', [userId])
+    const chests = await q.query<{ chapter: number }>('SELECT chapter FROM chapter_chests WHERE user_id = $1 ORDER BY chapter', [userId])
     const claims = daily.rows[0]?.claims ?? 0
     const claimedToday = daily.rows[0]?.last_day === dayOf(now())
     return {
@@ -332,6 +334,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       missions: { day: missions.day, list: missions.state, bonusClaimed: missions.bonusClaimed },
       daily: { ...dailyReward(claimedToday ? claims - 1 : claims), claimedToday },
       achievements: ach.rows.map((r) => r.id),
+      chests: chests.rows.map((r) => r.chapter),
     }
   }
 
@@ -798,6 +801,38 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       await addCoins(q, user.id, coins)
       if (slot === 7) await q.query('UPDATE users SET gems = gems + $2 WHERE id = $1', [user.id, GEMS.dailyDay7])
       return { coins, profile: await profile(q, user.id) }
+    })
+  })
+
+  /**
+   * Chapter chest: opens once the chapter's ten levels are cleared. The
+   * contents are fixed per chapter (src/core/chapters.ts) and paid here,
+   * exactly once per account (primary key on user + chapter).
+   */
+  app.post('/api/chapters/:chapter/claim', limit(20, '1 minute'), async (req) => {
+    const session = await requireUser(req)
+    const { chapter } = chapterParam.parse(req.params)
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      if (!chapterComplete(chapter, user.level_reached)) throw new HttpError(409, 'chapter_incomplete')
+      const { rows } = await q.query(
+        'INSERT INTO chapter_chests (user_id, chapter) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING chapter',
+        [user.id, chapter],
+      )
+      if (!rows[0]) throw new HttpError(409, 'already_claimed')
+      const chest = chestOf(chapter)
+      let gems = chest.gems
+      let item: string | undefined
+      if (chest.item) {
+        if (user.owned.includes(chest.item)) gems += fallbackGems(chest.item)
+        else {
+          item = chest.item
+          await q.query('UPDATE users SET owned = array_append(owned, $2) WHERE id = $1', [user.id, item])
+        }
+      }
+      await addCoins(q, user.id, chest.coins)
+      await q.query('UPDATE users SET gems = gems + $2 WHERE id = $1', [user.id, gems])
+      return { coins: chest.coins, gems, item, profile: await profile(q, user.id) }
     })
   })
 

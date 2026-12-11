@@ -1,6 +1,10 @@
 /**
  * The validator against REAL play: these runs were recorded from the actual
- * game (perfect-aim bot and human-model bot, 2026-12-09). An honest run must
+ * game (perfect-aim bot and human-model bot, 2026-12-12, after the level
+ * variety rules: ice, shot limit, boss, timer, stone, tide, twin tracks,
+ * chameleon). Not included: a clear after a lost life (the server clock
+ * spans every life of the attempt), and two perfect-bot clears at four
+ * shots a second, faster than any human. An honest run must
  * never be rejected — if a balance change breaks this, the bounds in
  * server/validate.ts need new data, not a weaker test.
  */
@@ -9,17 +13,23 @@ import assert from 'node:assert/strict'
 import { validateRun, type RunSubmission } from '../server/validate'
 
 const REAL_RUNS: Array<RunSubmission & { level: number; seconds: number }> = [
-  {level: 1, seconds: 36.0, cleared: true, levelScore: 6750, shots: 14, ballsPopped: 48, longestCombo: 5, longestStreak: 1, powerUpsUsed: 3, coinsCollected: 0, gapShots: 4, durationMs: 36000},
-  {level: 5, seconds: 61.1, cleared: true, levelScore: 5270, shots: 68, ballsPopped: 75, longestCombo: 3, longestStreak: 2, powerUpsUsed: 5, coinsCollected: 0, gapShots: 0, durationMs: 61100},
-  {level: 10, seconds: 36.1, cleared: true, levelScore: 5430, shots: 36, ballsPopped: 51, longestCombo: 5, longestStreak: 2, powerUpsUsed: 3, coinsCollected: 0, gapShots: 1, durationMs: 36100},
-  {level: 20, seconds: 55.6, cleared: true, levelScore: 6375, shots: 57, ballsPopped: 78, longestCombo: 3, longestStreak: 3, powerUpsUsed: 4, coinsCollected: 0, gapShots: 2, durationMs: 55600},
-  {level: 40, seconds: 69.1, cleared: true, levelScore: 7825, shots: 46, ballsPopped: 74, longestCombo: 6, longestStreak: 2, powerUpsUsed: 4, coinsCollected: 0, gapShots: 1, durationMs: 69100},
-  {level: 1, seconds: 55.2, cleared: true, levelScore: 7095, shots: 27, ballsPopped: 54, longestCombo: 5, longestStreak: 3, powerUpsUsed: 3, coinsCollected: 1, gapShots: 5, durationMs: 55200},
-  {level: 5, seconds: 51.8, cleared: true, levelScore: 5480, shots: 38, ballsPopped: 65, longestCombo: 3, longestStreak: 2, powerUpsUsed: 3, coinsCollected: 0, gapShots: 4, durationMs: 51800},
-  {level: 10, seconds: 65.7, cleared: true, levelScore: 5930, shots: 33, ballsPopped: 61, longestCombo: 4, longestStreak: 2, powerUpsUsed: 5, coinsCollected: 2, gapShots: 1, durationMs: 65700},
-  {level: 20, seconds: 84.3, cleared: true, levelScore: 7130, shots: 68, ballsPopped: 95, longestCombo: 6, longestStreak: 3, powerUpsUsed: 5, coinsCollected: 0, gapShots: 0, durationMs: 84300},
-  {level: 40, seconds: 155.7, cleared: true, levelScore: 15420, shots: 143, ballsPopped: 167, longestCombo: 5, longestStreak: 3, powerUpsUsed: 11, coinsCollected: 2, gapShots: 25, durationMs: 155700},
-  {level: 60, seconds: 78.4, cleared: true, levelScore: 9540, shots: 65, ballsPopped: 76, longestCombo: 3, longestStreak: 2, powerUpsUsed: 4, coinsCollected: 0, gapShots: 20, durationMs: 78400},
+  {level: 3, seconds: 28.4, cleared: true, levelScore: 4955, shots: 21, ballsPopped: 31, longestCombo: 5, longestStreak: 1, powerUpsUsed: 1, coinsCollected: 0, gapShots: 1, durationMs: 28368},
+  {level: 10, seconds: 34.5, cleared: true, levelScore: 4440, shots: 38, ballsPopped: 67, longestCombo: 4, longestStreak: 2, powerUpsUsed: 1, coinsCollected: 1, gapShots: 1, durationMs: 34493},
+  {level: 13, seconds: 45.5, cleared: true, levelScore: 5890, shots: 55, ballsPopped: 61, longestCombo: 2, longestStreak: 3, powerUpsUsed: 4, coinsCollected: 1, gapShots: 6, durationMs: 45456},
+  {level: 16, seconds: 143.6, cleared: true, levelScore: 11835, shots: 177, ballsPopped: 177, longestCombo: 4, longestStreak: 3, powerUpsUsed: 2, coinsCollected: 4, gapShots: 16, durationMs: 143611},
+  {level: 23, seconds: 149.2, cleared: true, levelScore: 14315, shots: 192, ballsPopped: 211, longestCombo: 4, longestStreak: 3, powerUpsUsed: 6, coinsCollected: 4, gapShots: 21, durationMs: 149230},
+  {level: 27, seconds: 43.2, cleared: true, levelScore: 5140, shots: 51, ballsPopped: 97, longestCombo: 3, longestStreak: 4, powerUpsUsed: 1, coinsCollected: 0, gapShots: 7, durationMs: 43198},
+  {level: 36, seconds: 70.8, cleared: true, levelScore: 12540, shots: 86, ballsPopped: 99, longestCombo: 4, longestStreak: 4, powerUpsUsed: 5, coinsCollected: 0, gapShots: 27, durationMs: 70797},
+  {level: 50, seconds: 34.2, cleared: true, levelScore: 4545, shots: 37, ballsPopped: 102, longestCombo: 3, longestStreak: 3, powerUpsUsed: 1, coinsCollected: 0, gapShots: 6, durationMs: 34210},
+  {level: 70, seconds: 83.0, cleared: true, levelScore: 11140, shots: 96, ballsPopped: 159, longestCombo: 4, longestStreak: 2, powerUpsUsed: 2, coinsCollected: 3, gapShots: 16, durationMs: 82951},
+  {level: 3, seconds: 53.6, cleared: true, levelScore: 11785, shots: 62, ballsPopped: 82, longestCombo: 8, longestStreak: 3, powerUpsUsed: 3, coinsCollected: 1, gapShots: 8, durationMs: 53631},
+  {level: 10, seconds: 25.2, cleared: true, levelScore: 4875, shots: 48, ballsPopped: 59, longestCombo: 5, longestStreak: 2, powerUpsUsed: 0, coinsCollected: 0, gapShots: 1, durationMs: 25156},
+  {level: 13, seconds: 43.4, cleared: true, levelScore: 10545, shots: 61, ballsPopped: 76, longestCombo: 7, longestStreak: 2, powerUpsUsed: 3, coinsCollected: 0, gapShots: 9, durationMs: 43442},
+  {level: 27, seconds: 42.8, cleared: true, levelScore: 7435, shots: 84, ballsPopped: 96, longestCombo: 4, longestStreak: 4, powerUpsUsed: 3, coinsCollected: 1, gapShots: 10, durationMs: 42825},
+  {level: 36, seconds: 34.0, cleared: true, levelScore: 9250, shots: 54, ballsPopped: 68, longestCombo: 5, longestStreak: 2, powerUpsUsed: 2, coinsCollected: 0, gapShots: 13, durationMs: 33957},
+  {level: 50, seconds: 34.1, cleared: true, levelScore: 6590, shots: 58, ballsPopped: 93, longestCombo: 4, longestStreak: 3, powerUpsUsed: 0, coinsCollected: 0, gapShots: 10, durationMs: 34102},
+  {level: 70, seconds: 50.1, cleared: true, levelScore: 14235, shots: 96, ballsPopped: 106, longestCombo: 9, longestStreak: 2, powerUpsUsed: 4, coinsCollected: 1, gapShots: 10, durationMs: 50134},
+  {level: 100, seconds: 65.4, cleared: true, levelScore: 13605, shots: 125, ballsPopped: 159, longestCombo: 9, longestStreak: 3, powerUpsUsed: 4, coinsCollected: 2, gapShots: 8, durationMs: 65412},
 ]
 
 test('every recorded honest run is accepted', () => {

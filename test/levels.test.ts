@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BALANCE } from '../src/core/balance'
-import { LEVEL_COUNT, levelSpec, starsFor } from '../src/core/levels'
+import { LEVEL_COUNT, baseSpec, levelSpec, starsFor } from '../src/core/levels'
 
 /**
  * Zorluk eğrisi elle yazıldığı için kolayca bozulabilir: bir bölümün hızını
@@ -26,10 +26,12 @@ test('there are exactly 100 levels', () => {
   assert.equal(levelSpec(500).number, 100)
 })
 
-test('every level is harder than the one before', () => {
+test('the base curve: every level is harder than the one before', () => {
+  // Special rules (teaching levels, chapter openers, timed levels) ease the
+  // effective numbers on purpose — a sawtooth; the base curve never does.
   for (let n = 2; n <= LEVEL_COUNT; n++) {
-    const prev = levelSpec(n - 1)
-    const cur = levelSpec(n)
+    const prev = baseSpec(n - 1)
+    const cur = baseSpec(n)
     assert.ok(cur.speed > prev.speed, `level ${n}: speed did not rise`)
     assert.ok(cur.balls > prev.balls, `level ${n}: marble count did not rise`)
     assert.ok(cur.meterTarget > prev.meterTarget, `level ${n}: meter target did not rise`)
@@ -67,10 +69,12 @@ test('geçersiz bölüm numarası ilk bölüme düşer', () => {
  */
 
 test('par atış sayısı her bölümde ULAŞILABİLİR', () => {
-  for (const n of [1, 2, 7, 50, LEVEL_COUNT]) {
+  for (const n of [1, 2, 7, 10, 13, 50, LEVEL_COUNT]) {
     const spec = levelSpec(n)
     // Bir atış zincirden en iyi ihtimalle `ballsPerShot` top eksiltir.
-    const minimum = Math.ceil(spec.balls / BALANCE.stars.ballsPerShot)
+    // On a boss level the boss falls after `bossHp` pops.
+    const needed = spec.rules.bossHp > 0 ? spec.rules.bossHp : spec.balls
+    const minimum = Math.ceil(needed / BALANCE.stars.ballsPerShot)
     const msg = `${n}. bölümde par imkânsız: ${spec.parShots} < ${minimum}`
     assert.ok(spec.parShots >= minimum, msg)
     assert.ok(spec.parShots < spec.balls, `${n}. bölümde par gereksiz cömert`)
@@ -99,10 +103,10 @@ test('bitirilen bölüm par çok aşılsa bile 1 yıldızın altına düşmez', 
   assert.equal(starsFor(5, par * 10, true), 1)
 })
 
-test('par bölüm zorlaştıkça artar', () => {
+test('par bölüm zorlaştıkça artar (base curve)', () => {
   for (let n = 2; n <= LEVEL_COUNT; n++) {
     assert.ok(
-      levelSpec(n).parShots >= levelSpec(n - 1).parShots,
+      baseSpec(n).parShots >= baseSpec(n - 1).parShots,
       `${n}. bölümde par düştü — daha çok top, daha az atış olmaz`,
     )
   }

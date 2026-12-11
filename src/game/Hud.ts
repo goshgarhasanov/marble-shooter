@@ -1166,6 +1166,13 @@ export class Hud {
     // Bölüm kazanıldıysa aynı düğme "sonraki bölüm" olur: geri çağrı aynı,
     // değişen sadece oyuncuya vaat edilen şey.
     this.retryButton.setLabel(kind === 'win' ? t('nextLevel') : t('retry'))
+    // After a win "Next" is the default move: bigger, with a slow pulse.
+    const next = this.retryButton.container
+    this.scene.tweens.killTweensOf(next)
+    next.setScale(kind === 'win' ? 1.12 : 1)
+    if (kind === 'win' && !this.reduced) {
+      this.scene.tweens.add({ targets: next, scale: 1.18, duration: 700, delay: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
+    }
 
     this.overlayTitle.setText(kind === 'lose' ? t('gameOver') : t('levelClear'))
     this.overlayTitle.setColor(kind === 'lose' ? PALETTE.red : PALETTE.gold)

@@ -9,7 +9,7 @@ import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../server/app'
 import { migrate, type Db, type Queryable } from '../server/db'
 import { feedSeconds, maxCoins } from '../server/validate'
-import { BALANCE, FULL_CATALOG, itemById, levelSpec } from '../src/core'
+import { BALANCE, FULL_CATALOG, MECHANIC_INTRO, RULES, chestOf, fallbackGems, itemById, levelSpec } from '../src/core'
 
 const ORIGIN = 'https://marble.test'
 
@@ -128,8 +128,9 @@ describe('honest play still works', () => {
     assert.ok(res.body.profile.coins >= clearBase + clearPerLevel + coinPerPickup)
   })
 
-  test('fastest honest clear of every 10th level is accepted', async () => {
-    for (const level of [1, 10, 20, 50, 75, 100]) {
+  test('fastest honest clear across the game is accepted', async () => {
+    // Boss levels (every 10th) have their own test below.
+    for (const level of [1, 11, 21, 51, 75, 99]) {
       await pg.exec('TRUNCATE users CASCADE')
       const p = await newPlayer()
       await setReached(level)
@@ -316,11 +317,37 @@ describe('progress cheats', () => {
 
   test('clear without filling the meter needs the full feed time', async () => {
     const p = await newPlayer()
-    await setReached(100)
-    const early = await playLevel(p, 100, feedSeconds(100) - 5, { levelScore: 2000 })
+    await setReached(99)
+    const early = await playLevel(p, 99, feedSeconds(99) - 5, { levelScore: 2000 })
     assert.equal(early.body.accepted, false)
-    const late = await playLevel(p, 100, feedSeconds(100) + 5, { levelScore: 2000 })
+    const late = await playLevel(p, 99, feedSeconds(99) + 5, { levelScore: 2000 })
     assert.equal(late.body.accepted, true)
+  })
+
+  test('boss level: cleared only with the boss brought down, never too fast', async () => {
+    const p = await newPlayer()
+    await setReached(100)
+    const hp = levelSpec(100).rules.bossHp
+    // The boss falls before the chain runs out and before the meter is full.
+    const ok = await playLevel(p, 100, 70, { levelScore: 3000, ballsPopped: hp + 20, shots: 70 })
+    assert.equal(ok.body.accepted, true)
+    const weak = await playLevel(p, 100, 70, { levelScore: 3000, ballsPopped: hp - 1, shots: 70 })
+    assert.equal(weak.body.accepted, false)
+    const fast = await playLevel(p, 100, 10, { levelScore: 3000, ballsPopped: hp + 20, shots: 30 })
+    assert.equal(fast.body.accepted, false)
+  })
+
+  test('shot-limited level: more shots than the limit is a forgery', async () => {
+    const p = await newPlayer()
+    const lv = MECHANIC_INTRO.shots
+    await setReached(lv)
+    const limit = levelSpec(lv).rules.shotLimit
+    assert.ok(limit > 0)
+    const over = await playLevel(p, lv, 90, { shots: limit + RULES.continueShots + 1, longestStreak: 3 })
+    assert.equal(over.body.accepted, false)
+    // A rewarded continue adds a few shots.
+    const fine = await playLevel(p, lv, 90, { shots: limit + RULES.continueShots, longestStreak: 3 })
+    assert.equal(fine.body.accepted, true)
   })
 
   test('client-claimed duration longer than server time is rejected', async () => {
@@ -887,5 +914,49 @@ describe('shop v0.8: characters, bundles, cosmetics, mystery chests', () => {
     const u = await user()
     assert.equal(u.coins, 0)
     assert.equal(u.owned.length, 1)
+  })
+})
+
+describe('chapter chests', () => {
+  test('a chest opens only after its chapter is cleared, exactly once', async () => {
+    const p = await newPlayer()
+    await setReached(10)
+    const early = await p.call('POST', '/api/chapters/1/claim')
+    assert.equal(early.status, 409)
+
+    await setReached(11)
+    const before = await coins()
+    const open = await p.call('POST', '/api/chapters/1/claim')
+    assert.equal(open.status, 200)
+    assert.equal(open.body.coins, chestOf(1).coins)
+    assert.equal((await coins()) - before, chestOf(1).coins)
+    assert.deepEqual(open.body.profile.chests, [1])
+
+    const again = await p.call('POST', '/api/chapters/1/claim')
+    assert.equal(again.status, 409)
+    const parallel = await Promise.all([1, 2, 3].map(() => p.call('POST', '/api/chapters/1/claim')))
+    assert.ok(parallel.every((r) => r.status === 409))
+  })
+
+  test('chest item is granted, or paid as gems when already owned', async () => {
+    const p = await newPlayer()
+    await setReached(101)
+    const ten = await p.call('POST', '/api/chapters/10/claim')
+    assert.equal(ten.status, 200)
+    assert.equal(ten.body.item, 'frog_king')
+    assert.ok(ten.body.profile.owned.includes('frog_king'))
+
+    await pg.query("UPDATE users SET owned = array_append(owned, 'frog_crystal')")
+    const five = await p.call('POST', '/api/chapters/5/claim')
+    assert.equal(five.body.item, undefined)
+    assert.equal(five.body.gems, chestOf(5).gems + fallbackGems('frog_crystal'))
+  })
+
+  test('bad chapter numbers are refused', async () => {
+    const p = await newPlayer()
+    for (const bad of ['0', '11', 'x', '-1', '1.5']) {
+      const res = await p.call('POST', `/api/chapters/${bad}/claim`)
+      assert.ok(res.status >= 400 && res.status < 500, bad)
+    }
   })
 })

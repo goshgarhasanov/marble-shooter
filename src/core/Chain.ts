@@ -1,6 +1,8 @@
 import { BALANCE } from './balance'
 import { DEFAULT_CONFIG, type GameConfig } from './config'
+import { RULES } from './levels'
 import { POWER_CONFIG, type PowerUp } from './powerups'
+import { pick, type Rng } from './rng'
 import type { PathGeometry, Vec2 } from './types'
 
 /**
@@ -18,6 +20,29 @@ export interface Ball {
   power?: PowerUp
   /** Güç bu ana kadar vurulmazsa top normale döner (chain saati, sn). */
   powerExpiresAt?: number
+  /**
+   * Hits left on an ice (1) or stone (2) lock. A locked marble never
+   * matches; a shot into it or a pop right next to it takes one hit off.
+   */
+  lock?: number
+  /** A stone lock that has taken one hit (drawn cracked rather than as ice). */
+  wasStone?: boolean
+  /** Colour-changing marble (changes colour every few seconds). */
+  chameleon?: boolean
+  /** Rare golden marble: popping it strikes every marble of its colour. */
+  golden?: boolean
+}
+
+/** Per-level rules the chain itself runs. All optional. */
+export interface ChainOptions {
+  /** Waves: the chain surges forward, then rolls back. */
+  tide?: boolean
+  /** Seeded random source for gameplay (replayable). Defaults to Math.random. */
+  rng?: Rng
+  /** Colours chameleon marbles cycle through. */
+  palette?: readonly number[]
+  /** First marble id; several chains on one board need distinct ids. */
+  firstId?: number
 }
 
 /** Birbirine temas eden, birlikte hareket eden ardışık top grubu. */
@@ -34,6 +59,20 @@ export interface HitResult {
   ballIndex: number
   /** Merminin çarptığı topun önüne mi arkasına mı gireceği. */
   side: 'front' | 'back'
+  /** Track index when several chains share the board (see ChainSet). */
+  track?: number
+}
+
+/** What the shooter needs from the board: one chain or several. */
+export interface ShotTarget {
+  hitTest(p: Vec2, radius: number): HitResult | null
+  insert(hit: HitResult, color: number): Ball | null
+  /** Screen position of a marble (after `insert`, even if it popped). */
+  pointOf(ball: Ball): Vec2
+  /** Distance from a point to the nearest track. */
+  trackDistance(p: Vec2): number
+  nearestBallDistance(p: Vec2): number
+  activeColors(): number[]
 }
 
 export interface MatchEvent {
@@ -51,6 +90,10 @@ export interface ChainEvents {
   onBomb?(balls: Ball[], at: Vec2): void
   /** Lightning removed every visible marble of one colour. */
   onLightning?(balls: Ball[], at: Vec2): void
+  /** The golden marble was popped (lightning on its colour follows). */
+  onGolden?(ball: Ball, at: Vec2): void
+  /** A locked marble took a hit; `ball.lock` is what is left (0 = free). */
+  onCrack?(ball: Ball, at: Vec2): void
   onSpawn?(ball: Ball): void
   onInsert?(ball: Ball, matched: boolean): void
   onLose?(): void
@@ -59,7 +102,7 @@ export interface ChainEvents {
 
 const EPSILON = 0.001
 
-export class Chain {
+export class Chain implements ShotTarget {
   /** Önden arkaya sıralı: segments[0] sona en yakın olan. */
   readonly segments: Segment[] = []
 
@@ -79,12 +122,78 @@ export class Chain {
   private reverseUntil = 0
   /** Beslemesi kesildi mi (Zuma çubuğu doldu)? */
   private feeding = true
+  /** Boss surge: the chain marches faster until then (chain clock). */
+  private surgeUntil = 0
+  private nextRecolor = 0
+  private readonly rng: Rng
 
   constructor(
     private readonly path: PathGeometry,
     private readonly events: ChainEvents = {},
     private readonly cfg: GameConfig = DEFAULT_CONFIG,
-  ) {}
+    private readonly opts: ChainOptions = {},
+  ) {
+    this.rng = opts.rng ?? Math.random
+    this.nextId = opts.firstId ?? 1
+    this.nextRecolor = RULES.chameleonEvery
+  }
+
+  /** Chain clock (seconds of unpaused play). */
+  get clock(): number {
+    return this.time
+  }
+
+  /** Screen position of a marble on this chain's track. */
+  pointOf(ball: Ball): Vec2 {
+    return this.path.pointAt(ball.d)
+  }
+
+  /** Distance from a point to this chain's track (Infinity if unknown). */
+  trackDistance(p: Vec2): number {
+    return this.path.distanceTo ? this.path.distanceTo(p, 6) : Number.POSITIVE_INFINITY
+  }
+
+  /** Whether the tide is rolling the chain back right now. */
+  get isEbbing(): boolean {
+    if (!this.opts.tide) return false
+    const cycle = RULES.tideSurgeSeconds + RULES.tideBackSeconds
+    return this.time % cycle >= RULES.tideSurgeSeconds
+  }
+
+  /** Boss attack: the chain marches faster for `seconds`. */
+  surge(seconds: number): void {
+    this.surgeUntil = Math.max(this.surgeUntil, this.time + seconds)
+  }
+
+  get isSurging(): boolean {
+    return this.time < this.surgeUntil
+  }
+
+  /**
+   * Boss attack: turns up to `count` visible free marbles to stone.
+   * Returns the marbles hit (for the effect).
+   */
+  petrify(count: number): Ball[] {
+    const free: Ball[] = []
+    for (const seg of this.segments) for (const b of seg.balls) if (b.d >= 0 && !b.lock && !b.power) free.push(b)
+    const out: Ball[] = []
+    for (let i = 0; i < count && free.length > 0; i++) {
+      const b = free.splice(pick(this.rng, free.length), 1)[0]
+      b.lock = 2
+      out.push(b)
+    }
+    return out
+  }
+
+  /**
+   * Boss defeated: every marble on the track shatters and nothing more
+   * comes out of the hole. Returns the marbles that were visible.
+   */
+  shatter(): Ball[] {
+    this.feeding = false
+    const removed = this.removeBalls(() => true)
+    return removed.filter((b) => b.d >= 0)
+  }
 
   get isLost(): boolean {
     return this.lost
@@ -113,19 +222,19 @@ export class Chain {
    * içinde" beklerler ve zincir yürüdükçe ortaya çıkarlar. Gerçek Zuma da böyle
    * çalışır. Yer açılmasını beklemek zinciri asla yoğunlaştıramazdı.
    */
-  spawn(color: number): boolean {
+  spawn(color: number, extra: Pick<Ball, 'lock' | 'chameleon' | 'golden'> = {}): boolean {
     if (this.lost) return false
 
     const last = this.segments[this.segments.length - 1]
     if (!last) {
-      const ball: Ball = { id: this.nextId++, color, d: 0 }
+      const ball: Ball = { id: this.nextId++, color, d: 0, ...extra }
       this.segments.push({ balls: [ball], speed: 0, retreating: false })
       this.events.onSpawn?.(ball)
       return true
     }
 
     const backD = last.balls[last.balls.length - 1].d
-    const ball: Ball = { id: this.nextId++, color, d: backD - this.cfg.spacing }
+    const ball: Ball = { id: this.nextId++, color, d: backD - this.cfg.spacing, ...extra }
     last.balls.push(ball)
     this.events.onSpawn?.(ball)
     return true
@@ -148,6 +257,7 @@ export class Chain {
     if (this.lost || this.cleared) return
     this.time += dt
     this.expirePowers()
+    this.recolor()
 
     if (this.segments.length === 0) return
 
@@ -192,8 +302,13 @@ export class Chain {
       this.pauseRemaining -= dt
     } else if (this.time < this.reverseUntil) {
       this.shiftAll(-this.cfg.marchSpeed * POWER_CONFIG.backwardsSpeedFactor * dt)
+    } else if (this.isEbbing) {
+      // Tide rolling back: the whole chain drifts away from the hole.
+      this.shiftAll(-this.cfg.marchSpeed * RULES.tideBack * dt)
     } else if (!lead.retreating) {
-      const factor = this.time < this.slowUntil ? POWER_CONFIG.slowFactor : 1
+      let factor = this.time < this.slowUntil ? POWER_CONFIG.slowFactor : 1
+      if (this.opts.tide) factor *= RULES.tideSurge
+      if (this.time < this.surgeUntil) factor *= RULES.bossSurge
       this.shift(lead, this.cfg.marchSpeed * factor * dt)
       lead.speed = this.cfg.marchSpeed * factor
     }
@@ -249,7 +364,7 @@ export class Chain {
     }
     if (candidates.length === 0) return false
 
-    const ball = candidates[Math.floor(Math.random() * candidates.length)]
+    const ball = candidates[pick(this.rng, candidates.length)]
     ball.power = power
     ball.powerExpiresAt = this.time + POWER_CONFIG.ttl
     return true
@@ -330,6 +445,7 @@ export class Chain {
     if (!seg) return null
 
     const k = hit.side === 'front' ? hit.ballIndex : hit.ballIndex + 1
+    const struck = seg.balls[hit.ballIndex]
 
     for (let i = 0; i < k; i++) seg.balls[i].d += this.cfg.spacing
 
@@ -337,7 +453,9 @@ export class Chain {
     const ball: Ball = { id: this.nextId++, color, d }
     seg.balls.splice(k, 0, ball)
 
-    const matched = this.resolveMatch(hit.segIndex, k)
+    let matched = this.resolveMatch(hit.segIndex, k)
+    // A shot into a locked marble takes one hit off its lock.
+    if (struck?.lock && this.crack(struck)) matched = this.matchAt(struck) || matched
     this.events.onInsert?.(ball, matched)
     return ball
   }
@@ -438,14 +556,17 @@ export class Chain {
     if (!seg) return false
 
     const balls = seg.balls
+    if (!balls[index] || balls[index].lock) return false
     const color = balls[index].color
 
+    // Locked marbles never join a run: they wall it off.
     let lo = index
     let hi = index
-    while (lo - 1 >= 0 && balls[lo - 1].color === color) lo--
-    while (hi + 1 < balls.length && balls[hi + 1].color === color) hi++
+    while (lo - 1 >= 0 && balls[lo - 1].color === color && !balls[lo - 1].lock) lo--
+    while (hi + 1 < balls.length && balls[hi + 1].color === color && !balls[hi + 1].lock) hi++
 
     if (hi - lo + 1 < this.cfg.minMatch) return false
+    const neighbours = [balls[lo - 1], balls[hi + 1]].filter((b): b is Ball => !!b && !!b.lock)
 
     const removed = balls.slice(lo, hi + 1)
     const frontPart = balls.slice(0, lo)
@@ -482,7 +603,53 @@ export class Chain {
       }
     }
 
+    // The golden marble: a lightning strike on its colour.
+    const golden = removed.find((b) => b.golden)
+    if (golden) {
+      const where = this.path.pointAt(golden.d)
+      this.events.onGolden?.(golden, where)
+      this.zap(golden.color, where)
+    }
+
+    // A pop next to a locked marble cracks it; a freed marble may now
+    // complete a run of its own colour (a chain reaction).
+    for (const b of neighbours) if (this.crack(b)) this.matchAt(b)
+
     return true
+  }
+
+  /** Takes one hit off a lock. Returns true when the marble is now free. */
+  private crack(ball: Ball): boolean {
+    if (!ball.lock) return false
+    if (ball.lock >= 2) ball.wasStone = true
+    ball.lock--
+    this.events.onCrack?.(ball, this.path.pointAt(ball.d))
+    if (ball.lock > 0) return false
+    delete ball.lock
+    return true
+  }
+
+  /** Runs the match check at a marble wherever it now sits. */
+  private matchAt(ball: Ball): boolean {
+    for (let s = 0; s < this.segments.length; s++) {
+      const i = this.segments[s].balls.indexOf(ball)
+      if (i >= 0) return this.resolveMatch(s, i)
+    }
+    return false
+  }
+
+  /** Chameleon marbles take a new colour every few seconds. */
+  private recolor(): void {
+    const palette = this.opts.palette
+    if (!palette || palette.length < 2 || this.time < this.nextRecolor) return
+    this.nextRecolor = this.time + RULES.chameleonEvery
+    for (const seg of this.segments) {
+      for (const b of seg.balls) {
+        if (!b.chameleon || b.lock || b.golden) continue
+        const others = palette.filter((c) => c !== b.color)
+        b.color = others[pick(this.rng, others.length)]
+      }
+    }
   }
 
   /** Zincirin tamamını kaydırır; öndeki top yolun başından geriye taşmasın. */

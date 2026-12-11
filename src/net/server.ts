@@ -51,6 +51,8 @@ export interface ServerProfile {
   missions: ServerMissions
   daily: { day: number; coins: number; claimedToday: boolean }
   achievements: string[]
+  /** Chapters whose chest was opened. */
+  chests?: number[]
 }
 
 let queue: Promise<unknown> = Promise.resolve()
@@ -120,6 +122,7 @@ function apply(p: ServerProfile | undefined): void {
     owned: p.owned,
     equipped: p.equipped,
     inventory: p.inventory,
+    chests: p.chests ?? [],
   })
   replaceMissions(p.missions, p.daily)
   replaceAchievements(Array.isArray(p.achievements) ? p.achievements : [])
@@ -330,6 +333,7 @@ export async function openChest(itemId: string): Promise<{ itemId: string } | nu
 export const claimMission = (index: number): void => void (SERVER_MODE && call('POST', `/missions/${index}/claim`))
 export const claimBonus = (): void => void (SERVER_MODE && call('POST', '/missions/bonus'))
 export const claimDaily = (): void => void (SERVER_MODE && call('POST', '/daily/claim'))
+export const claimChest = (chapter: number): void => void (SERVER_MODE && call('POST', `/chapters/${chapter}/claim`))
 export const rename = (name: string): void => void (SERVER_MODE && call('PUT', '/me/name', { name }))
 
 export function leaderboard(level: number): Promise<{ top: Array<{ name: string; score: number }> } | null> {

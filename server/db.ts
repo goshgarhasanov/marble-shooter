@@ -136,6 +136,14 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS login_set_at timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_trail text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_aim text;
 
+-- v0.8: chapter chests on the world map, one claim per chapter.
+CREATE TABLE IF NOT EXISTS chapter_chests (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  chapter    integer NOT NULL CHECK (chapter BETWEEN 1 AND 10),
+  claimed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, chapter)
+);
+
 -- Every manual balance change by an operator, for the record.
 CREATE TABLE IF NOT EXISTS admin_log (
   id         bigserial PRIMARY KEY,

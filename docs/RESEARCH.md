@@ -63,7 +63,7 @@ so real players will find it harder than the bot does.
 7. [ ] "World" banner every 10 levels (new chapter feeling) without breaking the monotonic curve.
 8. [ ] Per-level best score shown on the map tile.
 9. [ ] Star gates: require N stars to open each page (optional, test first).
-10. [ ] Endless mode after level 100 with a leaderboard.
+12. [ ] Endless mode after level 100 with a leaderboard.
 11. [ ] Bot-based balance report generated on every release.
 12. [ ] Track length variants (short fast tracks vs long slow ones).
 13. [ ] Two-track levels (two chains, two holes) for late levels.
@@ -170,3 +170,202 @@ so real players will find it harder than the bot does.
 98. [ ] Automated playtest in CI (headless bot on sample levels).
 99. [ ] Performance budget test with 230-marble chains on low-end GPU.
 100. [ ] Error reporting hook for portal builds.
+
+---
+
+## 2026-12-11: What is missing? Variety, motivation and curiosity
+
+The question from the user: "we go from one level to the next and everything
+is the same", "how does a game motivate the player and lead them to get
+coins?", and "people should be dying to get to the next level". These are
+research notes on competitors and design writing, then a prioritised list.
+We learn mechanics only. No names, art or levels are copied.
+
+### How the genre's best keep 100 levels fresh
+
+- **Zuma Deluxe**: 76 levels in 4 temples × 3 stages. Each stage has a fixed
+  set of layouts, and a hidden fourth temple is revealed after the first
+  clear. Every level has an *ace time*, a time bonus for clearing fast
+  (30 s to 4 min). There is also a separate Gauntlet/survival mode.
+  [StrategyWiki](https://strategywiki.org/wiki/Zuma_Deluxe/Stages) ·
+  [Modes](https://strategywiki.org/wiki/Zuma_Deluxe/Modes)
+- **Zuma's Revenge**: 6 areas × 10 levels, and **every area ends in a boss
+  fight**. You hurt the boss by shooting while keeping the chain away from the
+  skull. Bosses summon minions and shield themselves, and boss levels have
+  unlimited retries. Other levels add their own twists:
+  - lily pads the frog jumps between;
+  - a frog that slides on a rail instead of rotating;
+  - stone shields over parts of the path;
+  - a "Zuma goal" where reaching the score makes the strings briefly move
+    backward.
+
+  It also has an Iron Frog mode (one life) and Boss Rush.
+  [Wikipedia](https://en.wikipedia.org/wiki/Zuma%27s_Revenge!) ·
+  [StrategyWiki](https://strategywiki.org/wiki/Zuma%27s_Revenge!) ·
+  [Kotaku review](https://kotaku.com/zumas-revenge-micro-review-bridging-the-mom-and-son-ga-5364678)
+- **Luxor series**:
+  - Maps with **two paths and two pyramids** (two holes to defend).
+  - Coins drop from explosions; collecting them gives extra lives.
+  - The colour count rises with the difficulty tier.
+  - After a lost life you restart with the meter reset.
+
+  [Luxor wiki](https://luxor-game-series.fandom.com/wiki/Luxor:_Amun_Rising?oldid=541) ·
+  [Luxor 2 guide](https://www.trueachievements.com/game/Luxor-2/walkthrough/1)
+- **Candy-Crush-style puzzle games (the mobile standard)**:
+  - New blockers arrive "every few episodes".
+  - The level that introduces a blocker is **easier**, so it works as a
+    silent tutorial.
+  - Later levels mix new blockers with old ones.
+  - Difficulty is **varied deliberately** rather than always rising: a hard
+    level is followed by a lighter one.
+  - Harder levels come from tighter constraints (moves or time) and from
+    objectives, not only from speed.
+
+  [PocketGamer.biz: Candy Crush difficulty and blockers](http://www.pocketgamer.biz/crafting-candy-crushs-difficulty-blockers-level-design-ai-and-the-complexity-staircase/) ·
+  [Game Developer: designing levels for mobile puzzle games](https://gamedeveloper.com/design/the-player-s-progress-designing-levels-for-mobile-puzzle-games)
+- **Sawtooth difficulty**:
+  - Peaks (often bosses) close a passage of play.
+  - The next set starts a bit easier.
+  - A new mechanic should first appear at low stakes; stacking novelty on
+    peak difficulty creates spikes.
+
+  [Game Developer: difficulty curves](https://gamedeveloper.com/design/difficulty-curves) ·
+  [bugnet: difficulty curves](https://bugnet.io/blog/difficulty-curves-how-to-get-them-right)
+
+### What motivates players (and leads them to coins)
+
+- **Win streaks** are "the most crucial player motivation" in puzzle games.
+  - A ladder of free power-ups grows over the first 3–5 consecutive wins,
+    then caps. Failing resets it.
+  - It works because rewards are immediate, it teaches booster use (which
+    later drives spending), and the badge signals status.
+
+  [Deconstructor of Fun: Win Streak](https://www.deconstructoroffun.com/blog/2024/8/5/win-streak-the-gift-that-keeps-on-giving) ·
+  [Naavik: Royal Match](https://naavik.co/digest/royal-match-finding-success-through-iteration)
+- **Near misses**:
+  - In Candy Crush, losses by one or two moves are more arousing than plain
+    losses.
+  - In Wordle, the *first* near miss raised motivation and lowered
+    frustration.
+  - In skill games, a near miss is honest feedback. A *faked* near miss is
+    the gambling trick to avoid.
+
+  [J. Gambling Studies 2017](https://link.springer.com/article/10.1007/s10899-016-9633-7) ·
+  [Scientific Reports 2024](https://doaj.org/article/cdde8b4e865c4a929ed8887df870cf17) ·
+  [Game Developer: gambling and the near miss](https://gamedeveloper.com/design/liberty-bell-liberty-bell-cherry-gaming-gambling-and-the-near-miss)
+- **Economy**: think in faucets, sinks and converters.
+  - Non-payers need a free game that is satisfying on its own.
+  - Inflation (coins pile up with nothing to buy) kills the value of
+    rewards, so every new faucet needs a sink.
+
+  [Unity economy guide](https://unity.com/resources/game-economy-design-guide) ·
+  [Machinations: F2P economy](https://machinations.io/articles/game-economy-design-free-to-play-games)
+- **Meta layer**: a saga map shows the path and the progress on it. Chests
+  and collections at chapter ends give a goal larger than one level.
+  [Puzzle Breakers teardown](https://someselectedstories.substack.com/p/tiny-teardown-puzzle-breakers-rj)
+
+### Curiosity: "dying to see the next level"
+
+- **Information-gap theory**:
+  - People feel curiosity as a deprivation once they notice a gap between
+    what they know and what they want to know.
+  - So reveal *that* something is there, not *what* it is: a silhouette, a
+    "?", a blurred preview.
+  - Too many open loops frustrate.
+
+  [Learning Loop: intentional gaps](https://learningloop.io/plays/psychology/intentional-gaps) ·
+  [Springer: curiosity techniques in games](https://link.springer.com/chapter/10.1007/978-3-031-55312-7_9) ·
+  [White Rose: curiosity framework](https://eprints.whiterose.ac.uk/210197/1/Exploring_Curiosity_in_Games_A_Framework_and_Questionnaire_Study_of_Player_Perspectives.pdf)
+- **Zeigarnik / open loops**:
+  - An unfinished collection (a tablet missing 3 of 10 pieces) or a sealed
+    chest "3 levels away" keeps the task in mind.
+  - The strict recall effect is weaker than blogs claim. The open-loop idea
+    holds up in curiosity research, but use it lightly.
+
+  [What Design Can Do: Zeigarnik in game design](https://nowaste.whatdesigncando.com/the-power-of-the-zeigarnik-effect-in-game-design)
+- **Intriguing first hour** beats "fun from the first second" alone.
+  [Microsoft Research](https://www.microsoft.com/en-us/research/?p=167075)
+
+### What our game lacked (before this change)
+
+1. Every level was the same rule set with bigger numbers: no level types,
+   bosses, constraints or new mechanics after level 1.
+2. A flat 10-per-page grid, with no chapters, no sense of a journey and no
+   chapter-end reward.
+3. Nothing between levels pointed forward: no teaser, no open loop, no story.
+4. A loss said only "game over". There was no honest "so close" feedback.
+5. No win-streak reward.
+6. A monotonic difficulty curve with no breathers.
+
+### Prioritised task list
+
+Done in this change (`feat/variety`):
+
+1. [x] Eight mechanics, each introduced on its own easier teaching level
+   with a one-time card:
+   - L3 ice, L6 limited shots, L10 boss, L13 timer, L16 stone,
+     L23 tide (surge/roll-back), L27 twin tracks, L36 chameleon marbles.
+   - After their intro they mix into later levels: about 80% of levels
+     after chapter 1 are special.
+2. [x] A boss (guardian) every 10th level, each with its own extra twist.
+   - Pops hurt it. It petrifies marbles and makes the chain surge.
+   - When it falls, the chain shatters.
+3. [x] A world map: 10 chapters of the tomb.
+   - The chapter trail shows a mechanic icon on each node, stars, and a frog
+     marker on the current level.
+   - A tablet gains one fragment per clear, and the full tablet reveals the
+     chapter's story line.
+   - The chapter chest is sealed with hidden contents. Rewards are coins,
+     gems and premium items in chapters 3/5/7/10, and the chests are
+     server-validated.
+4. [x] Win-screen teaser:
+   - the next level and its chapter;
+   - a silhouetted "?" for a new mechanic, or "a guardian waits...";
+   - fragment progress and how many levels until the chest unseals;
+   - the tablet's line when a chapter is finished.
+5. [x] Honest near-miss lines on a loss ("only 6 marbles were left", "meter
+   92%", "guardian 70% down").
+6. [x] Win streak: from the third win in a row, a free bomb on the chain.
+   A loss steps the streak back by one; it never wipes it.
+7. [x] Live goals HUD: shots left, the clock and the 3-star shot goal.
+8. [x] Sawtooth: teaching levels run at 90% speed and chapter openers at
+   93%. The base curve stays monotonic.
+9. [x] Curiosity spec (docs/research/curiosity.md, section d):
+   - F1: the teaser names the next level's new mechanic.
+   - F2: on the map, only the next two novelties ahead get a "?" marker.
+   - F3: the next chapter shows its name as a silhouette; later chapters
+     are sealed with no name.
+   - F4: the papyrus story (story, tablet, question) plays on chapter clear
+     and can be replayed from the map, with a whisper on level 5.
+   - F5: a great tablet of 11 pieces that starts with one (endowed
+     progress); chapter chests hold "?" contents.
+   - F11: an end-of-session hook card in the menu.
+   - F16: the guardian holds its tablet piece and drops it when it falls.
+   - F9: a golden marble on about 1 in 12 levels. It is deterministic per
+     player, never in the first 5 levels and never 2 levels in a row.
+10. [x] Fairness, from the market research:
+    - an "almost!" progress bar on a loss;
+    - a free aim line after 3 failures on the same level;
+    - the first mechanic lands on level 3.
+
+Open, in priority order:
+
+11. [ ] Server-side replay validation from the run seed. All new gameplay
+   randomness already uses the seeded RNG, but the seed is still chosen on
+   the client.
+12. [ ] Endless or "Iron Frog" mode after level 100, with a one-life
+    leaderboard.
+13. [ ] An ace-time bonus per level, shown on the intro card.
+14. [ ] Moving shooter (rail or lily pads) and tunnels: two more mechanics
+    for late chapters.
+15. [ ] A streak ladder that grows (aim line → bomb → both), shown as a
+    badge on the map.
+16. [ ] A blurred background preview of the next level in the teaser, once
+    the 100 backgrounds land.
+17. [ ] Coin sink review: now that chests add about 3,750 coins over the
+    game, add a mid-price cosmetic tier.
+18. [ ] A bot balance report per release with pass rates per level type
+    (timed and shot-limited levels are the riskiest).
+19. [ ] Secret levels behind the full great tablet (curiosity F-list P1).
+20. [ ] A golden-marble reward beyond score (coins or gems), mirrored on
+    the server.

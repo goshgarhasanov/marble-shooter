@@ -10,7 +10,7 @@
  * The bounds are deliberately generous: a false positive punishes an honest
  * player, a false negative only lets someone cheat inside the rules' limits.
  */
-import { BALANCE, POWER_CONFIG, levelSpec } from '../src/core'
+import { BALANCE, GOLDEN_BONUS, POWER_CONFIG, RULES, levelSpec, peakSpeedFactor, tracksOf } from '../src/core'
 
 export interface RunSubmission {
   cleared: boolean
@@ -61,6 +61,12 @@ const SCORE_PER_SECOND = 600
 const MAX_POPS_PER_SHOT = 12
 /** Safety margin on the feed-time bound (frame timing, rounding). */
 const FEED_SLACK = 0.85
+/**
+ * Boss levels: the guardian falls after `bossHp` pops. Pops per second a
+ * clear can average while bringing it down (bombs and lightning included);
+ * real play stays near 1-2/s, the bound is loose on purpose.
+ */
+const BOSS_POPS_PER_SECOND = 4
 
 /**
  * Seconds the chain needs to push every marble onto the track. The tail
@@ -70,8 +76,9 @@ const FEED_SLACK = 0.85
  */
 export function feedSeconds(level: number): number {
   const spec = levelSpec(level)
-  const fed = Math.max(0, spec.balls - spec.preFill)
-  return ((fed * BALANCE.spacing) / (BALANCE.marchSpeed * spec.speed)) * FEED_SLACK
+  // Twin tracks feed side by side; tide and boss surges speed the march up.
+  const fed = Math.max(0, spec.balls - spec.preFill) / tracksOf(spec)
+  return ((fed * BALANCE.spacing) / (BALANCE.marchSpeed * spec.speed * peakSpeedFactor(spec))) * FEED_SLACK
 }
 
 /** Score reachable in `seconds` of play, whatever the counters claim. */
@@ -80,7 +87,8 @@ export function maxScoreForTime(r: RunSubmission, seconds: number): number {
     seconds * SCORE_PER_SECOND +
       r.coinsCollected * BALANCE.coinValue +
       r.gapShots * BALANCE.gapBonus * MAX_GAPS_PER_SHOT +
-      MAX_DISTANCE_BONUS,
+      MAX_DISTANCE_BONUS +
+      GOLDEN_BONUS,
   )
 }
 
@@ -95,7 +103,10 @@ export function maxCoins(seconds: number): number {
  * feed time can only be undercut by a forged result.
  */
 export function minDurationSeconds(level: number): number {
-  return Math.max(6, levelSpec(level).balls * MIN_SECONDS_PER_BALL, feedSeconds(level) * 0.5)
+  const spec = levelSpec(level)
+  // A boss level ends when the boss falls, not when the chain runs out.
+  if (spec.rules.bossHp > 0) return Math.max(6, spec.rules.bossHp / BOSS_POPS_PER_SECOND)
+  return Math.max(6, spec.balls * MIN_SECONDS_PER_BALL, feedSeconds(level) * 0.5)
 }
 
 /** Seconds needed to fill the score meter from pops alone (coins and gap shots count as instant). */
@@ -117,7 +128,8 @@ export function maxScore(r: RunSubmission): number {
   const gaps = r.gapShots * BALANCE.gapBonus * MAX_GAPS_PER_SHOT
   const coins = r.coinsCollected * BALANCE.coinValue
   const streak = (BALANCE.chainScorePerShot * r.longestStreak * (r.longestStreak + 1)) / 2 + r.shots * BALANCE.chainScorePerShot * r.longestStreak
-  return Math.ceil(pops + gaps + coins + streak + MAX_DISTANCE_BONUS)
+  // At most one golden marble per level.
+  return Math.ceil(pops + gaps + coins + streak + MAX_DISTANCE_BONUS + GOLDEN_BONUS)
 }
 
 export function validateRun(level: number, r: RunSubmission, serverSeconds: number): Verdict {
@@ -170,6 +182,17 @@ export function validateRun(level: number, r: RunSubmission, serverSeconds: numb
   if (r.levelScore > maxScoreForTime(r, serverSeconds)) fail('score too high for the time')
 
   if (r.cleared && r.shots < Math.ceil(r.ballsPopped / MAX_POPS_PER_SHOT)) fail('too few shots for the marbles popped')
+  // Shot-limited level: the frog stops firing at the limit.
+  // (One rewarded continue per level adds RULES.continueShots.)
+  if (spec.rules.shotLimit > 0 && r.shots > spec.rules.shotLimit + RULES.continueShots) fail('shots above the level limit')
+
+  if (spec.rules.bossHp > 0) {
+    // Boss level: cleared only by bringing the boss down, one hit point per pop.
+    if (r.cleared && r.ballsPopped < spec.rules.bossHp) fail('boss not defeated')
+    if (r.cleared && serverSeconds < spec.rules.bossHp / BOSS_POPS_PER_SECOND) fail('boss fell too fast')
+    return { ok: reasons.length === 0, reasons }
+  }
+
   // Without a full meter the feed never stopped, so the whole chain was popped.
   if (r.cleared && r.levelScore < spec.meterTarget && r.ballsPopped < spec.balls) fail('chain not fully popped')
 

@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { BALANCE, POWER_CONFIG, type Chain, type GameConfig, type Polyline } from '../core'
+import { BALANCE, POWER_CONFIG, type GameConfig, type Polyline, type ShotTarget } from '../core'
 import { reducedMotion, type Fx } from './Fx'
 import { frogRig, TEX } from './textures'
 
@@ -167,8 +167,9 @@ export class Shooter {
 
   constructor(
     private readonly scene: Phaser.Scene,
-    private readonly chain: Chain,
-    private readonly path: Polyline,
+    private readonly chain: ShotTarget,
+    // Kept for the call signature; tracks are reached through `chain` (twin tracks).
+    _path: Polyline,
     private readonly fx: Fx,
     readonly x: number,
     readonly y: number,
@@ -450,7 +451,7 @@ export class Shooter {
       if (hit) {
         const ball = this.chain.insert(hit, p.color)
         if (ball) {
-          const pos = this.path.pointAt(ball.d)
+          const pos = this.chain.pointOf(ball)
           onInsert(pos.x, pos.y, p.color, ball.id, p.gapsCrossed)
         }
         this.kill(p)
@@ -462,7 +463,7 @@ export class Shooter {
       // zincirin hiç uğramadığı boş ray kesitleri de bonus sayılırdı ve
       // merkezden atılan her atış "boşluktan geçti" olurdu.
       const here = { x: p.x, y: p.y }
-      const nearTrack = this.path.distanceTo(here, 6) < this.cfg.spacing * 0.6
+      const nearTrack = this.chain.trackDistance(here) < this.cfg.spacing * 0.6
       if (nearTrack && !p.overTrack) {
         p.overTrack = true
         p.crossedNearBalls = this.chain.nearestBallDistance(here) < this.cfg.spacing * 2.6

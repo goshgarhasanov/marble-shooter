@@ -28,3 +28,32 @@ export {
   rollMystery,
 } from './catalog'
 export type { CharacterPower, CosmeticKind, Rarity } from './catalog'
+export {
+  CHAPTER_COUNT,
+  MECHANIC_INTRO,
+  RULES,
+  baseSpec,
+  chapterOf,
+  mechanicsOf,
+  peakSpeedFactor,
+  tracksOf,
+} from './levels'
+export type { LevelRules, Mechanic } from './levels'
+export { Boss, ChainSet, nearMiss, planMarbles, shotsLeft, splitPlan, timeLeft } from './mechanics'
+export type { BossAttack, NearMiss, PlannedMarble } from './mechanics'
+export { chapterComplete, chapterLevels, chestOf, fallbackGems, fragmentsOf } from './chapters'
+export type { ChapterChest } from './chapters'
+export { mulberry32 } from './rng'
+export type { Rng } from './rng'
+export type { ChainOptions, ShotTarget } from './Chain'
+export {
+  GOLDEN_BONUS,
+  GREAT_TABLET,
+  greatTabletPieces,
+  hasGoldenMarble,
+  nextWinStreak,
+  noveltyOf,
+  pickSessionHook,
+  upcomingNovelties,
+} from './meta'
+export type { SessionHook } from './meta'

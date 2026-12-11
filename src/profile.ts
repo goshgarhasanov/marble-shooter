@@ -13,6 +13,7 @@
 
 import { BALANCE } from './core/balance'
 import { starsFor } from './core/levels'
+import { chapterComplete, chestOf, fallbackGems, type ChapterChest } from './core/chapters'
 import * as storage from './storage'
 
 export interface ProfileStats {
@@ -48,6 +49,8 @@ export interface Profile {
   equipped: { frogSkin?: string; marbleSet?: string; trail?: string; aimStyle?: string }
   /** Tüketilebilir booster kimliği → adet. */
   inventory: Record<string, number>
+  /** Chapters whose chest was opened (world map). */
+  chests: number[]
 }
 
 const KEY = 'ms.profile'
@@ -154,11 +157,17 @@ export function loadProfile(): Profile | null {
         aimStyle: parsed.equipped?.aimStyle,
       },
       inventory: sanitizeInventory(parsed.inventory),
+      chests: sanitizeChests(parsed.chests),
     }
     return current
   } catch {
     return null
   }
+}
+
+function sanitizeChests(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return []
+  return [...new Set(raw.map((v) => safeInt(v)).filter((v) => v >= 1 && v <= 10))].sort((a, b) => a - b)
 }
 
 function sanitizeInventory(raw: unknown): Record<string, number> {
@@ -205,6 +214,7 @@ export function createProfile(name: string): Profile {
     owned: [],
     equipped: {},
     inventory: {},
+    chests: [],
   }
   persist()
   return current
@@ -308,6 +318,46 @@ export function setLevelReached(level: number): void {
   if (next <= p.levelReached) return
   p.levelReached = next
   persist()
+}
+
+// ------------------------------------------------------ chapter chests
+
+export function isChestOpened(chapter: number): boolean {
+  return loadProfile()?.chests.includes(chapter) ?? false
+}
+
+/** Chapters whose chest can be opened right now. */
+export function claimableChests(): number[] {
+  const p = loadProfile()
+  if (!p) return []
+  const out: number[] = []
+  for (let c = 1; c <= 10; c++) if (chapterComplete(c, p.levelReached) && !p.chests.includes(c)) out.push(c)
+  return out
+}
+
+/**
+ * Opens a chapter chest locally (the server mirrors it with the same rules
+ * and its answer replaces this profile). Returns what was inside, or null
+ * when the chest is not openable.
+ */
+export function openChapterChest(chapter: number): (ChapterChest & { itemGranted?: string }) | null {
+  const p = getProfile()
+  if (!chapterComplete(chapter, p.levelReached) || p.chests.includes(chapter)) return null
+  const chest = chestOf(chapter)
+  let gems = chest.gems
+  let itemGranted: string | undefined
+  if (chest.item) {
+    if (p.owned.includes(chest.item)) gems += fallbackGems(chest.item)
+    else {
+      p.owned.push(chest.item)
+      itemGranted = chest.item
+    }
+  }
+  p.chests = [...p.chests, chapter].sort((a, b) => a - b)
+  p.gems += gems
+  persist()
+  creditCoins(chest.coins)
+  return { ...chest, gems, itemGranted }
 }
 
 export function getLevelStars(level: number): number {
@@ -505,6 +555,7 @@ export function replaceProfile(p: Omit<Profile, 'createdAt'> & { createdAt?: str
       aimStyle: typeof p.equipped?.aimStyle === 'string' ? p.equipped.aimStyle : undefined,
     },
     inventory: sanitizeInventory(p.inventory),
+    chests: sanitizeChests(p.chests),
   }
   persist()
   notifyCoins(current.coins)
