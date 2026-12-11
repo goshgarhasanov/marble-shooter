@@ -1,6 +1,8 @@
 import Phaser from 'phaser'
-import { BALANCE, type Chain } from '../core'
+import { BALANCE, type Chain, type PathGeometry } from '../core'
 import { TEX } from './textures'
+import { createMarble3D, createSymbol, MARBLE3D, ROLL_FRAMES } from './marble3d'
+import { equippedMarbleStyle, marbleColorOf, marbleSymbolOf } from './theme'
 
 /** Bir topun geçici büyüme animasyonu (araya girme dalgası). */
 interface Pulse {
@@ -17,7 +19,16 @@ interface Pulse {
  */
 export class ChainView {
   private readonly marbles: Phaser.GameObjects.Image[] = []
+  /** Rolling mode only: the lighting overlay and the colour-blind mark. */
+  private readonly shades: Phaser.GameObjects.Image[] = []
+  private readonly symbols: Phaser.GameObjects.Image[] = []
   private readonly shadows: Phaser.GameObjects.Image[] = []
+  /**
+   * The default set rolls (tinted albedo frames + fixed shade). Premium sets
+   * paint their own material into one still texture and keep that path.
+   */
+  private readonly rolling: boolean
+  private readonly radius: number
   private readonly icons: Phaser.GameObjects.Image[] = []
   private readonly pulses = new Map<number, Pulse>()
   private used = 0
@@ -26,22 +37,31 @@ export class ChainView {
     private readonly scene: Phaser.Scene,
     private readonly chain: Chain,
     private readonly spacing: number,
-  ) {}
+    /** The track geometry: the roll direction is its tangent. */
+    private readonly path: PathGeometry,
+  ) {
+    const style = equippedMarbleStyle()
+    this.rolling = !style || style === 'classic'
+    this.radius = spacing / 2
+    if (this.rolling) createMarble3D(scene)
+  }
 
   private obtain(index: number): void {
     if (this.marbles[index]) return
 
     this.shadows[index] = this.scene.add
-      .image(0, 0, TEX.glow)
-      .setTint(0x000000)
-      .setAlpha(0.34)
-      .setDisplaySize(this.spacing * 1.5, this.spacing * 1.5)
+      .image(0, 0, this.rolling ? MARBLE3D.shadow : TEX.glow)
       .setDepth(8)
+    if (!this.rolling) this.shadows[index].setTint(0x000000).setAlpha(0.34)
 
     this.marbles[index] = this.scene.add
-      .image(0, 0, TEX.marble(BALANCE.colors[0]))
+      .image(0, 0, this.rolling ? MARBLE3D.roll : TEX.marble(BALANCE.colors[0]), 0)
       .setDisplaySize(this.spacing, this.spacing)
       .setDepth(12)
+    if (this.rolling) {
+      this.symbols[index] = this.scene.add.image(0, 0, MARBLE3D.shade).setDepth(12.1).setVisible(false)
+      this.shades[index] = this.scene.add.image(0, 0, MARBLE3D.shade).setDepth(12.2)
+    }
 
     // Güç simgesi topun üstünde durur; güçsüz toplarda gizlenir.
     this.icons[index] = this.scene.add
@@ -98,20 +118,42 @@ export class ChainView {
       }
 
       const size = this.spacing * scale
-      this.shadows[i]
-        .setPosition(pos.x + 3, pos.y + 6)
-        .setDisplaySize(size * 1.5, size * 1.5)
-        .setVisible(true)
-      this.marbles[i]
-        .setTexture(TEX.marble(ball.color))
-        .setPosition(pos.x, pos.y)
-        .setDisplaySize(size, size)
-        .setVisible(true)
+      const marble = this.marbles[i]
+      if (this.rolling) {
+        // Shadow texture is 2× the marble (it holds the offset cast shadow).
+        this.shadows[i].setPosition(pos.x, pos.y).setDisplaySize(size * 2, size * 2).setVisible(true)
+        // Roll: frame from the distance travelled, sprite turned to the
+        // direction of travel. Backwards motion rolls backwards for free.
+        const turns = ball.d / (Math.PI * 2 * this.radius)
+        const frame = ((Math.floor(turns * ROLL_FRAMES) % ROLL_FRAMES) + ROLL_FRAMES) % ROLL_FRAMES
+        const tan = this.path.tangentAt(ball.d)
+        marble
+          .setFrame(frame)
+          .setTint(marbleColorOf(ball.color))
+          .setRotation(Math.atan2(tan.y, tan.x))
+          .setPosition(pos.x, pos.y)
+          .setDisplaySize(size, size)
+          .setVisible(true)
+        const symbol = marbleSymbolOf(ball.color)
+        const sym = this.symbols[i]
+        if (symbol !== 'none') {
+          sym.setTexture(createSymbol(this.scene, symbol)).setPosition(pos.x, pos.y).setDisplaySize(size, size).setVisible(true)
+        } else sym.setVisible(false)
+        this.shades[i].setPosition(pos.x, pos.y).setDisplaySize(size, size).setVisible(true)
+      } else {
+        this.shadows[i]
+          .setPosition(pos.x + size * 0.08, pos.y + size * 0.16)
+          .setDisplaySize(size * 1.5, size * 1.5)
+          .setVisible(true)
+        marble.setTexture(TEX.marble(ball.color)).setPosition(pos.x, pos.y).setDisplaySize(size, size).setVisible(true)
+      }
     })
 
     for (let i = this.used; i < this.marbles.length; i++) {
       this.marbles[i].setVisible(false)
       this.shadows[i].setVisible(false)
+      this.shades[i]?.setVisible(false)
+      this.symbols[i]?.setVisible(false)
       this.icons[i].setVisible(false)
     }
   }

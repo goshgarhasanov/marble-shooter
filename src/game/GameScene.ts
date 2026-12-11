@@ -392,7 +392,7 @@ export class GameScene extends Phaser.Scene {
       this.cfg,
     )
 
-    this.view = new ChainView(this, this.chain, this.cfg.spacing)
+    this.view = new ChainView(this, this.chain, this.cfg.spacing, this.path)
 
     this.buildEndpoints(level.points)
     this.buildIdols(l)
@@ -622,7 +622,16 @@ export class GameScene extends Phaser.Scene {
       .setAlpha(0.85)
 
     const end = points[points.length - 1]
-    const hole = this.add.image(end.x, end.y, TEX.hole).setDepth(6).setDisplaySize(size, size)
+    this.add.image(end.x, end.y, TEX.hole).setDepth(6).setDisplaySize(size, size)
+    // Ember light breathing up out of the shaft (the hole itself stays put:
+    // it is carved stone now, and stone does not pulse).
+    const ember = this.add
+      .image(end.x, end.y, TEX.glow)
+      .setDisplaySize(size * 0.75, size * 0.75)
+      .setTint(0xff6a2a)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0.35)
+      .setDepth(6)
 
     // Deliğin etrafında dönen tehdit halkası — sahneyi canlı tutar.
     const ring = this.add
@@ -639,8 +648,9 @@ export class GameScene extends Phaser.Scene {
     if (this.reduced) return
 
     this.tweens.add({
-      targets: hole,
-      scale: hole.scale * 1.12,
+      targets: ember,
+      alpha: 0.7,
+      scale: ember.scale * 1.12,
       duration: 900,
       yoyo: true,
       repeat: -1,

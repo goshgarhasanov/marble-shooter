@@ -1,10 +1,12 @@
 import Phaser from 'phaser'
 import { FROG_STYLES, paintAura, type FrogStyle, type FrogStyleId } from './frogStyles'
 import { BALANCE, type Vec2 } from '../core'
-import { mix, paintMarble, shade } from './paint'
+import { mix, shade } from './paint'
 import { paintStyledMarble, type MarbleStyleId } from './marbleStyles'
 import { DEFAULT_THEME, equippedMarbleStyle, marbleColorOf, marbleSymbolOf, marbleVariantKey, type Theme } from './theme'
 import { RS } from './dpr'
+import { createMarble3D, paintStaticMarble3D } from './marble3d'
+import { paintHole3D, paintTrack3D } from './track3d'
 
 /**
  * Tüm görseller çalışma anında canvas ile üretiliyor — projede tek bir resim
@@ -21,7 +23,7 @@ import { RS } from './dpr'
 
 const TAU = Math.PI * 2
 /** Mermerler yüksek çözünürlükte üretilip küçültülüyor: retina ekranda net durur. */
-const MARBLE_RES = 160
+const MARBLE_RES = 128
 /** Frog texture supersampling (logical frog canvas is 220 px). */
 const FROG_RES = 2
 
@@ -86,7 +88,7 @@ function drawMarble(scene: Phaser.Scene, color: number): void {
   if (style && style !== 'classic') {
     paintStyledMarble(ctx, MARBLE_RES, marbleColorOf(color), marbleSymbolOf(color), style)
   } else {
-    paintMarble(ctx, MARBLE_RES, marbleColorOf(color), marbleSymbolOf(color))
+    paintStaticMarble3D(ctx, MARBLE_RES, marbleColorOf(color), marbleSymbolOf(color))
   }
   commit(scene, key)
 }
@@ -143,43 +145,10 @@ function drawRing(scene: Phaser.Scene): void {
 
 /** Yolun sonundaki kuyu: taş ağız + içeri çöken karanlık + sıcak parıltı. */
 function drawHole(scene: Phaser.Scene): void {
-  const size = 192
+  const size = 256
   const ctx = canvas(scene, TEX.hole, size, size)
   if (!ctx) return
-  const R = size / 2
-
-  // Taş ağız halkası.
-  const stone = ctx.createRadialGradient(R * 0.82, R * 0.8, R * 0.3, R, R, R * 0.72)
-  stone.addColorStop(0, '#6b6257')
-  stone.addColorStop(0.6, '#443d36')
-  stone.addColorStop(1, '#221e1a')
-  ctx.fillStyle = stone
-  ctx.beginPath()
-  ctx.arc(R, R, R * 0.72, 0, TAU)
-  ctx.fill()
-
-  // Kuyunun içi — merkeze doğru dipsizleşir.
-  const pit = ctx.createRadialGradient(R, R * 0.94, R * 0.04, R, R, R * 0.5)
-  pit.addColorStop(0.0, '#000000')
-  pit.addColorStop(0.62, '#050308')
-  pit.addColorStop(1.0, '#140d12')
-  ctx.fillStyle = pit
-  ctx.beginPath()
-  ctx.arc(R, R, R * 0.5, 0, TAU)
-  ctx.fill()
-
-  // Ağızda biriken sıcak ışık.
-  ctx.strokeStyle = 'rgba(255, 108, 58, 0.85)'
-  ctx.lineWidth = 5
-  ctx.beginPath()
-  ctx.arc(R, R, R * 0.5, 0, TAU)
-  ctx.stroke()
-  ctx.strokeStyle = 'rgba(255, 160, 60, 0.22)'
-  ctx.lineWidth = 16
-  ctx.beginPath()
-  ctx.arc(R, R, R * 0.5, 0, TAU)
-  ctx.stroke()
-
+  paintHole3D(ctx, size, 0x6b6257, 'rgba(255,110,50,ALPHA)')
   commit(scene, TEX.hole)
 }
 
@@ -740,66 +709,8 @@ export function drawTrackTexture(
   const ctx = canvas(scene, key, w, h)
   if (!ctx) return key
 
-  const { stone, channel, guide } = theme.track
-
-  const trace = (): void => {
-    ctx.beginPath()
-    ctx.moveTo(points[0].x, points[0].y)
-    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y)
-  }
-
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-
-  // 1) Zemine düşen gölge — kanalın kabartma hissi buradan gelir.
-  ctx.save()
-  ctx.shadowColor = 'rgba(0,0,0,0.75)'
-  ctx.shadowBlur = 26
-  ctx.shadowOffsetY = 10
-  ctx.strokeStyle = '#000000'
-  ctx.lineWidth = channelWidth + 30
-  trace()
-  ctx.stroke()
-  ctx.restore()
-
-  // 2) Taş bordür — dokulu desenle.
-  const pattern = stonePattern(ctx, stone)
-  ctx.strokeStyle = pattern ?? shade(stone, 0)
-  ctx.lineWidth = channelWidth + 26
-  trace()
-  ctx.stroke()
-
-  // 3) Bordürün üst kenarındaki ışık — taşın kendi renginin açığı.
-  ctx.strokeStyle = shade(stone, 0.78, 0.22)
-  ctx.lineWidth = channelWidth + 26
-  ctx.save()
-  ctx.translate(0, -2.5)
-  trace()
-  ctx.stroke()
-  ctx.restore()
-
-  // 4) Kanalın içi: koyu oyuk.
-  ctx.strokeStyle = shade(channel, 0)
-  ctx.lineWidth = channelWidth + 6
-  trace()
-  ctx.stroke()
-
-  // 5) Oyuğun iç gölgesi — kenarlarda koyu, ortada açık. Oluğa düşen ışık
-  // ortamdan sekiyor: rengi taş ile temanın hava rengi arasında.
-  ctx.save()
-  ctx.globalCompositeOperation = 'source-atop'
-  ctx.strokeStyle = shade(mix(stone, theme.nebula[0], 0.45), 0, 0.5)
-  ctx.lineWidth = channelWidth * 0.42
-  trace()
-  ctx.stroke()
-  ctx.restore()
-
-  // 6) İnce rehber çizgi — yolu okunur kılar.
-  ctx.strokeStyle = shade(guide, 0, 0.3)
-  ctx.lineWidth = 2
-  trace()
-  ctx.stroke()
-
+  // Height-map lit stone groove (see track3d.ts).
+  paintTrack3D(ctx, points, channelWidth, w, h, { ...theme.track, air: theme.nebula[0] ?? theme.track.stone })
   commit(scene, key)
   return key
 }
@@ -1009,7 +920,7 @@ export function createMarbleSetPreview(scene: Phaser.Scene, style: string): stri
   colors.forEach((color, i) => {
     ctx.save()
     ctx.translate(i * size, 0)
-    if (style === 'classic') paintMarble(ctx, size, color, 'none')
+    if (style === 'classic') paintStaticMarble3D(ctx, size, color, 'none')
     else paintStyledMarble(ctx, size, color, 'none', style as Exclude<MarbleStyleId, 'classic'>)
     ctx.restore()
   })
@@ -1018,6 +929,7 @@ export function createMarbleSetPreview(scene: Phaser.Scene, style: string): stri
 }
 
 export function createAllTextures(scene: Phaser.Scene, theme?: Theme): void {
+  createMarble3D(scene)
   for (const color of BALANCE.colors) drawMarble(scene, color)
   drawGlow(scene)
   drawSpark(scene)
