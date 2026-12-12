@@ -2,6 +2,14 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.13.0 — 2026-12-12
+
+- Hero powers: every hero now has a working power. Popping marbles fills the meter on the power badge; tap it (or press E/Q) to fire.
+- 23 powers in all: slow or stop the chain, bank shots, rapid fire, double/venom/bomb/fire/lock-on shots, Roar and Judgement knock-backs, fire breath, fox fire, sandstorm, stash, pickpocket and more.
+- The meter scales with level size, so a power comes about 1–3 times per level.
+- The shop's TRY ON shows each hero's power in action.
+- The server pins the hero to the run ticket, checks power runs and pays the Fox's coin bonus.
+
 ## 0.12.0 — 2026-12-12
 
 - Illustrated Egyptian world map: one painted panorama per chapter, a gold road, carved medallion nodes with mechanic icons, the hero on your current level, sealed chapters in silhouette, swipe between chapters.
