@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
 import '@fontsource/cinzel-decorative/latin-700.css'
 import '@fontsource/cinzel-decorative/latin-900.css'
-import '@fontsource/noto-sans-egyptian-hieroglyphs/egyptian-hieroglyphs-400.css'
+import './fonts/hieroglyphs.css'
 import { setAdProvider } from './ads'
 import { buildPlatform, setPlatform } from './platform'
 import { startCloudSync } from './platform/cloudSync'
@@ -29,6 +29,15 @@ import { loadSettings } from './settings'
 import { afterLoad } from './afterLoad'
 
 async function boot(): Promise<void> {
+  // Canvas text does not wait for web fonts: the menu's ancient fonts start
+  // loading now, alongside the platform SDK, and boot waits for them below
+  // (bounded, so a slow network never blocks the game).
+  const fonts = Promise.all([
+    document.fonts.load('900 64px "Cinzel Decorative"'),
+    document.fonts.load('700 32px "Cinzel Decorative"'),
+    document.fonts.load('32px "Noto Sans Egyptian Hieroglyphs"', '𓂀𓋹𓆣'),
+  ]).catch(() => undefined)
+
   // The platform first: its SDK knows the player's language and the clock.
   const plat = await buildPlatform()
   await plat.init()
@@ -46,16 +55,7 @@ async function boot(): Promise<void> {
   }
   net.boot()
 
-  // Canvas text does not wait for web fonts: load the menu's ancient fonts
-  // first (bounded, so a slow network never blocks the game).
-  await Promise.race([
-    Promise.all([
-      document.fonts.load('900 64px "Cinzel Decorative"'),
-      document.fonts.load('700 32px "Cinzel Decorative"'),
-      document.fonts.load('32px "Noto Sans Egyptian Hieroglyphs"', '𓂀𓋹𓆣'),
-    ]),
-    new Promise((resolve) => setTimeout(resolve, 2500)),
-  ]).catch(() => undefined)
+  await Promise.race([fonts, new Promise((resolve) => setTimeout(resolve, 2500))])
 
   const game = new Phaser.Game({
     type: Phaser.AUTO,

@@ -21,7 +21,9 @@ import { getProfile, isGuest } from '../../profile'
 import * as storage from '../../storage'
 import { copyText } from '../ProfileScene'
 import { platform } from '../../platform'
-import { renderClip, type ClipResult, type ClipStage } from './render'
+// The renderer (hidden Phaser game, composer, recorder) is its own chunk,
+// loaded on the first clip request: most sessions never make one.
+import type { ClipResult, ClipStage } from './render'
 
 export const momentStore = { getItem: storage.getItem, setItem: storage.setItem }
 
@@ -89,6 +91,7 @@ export async function renderMoment(m: Moment, link: ShareLink, onProgress: (p: n
   busy = true
   try {
     const log = decodeLog(fromBase64(m.log))
+    const { renderClip } = await import('./render')
     return await renderClip(
       {
         params: m.params,

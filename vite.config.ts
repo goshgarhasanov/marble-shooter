@@ -16,7 +16,8 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   build: {
     target: 'es2022',
-    assetsInlineLimit: 4096,
+    // Fonts are never inlined as data: URLs (the nginx CSP has font-src 'self').
+    assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
     chunkSizeWarningLimit: 1500,
     rollupOptions: {
       output: {
