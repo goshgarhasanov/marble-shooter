@@ -13,6 +13,7 @@
 
 import { BALANCE } from './core/balance'
 import { starsFor } from './core/levels'
+import { heroCoinReward, powerById } from './core/powers'
 import { chapterComplete, chestOf, fallbackGems, type ChapterChest } from './core/chapters'
 import * as storage from './storage'
 
@@ -254,6 +255,9 @@ export function recordGame(run: {
   powerUpsUsed: number
   coinsCollected: number
   seconds: number
+  /** Hero power of the attempt and its paid casts (Pickpocket pays +25%). */
+  heroPowerId?: string
+  heroPowers?: number
 }): { isRecord: boolean; stars: 0 | 1 | 2 | 3; coinsEarned: number; gemsEarned: number } {
   const p = getProfile()
   const s = p.stats
@@ -281,9 +285,11 @@ export function recordGame(run: {
   setLevelReached(run.cleared ? level + 1 : level)
 
   const { coinPerPickup, clearBase, clearPerLevel } = BALANCE.economy
-  const coinsEarned =
-    safeInt(run.coinsCollected) * coinPerPickup +
-    (run.cleared ? clearBase + clearPerLevel * level : 0)
+  const coinsEarned = heroCoinReward(
+    safeInt(run.coinsCollected) * coinPerPickup + (run.cleared ? clearBase + clearPerLevel * level : 0),
+    powerById(run.heroPowerId),
+    safeInt(run.heroPowers ?? 0),
+  )
   creditCoins(coinsEarned)
 
   persist()

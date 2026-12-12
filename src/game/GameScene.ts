@@ -72,6 +72,8 @@ import { chapterName, chapterWhisper, mechanicName, tv } from '../i18n/variety'
 import { showStory } from './StoryPanels'
 import { noteLevelPlayed } from './sessionHook'
 import { Shooter } from './Shooter'
+import { HeroPowers } from './heroPowers'
+import type { PowerRuntime } from '../core/powers'
 import {
   createAllTextures,
   drawTrackTexture,
@@ -183,6 +185,8 @@ interface Carry {
   /** Duraklatma paneli açıktı: yeni sahnede de açık gelmeli. */
   paused: boolean
   run: RunStats
+  /** Hero power meter, timers and armed shots. */
+  powers: { rt: PowerRuntime; tick: number }
 }
 
 export class GameScene extends Phaser.Scene {
@@ -208,6 +212,10 @@ export class GameScene extends Phaser.Scene {
   private fx!: Fx
   private hud!: Hud
   private shooter!: Shooter
+  /** The equipped hero's power (meter, cast, effects). */
+  private heroPowers!: HeroPowers
+  /** Last aim point (world): hero powers aim where the shooter aims. */
+  private aimPoint: Vec2 = { x: 0, y: 0 }
   private pause!: PauseOverlay
   private audio!: Audio
   private cfg!: GameConfig
@@ -441,6 +449,7 @@ export class GameScene extends Phaser.Scene {
           emitJuice(this, { type: 'match', x: e.at.x, y: e.at.y, color: e.balls[0].color, combo: e.combo, count: e.balls.length })
           this.fx.popup(e.at.x, e.at.y, `+${gain}`, e.balls[0].color, (28 + e.combo * 4) * l.ui)
           this.hud.showCombo(e.combo)
+          this.heroPowers?.charge(e.balls.length, e.combo)
           this.run.ballsPopped += e.balls.length
           this.run.longestCombo = Math.max(this.run.longestCombo, e.combo)
           this.hurtBoss(e.balls.length)
@@ -449,6 +458,7 @@ export class GameScene extends Phaser.Scene {
         },
         onPower: (power, at) => this.onPowerActivated(power, at),
         onBomb: (balls, at) => {
+          this.heroPowers?.charge(balls.length, 2)
           this.run.ballsPopped += balls.length
           const gain = balls.length * BALANCE.scorePerBall * 2
           this.addScore(gain)
@@ -462,6 +472,7 @@ export class GameScene extends Phaser.Scene {
           this.hurtBoss(balls.length)
         },
         onLightning: (balls, at) => {
+          this.heroPowers?.charge(balls.length, 2)
           this.run.ballsPopped += balls.length
           const gain = balls.length * BALANCE.scorePerBall * 2
           this.addScore(gain)
@@ -554,6 +565,7 @@ export class GameScene extends Phaser.Scene {
     // HUD'daki takas düğmesi de aynı kapıdan geçiyor (bkz. `swapBall`).
     this.shooter.setSwapHandler(() => this.swapBall())
     if (carry) this.shooter.restoreColors(carry.loadedColor, carry.nextColor, carry.shots)
+    this.aimPoint = { x: l.shooter.x, y: l.shooter.y - 100 }
 
     this.hud = new Hud(this, l, {
       onRetry: () => void this.playAgain(),
@@ -568,6 +580,28 @@ export class GameScene extends Phaser.Scene {
       onAdBomb: () => void this.watchAdForBomb(),
     })
     this.hud.setLevel(this.levelNumber)
+    this.heroPowers = new HeroPowers(
+      {
+        scene: this,
+        chain: this.chain,
+        paths: this.paths,
+        cfg: this.cfg,
+        layout: l,
+        shooter: this.shooter,
+        fx: this.fx,
+        audio: this.audio,
+        rng: this.rng,
+        reduced: this.reduced,
+        aim: () => this.aimPoint,
+        live: () => !this.finished && !this.paused && !this.pause?.isOpen,
+        onPowerPop: (balls, at, by) => this.onPowerPop(balls, at, by),
+        grabCoins: () => this.grabAllCoins(),
+        banner: (text) => this.hud.showBanner(text),
+      },
+      skinId ? itemById(skinId) : undefined,
+      frogTexture,
+      carry?.powers,
+    )
     this.onTutorialShot = null
     if (this.levelNumber === 1 && getProfile().stats.levelsCleared === 0) this.showTutorial(l)
 
@@ -729,6 +763,7 @@ export class GameScene extends Phaser.Scene {
       continueUsed: this.continueUsed,
       paused: this.pause.isOpen,
       run: this.run,
+      powers: this.heroPowers.snapshot(),
     }
   }
 
@@ -1192,6 +1227,27 @@ export class GameScene extends Phaser.Scene {
     coin.sprite.destroy()
   }
 
+  /** Pickpocket: every path coin on the board is collected at once. */
+  private grabAllCoins(): Vec2[] {
+    const out: Vec2[] = []
+    for (const coin of [...this.coins]) {
+      out.push({ x: coin.x, y: coin.y })
+      this.collectCoin(coin.x, coin.y, 0)
+    }
+    return out
+  }
+
+  /** Marbles removed by a hero power: scored like a bomb, never charge the meter. */
+  private onPowerPop(balls: Ball[], at: Vec2[], _by: string): void {
+    this.run.ballsPopped += balls.length
+    const gain = balls.length * BALANCE.scorePerBall * 2
+    this.addScore(gain)
+    const mid = at[Math.floor(at.length / 2)]
+    if (mid) this.fx.popup(mid.x, mid.y, `+${gain}`, 0xffffff, 30 * this.layout.ui)
+    this.audio.matchFeedback(2, balls.length)
+    this.hurtBoss(balls.length)
+  }
+
   /** Mermi paraya değdi mi? Değdiyse toplanır ama mermi yoluna devam eder. */
   private collectCoin(x: number, y: number, radius: number): boolean {
     for (const coin of this.coins) {
@@ -1314,6 +1370,8 @@ export class GameScene extends Phaser.Scene {
       powerUpsUsed: this.run.powerUpsUsed,
       coinsCollected: this.run.coinsCollected,
       seconds: (this.time.now - this.run.startedAt) / 1000,
+      heroPowerId: this.heroPowers.rt.id,
+      heroPowers: this.heroPowers.uses,
     })
 
     this.lastStars = result.stars
@@ -1328,6 +1386,7 @@ export class GameScene extends Phaser.Scene {
       powerUpsUsed: this.run.powerUpsUsed,
       coinsCollected: this.run.coinsCollected,
       gapShots: this.run.gapShots,
+      heroPowers: this.heroPowers.uses,
       durationMs: this.time.now - this.run.startedAt,
     })
 
@@ -1557,6 +1616,7 @@ export class GameScene extends Phaser.Scene {
   private bindInput(): void {
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (this.finished) return
+      if (!this.heroPowers.hitsBadge(p.worldX, p.worldY)) this.aimPoint = { x: p.worldX, y: p.worldY }
       // Takas alanının üstünde nişan alma: kurbağanın merkezine nişan almak
       // açıyı sıçratıyor, dokunarak takas edende bu gözle görülür.
       if (this.shooter.hitsSwapZone(p.worldX, p.worldY)) return
@@ -1585,6 +1645,7 @@ export class GameScene extends Phaser.Scene {
         // Oturum nesnesi tekrarları yutuyor, her atışta çağırmak zararsız.
         gameplay().start()
 
+        this.aimPoint = { x: p.worldX, y: p.worldY }
         this.shooter.aimAt(p.worldX, p.worldY)
         // Shot-limited level: the frog stays silent at the limit.
         if (shotsLeft(this.spec, this.shooter.shots - this.continueBonus * RULES.continueShots) <= 0) return
@@ -1598,6 +1659,9 @@ export class GameScene extends Phaser.Scene {
 
     this.input.mouse?.disableContextMenu()
     this.input.keyboard?.on('keydown-SPACE', () => this.swapBall())
+    // Hero power: E (or Q) casts where the hero is aiming.
+    this.input.keyboard?.on('keydown-E', () => this.heroPowers.cast())
+    this.input.keyboard?.on('keydown-Q', () => this.heroPowers.cast())
     this.input.keyboard?.on('keydown-ESC', () => {
       if (this.finished) return
       if (this.pause.isOpen) this.closePause()
@@ -1614,6 +1678,7 @@ export class GameScene extends Phaser.Scene {
       return
     }
 
+    this.heroPowers.update(dt)
     this.chain.update(dt)
     this.chain.markCleared()
     if (this.finished) {

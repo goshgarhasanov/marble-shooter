@@ -10,7 +10,8 @@
  * The bounds are deliberately generous: a false positive punishes an honest
  * player, a false negative only lets someone cheat inside the rules' limits.
  */
-import { BALANCE, GOLDEN_BONUS, POWER_CONFIG, RULES, levelSpec, peakSpeedFactor, tracksOf } from '../src/core'
+import { BALANCE, FROG_POWER, GOLDEN_BONUS, POWER_CONFIG, RULES, levelSpec, peakSpeedFactor, tracksOf, type CharacterPower } from '../src/core'
+import { powerBounds } from '../src/core/powers'
 
 export interface RunSubmission {
   cleared: boolean
@@ -22,6 +23,12 @@ export interface RunSubmission {
   powerUpsUsed: number
   coinsCollected: number
   gapShots: number
+  /**
+   * Hero power casts that spent the meter. Optional: older clients do not
+   * send it (= 0). A power may remove many marbles at once, so each cast
+   * widens the per-shot and per-second bounds by what that power can do.
+   */
+  heroPowers?: number
   /** Client-measured play time (ms), informational. */
   durationMs: number
 }
@@ -82,9 +89,11 @@ export function feedSeconds(level: number): number {
 }
 
 /** Score reachable in `seconds` of play, whatever the counters claim. */
-export function maxScoreForTime(r: RunSubmission, seconds: number): number {
+export function maxScoreForTime(r: RunSubmission, seconds: number, powerPops = 0): number {
   return Math.ceil(
     seconds * SCORE_PER_SECOND +
+      // Hero power pops land in a burst (scored like a bomb, x2).
+      powerPops * BALANCE.scorePerBall * 2 +
       r.coinsCollected * BALANCE.coinValue +
       r.gapShots * BALANCE.gapBonus * MAX_GAPS_PER_SHOT +
       MAX_DISTANCE_BONUS +
@@ -110,8 +119,9 @@ export function minDurationSeconds(level: number): number {
 }
 
 /** Seconds needed to fill the score meter from pops alone (coins and gap shots count as instant). */
-export function meterSeconds(level: number, r: RunSubmission): number {
-  const instant = r.coinsCollected * BALANCE.coinValue + r.gapShots * BALANCE.gapBonus * MAX_GAPS_PER_SHOT
+export function meterSeconds(level: number, r: RunSubmission, powerPops = 0): number {
+  const instant =
+    r.coinsCollected * BALANCE.coinValue + r.gapShots * BALANCE.gapBonus * MAX_GAPS_PER_SHOT + powerPops * BALANCE.scorePerBall * 2
   return Math.max(0, levelSpec(level).meterTarget - instant) / SCORE_PER_SECOND
 }
 
@@ -132,7 +142,11 @@ export function maxScore(r: RunSubmission): number {
   return Math.ceil(pops + gaps + coins + streak + MAX_DISTANCE_BONUS + GOLDEN_BONUS)
 }
 
-export function validateRun(level: number, r: RunSubmission, serverSeconds: number): Verdict {
+/**
+ * @param power The hero power of the attempt (the server reads it from the
+ *   hero equipped when the run ticket was opened).
+ */
+export function validateRun(level: number, r: RunSubmission, serverSeconds: number, power: CharacterPower = FROG_POWER): Verdict {
   const reasons: string[] = []
   const spec = levelSpec(level)
   const fail = (why: string): void => {
@@ -154,7 +168,13 @@ export function validateRun(level: number, r: RunSubmission, serverSeconds: numb
     const v = r[k] as number
     if (!Number.isInteger(v) || v < 0) fail(`${k} not a non-negative integer`)
   }
+  const uses = r.heroPowers ?? 0
+  if (!Number.isInteger(uses) || uses < 0) fail('heroPowers not a non-negative integer')
   if (reasons.length) return { ok: false, reasons }
+
+  // Hero powers: the meter fills only from pops (+1, +1.5 in a combo).
+  const hero = powerBounds(power, uses, r.ballsPopped)
+  if (uses > hero.maxUses) fail('more hero powers than pops can charge')
 
   // Time: the server's own clock is the authority.
   if (r.cleared && serverSeconds < minDurationSeconds(level)) fail('cleared too fast')
@@ -165,7 +185,7 @@ export function validateRun(level: number, r: RunSubmission, serverSeconds: numb
   if (r.cleared && r.shots < 1) fail('cleared without shooting')
 
   // Marbles: every popped marble is either part of the level or a fired one.
-  const maxPopped = spec.balls + r.shots
+  const maxPopped = spec.balls + r.shots + hero.extraMarbles
   if (r.ballsPopped > maxPopped) fail('popped more marbles than exist')
   // No lower bound: when the Zuma meter fills, marbles still in the hole are
   // dropped, so a legitimate clear can pop fewer than `spec.balls`.
@@ -179,9 +199,10 @@ export function validateRun(level: number, r: RunSubmission, serverSeconds: numb
 
   // Score.
   if (r.levelScore > maxScore(r)) fail('score above the maximum possible')
-  if (r.levelScore > maxScoreForTime(r, serverSeconds)) fail('score too high for the time')
+  if (r.levelScore > maxScoreForTime(r, serverSeconds, hero.powerPops)) fail('score too high for the time')
 
-  if (r.cleared && r.shots < Math.ceil(r.ballsPopped / MAX_POPS_PER_SHOT)) fail('too few shots for the marbles popped')
+  const shotPops = Math.max(0, r.ballsPopped - hero.powerPops)
+  if (r.cleared && r.shots < Math.ceil(shotPops / MAX_POPS_PER_SHOT)) fail('too few shots for the marbles popped')
   // Shot-limited level: the frog stops firing at the limit.
   // (One rewarded continue per level adds RULES.continueShots.)
   if (spec.rules.shotLimit > 0 && r.shots > spec.rules.shotLimit + RULES.continueShots) fail('shots above the level limit')
@@ -189,7 +210,7 @@ export function validateRun(level: number, r: RunSubmission, serverSeconds: numb
   if (spec.rules.bossHp > 0) {
     // Boss level: cleared only by bringing the boss down, one hit point per pop.
     if (r.cleared && r.ballsPopped < spec.rules.bossHp) fail('boss not defeated')
-    if (r.cleared && serverSeconds < spec.rules.bossHp / BOSS_POPS_PER_SECOND) fail('boss fell too fast')
+    if (r.cleared && serverSeconds < Math.max(6, (spec.rules.bossHp - hero.powerPops) / BOSS_POPS_PER_SECOND)) fail('boss fell too fast')
     return { ok: reasons.length === 0, reasons }
   }
 
@@ -200,7 +221,7 @@ export function validateRun(level: number, r: RunSubmission, serverSeconds: numb
   if (r.cleared && serverSeconds < feedSeconds(level)) {
     // Early clear is only possible through the meter — which itself takes time to fill.
     if (r.levelScore < spec.meterTarget) fail('cleared before the chain could finish')
-    else if (serverSeconds < meterSeconds(level, r)) fail('meter filled too fast')
+    else if (serverSeconds < meterSeconds(level, r, hero.powerPops)) fail('meter filled too fast')
   }
 
   return { ok: reasons.length === 0, reasons }

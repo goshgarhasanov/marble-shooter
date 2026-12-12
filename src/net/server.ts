@@ -283,6 +283,8 @@ export interface RunReport {
   powerUpsUsed: number
   coinsCollected: number
   gapShots: number
+  /** Hero power casts that spent the meter (server/validate.ts bounds them). */
+  heroPowers?: number
   durationMs: number
 }
 

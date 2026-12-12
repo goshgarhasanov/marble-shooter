@@ -1136,7 +1136,7 @@ export class ShopScene extends Phaser.Scene {
     if (power) {
       lines.push([`${shopT('power')}: ${shopT(`power_${power.id}`)}`, '#ffe08a', 19])
       lines.push([shopT(`power_${power.id}_desc`), PALETTE.text, 15])
-      lines.push([`${shopT('chargeMarbles', power.charge)} · ${shopT('powerSoon')}`, PALETTE.muted, 12.5])
+      lines.push([`${shopT('chargeMarbles', power.charge)} · ${shopT('powerHow')}`, PALETTE.muted, 12.5])
     } else if (item.kind === 'aimStyle') lines.push([shopT('aimNote'), PALETTE.muted, 14])
     else if (item.kind === 'marbleSet' && isLivingSet(setStyle)) lines.push([shopT('livingSet'), '#7dffb0', 15])
     for (const [s, c, f] of lines) {

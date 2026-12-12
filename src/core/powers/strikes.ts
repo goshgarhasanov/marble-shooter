@@ -9,18 +9,18 @@ import type { PowerRule } from './context'
 import { TUNING } from './tuning'
 import { ticksOf, type PowerEffect } from './types'
 
-/** Sobek: eats the `magnitude` marbles nearest the skull. */
-export const chomp: PowerRule = ({ rt, board }) => {
+/**
+ * Sobek: eats the `magnitude` marbles nearest the skull. The chain holds
+ * still at once; the jaws close `chompDelay` ticks later.
+ */
+export const chomp: PowerRule = ({ rt, tick, board }) => {
   const t = dangerTrack(board)
   const front = visible(board.tracks[t], t).slice(0, Math.max(1, rt.magnitude))
   if (front.length === 0) return null
-  const at = board.tracks[t].pointAt(front[0].ball.d)
   return {
-    effects: [
-      { kind: 'pop', track: t, ids: front.map((m) => m.ball.id), by: 'chomp' },
-      { kind: 'push', track: t, distance: 0, pauseTicks: ticksOf(TUNING.roarPause) },
-    ],
-    target: at,
+    effects: [{ kind: 'push', track: t, distance: 0, pauseTicks: TUNING.chompDelay + ticksOf(TUNING.roarPause) }],
+    scheduled: [{ at: tick + TUNING.chompDelay, effect: { kind: 'pop', track: t, ids: front.map((m) => m.ball.id), by: 'chomp' } }],
+    target: board.tracks[t].pointAt(front[0].ball.d),
   }
 }
 

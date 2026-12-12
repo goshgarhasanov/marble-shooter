@@ -23,6 +23,8 @@ export const TUNING = {
   /** Roar / Judgement / Chomp hold the chain still after the shove (s). */
   roarPause: 0.5,
   judgementPause: 1,
+  /** Chomp: ticks from the cast until the jaws close. */
+  chompDelay: 20,
   /** Double shot: half-angle of the V, as an exact unit vector (0.12 rad ≈ 6.9°). */
   vCos: 0.992808635853866,
   vSin: 0.11971220728891936,

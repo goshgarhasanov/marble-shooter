@@ -76,6 +76,12 @@ export function heroPower(heroId: string | null | undefined): CharacterPower {
   return (id && CHARACTER_POWERS[id]) || FROG_POWER
 }
 
+/** The catalog entry of a power id (the frog's for unknown ids). */
+export function powerById(id: string | undefined): CharacterPower {
+  if (id === FROG_POWER.id) return FROG_POWER
+  return Object.values(CHARACTER_POWERS).find((p) => p.id === id) ?? FROG_POWER
+}
+
 /** Fresh runtime for a level attempt with the given hero. */
 export function powersFor(heroId: string | null | undefined): PowerRuntime {
   const power = heroPower(heroId)

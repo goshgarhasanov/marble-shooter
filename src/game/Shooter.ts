@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
-import { BALANCE, POWER_CONFIG, type GameConfig, type Polyline, type ShotTarget } from '../core'
+import { BALANCE, POWER_CONFIG, type Ball, type GameConfig, type HitResult, type Polyline, type ShotTarget, type Vec2 } from '../core'
+import { bankPath, bounce, vSpread, type ShotMod } from '../core/powers'
 import { reducedMotion, type Fx } from './Fx'
 import { emitJuice } from './juice/events'
 import { frogRig, TEX } from './textures'
@@ -20,6 +21,47 @@ interface Projectile {
   overTrack: boolean
   /** Rayı geçerken yakınında top var mıydı? (gerçek boşluk mu, boş ray mı) */
   crossedNearBalls: boolean
+  /** Hero power riding on this shot (see ShooterPowers). */
+  mod: ShotMod | null
+  /** Pounce: marbles still to leap through, and the ones already passed. */
+  pierce: number
+  skip: Set<number>
+  /** Lock-on: the marble this shot homes in on. */
+  lock: { track: number; id: number } | null
+  /** Bank shot: walls left to bounce off. */
+  bounces: number
+  speed: number
+  /** Per-frame visual of a power shot (glow, flame); cleaned up with the shot. */
+  decor: ((x: number, y: number) => void) | null
+  extras: Phaser.GameObjects.GameObject[]
+}
+
+/**
+ * Hero powers as the shooter sees them (implemented by HeroPowers). All
+ * optional: without it the shooter behaves exactly as before.
+ */
+export interface ShooterPowers {
+  /** Modifier carried by the shot being fired now (consumes it). */
+  takeMod(): ShotMod | null
+  reloadScale(): number
+  speedScale(): number
+  /** Bank shot: walls a new shot may bounce off (0 = none). */
+  bounces(): number
+  lockOn(color: number): { track: number; id: number } | null
+  targetPoint(track: number, id: number): Vec2 | null
+  /** Marble a hit refers to. */
+  ballOf(hit: HitResult): Ball | undefined
+  /** A venom / bomb / fire / wild shot struck: insert colour, or null when consumed. */
+  impact(mod: ShotMod, hit: HitResult, color: number): number | null
+  /** Dresses a power shot; returns a per-frame painter. */
+  decorate?(
+    mod: ShotMod,
+    sprite: Phaser.GameObjects.Image,
+    extras: Phaser.GameObjects.GameObject[],
+    target: () => Vec2 | null,
+  ): ((x: number, y: number) => void) | null
+  /** A pounce shot leapt through a marble. */
+  onPierce?(x: number, y: number): void
 }
 
 /**
@@ -98,6 +140,11 @@ export class Shooter {
     }
     schedule()
   }
+
+  /** Hero powers (null: plain shooter). */
+  powers: ShooterPowers | null = null
+  /** Shooter colours come from here when set (seeded queue: foresight, replay). */
+  colorSource: ((active: number[]) => number) | null = null
 
   /** Cosmetic hooks (shop trails / aim-line styles), see cosmetics.ts. */
   trailHook?: (x: number, y: number, color: number) => void
@@ -279,7 +326,52 @@ export class Shooter {
   private pickColor(): number {
     const active = this.chain.activeColors()
     const pool = active.length > 0 ? active : this.fallbackColors
+    if (this.colorSource) return this.colorSource(pool)
     return pool[Math.floor(Math.random() * pool.length)]
+  }
+
+  /** Hero powers: the marble in the mouth becomes `color`. */
+  setLoaded(color: number): void {
+    this.currentColor = color
+    this.loaded.setTexture(TEX.marble(color))
+    this.popIn(this.loaded, this.cfg.spacing)
+  }
+
+  /** Hero powers: the marble on the back becomes `color`. */
+  setNext(color: number): void {
+    this.nextColor = color
+    this.nextPreview.setTexture(TEX.marble(color))
+    this.popIn(this.nextPreview, this.cfg.spacing * 0.62)
+  }
+
+  /** Hero powers: draws the next marble now (the stash took the loaded one). */
+  advance(): void {
+    this.reload()
+  }
+
+  /** Where the mouth is now (world), for effects that leave the hero. */
+  get mouth(): Vec2 {
+    return { x: this.x + Math.cos(this.angle) * this.mouthOffset, y: this.y + Math.sin(this.angle) * this.mouthOffset }
+  }
+
+  /** The hero sprite (cast animations). */
+  get body(): Phaser.GameObjects.Image {
+    return this.frog
+  }
+
+  get aimAngle(): number {
+    return this.angle
+  }
+
+  private popIn(img: Phaser.GameObjects.Image, size: number): void {
+    img.setScale(0)
+    this.scene.tweens.add({
+      targets: img,
+      scaleX: size / img.width,
+      scaleY: size / img.height,
+      duration: 220,
+      ease: 'Back.easeOut',
+    })
   }
 
   aimAt(px: number, py: number): void {
@@ -345,7 +437,7 @@ export class Shooter {
 
   /** Atışlar arası en az süre (ms). Nişan gücü bunu belirgin şekilde kısaltır. */
   private get fireInterval(): number {
-    return this.hasAccuracy ? 110 : 300
+    return (this.hasAccuracy ? 110 : 300) * (this.powers?.reloadScale() ?? 1)
   }
 
   get canFire(): boolean {
@@ -359,25 +451,18 @@ export class Shooter {
 
     const mx = this.x + Math.cos(this.angle) * this.mouthOffset
     const my = this.y + Math.sin(this.angle) * this.mouthOffset
+    const dir = { x: Math.cos(this.angle), y: Math.sin(this.angle) }
+    const mod = this.powers?.takeMod() ?? null
 
-    const sprite = this.scene.add
-      .image(mx, my, TEX.marble(this.currentColor))
-      .setDisplaySize(this.cfg.spacing, this.cfg.spacing)
-      .setDepth(16)
-
-    emitJuice(this.scene, { type: 'shot', x: mx, y: my, angle: this.angle, color: this.currentColor, sprite })
-    this.projectiles.push({
-      sprite,
-      x: mx,
-      y: my,
-      vx: Math.cos(this.angle) * this.cfg.projectileSpeed,
-      vy: Math.sin(this.angle) * this.cfg.projectileSpeed,
-      color: this.currentColor,
-      alive: true,
-      gapsCrossed: 0,
-      overTrack: false,
-      crossedNearBalls: false,
-    })
+    if (mod === 'double') {
+      // Octopus: the loaded and the next marble leave together in a V.
+      const [a, b] = vSpread(dir)
+      this.launch(mx, my, a, this.currentColor, mod)
+      this.launch(mx, my, b, this.nextColor, mod)
+      this.reload()
+    } else {
+      this.launch(mx, my, dir, this.currentColor, mod)
+    }
 
     // Tongue flick: out with the marble, straight back in.
     if (this.rig && !this.reduced) {
@@ -398,6 +483,40 @@ export class Shooter {
     }
 
     this.reload()
+  }
+
+  private launch(mx: number, my: number, dir: Vec2, color: number, mod: ShotMod | null): void {
+    const sprite = this.scene.add
+      .image(mx, my, TEX.marble(color))
+      .setDisplaySize(this.cfg.spacing, this.cfg.spacing)
+      .setDepth(16)
+    const speed = this.cfg.projectileSpeed * (this.powers?.speedScale() ?? 1)
+    emitJuice(this.scene, { type: 'shot', x: mx, y: my, angle: Math.atan2(dir.y, dir.x), color, sprite })
+    const p: Projectile = {
+      sprite,
+      x: mx,
+      y: my,
+      vx: dir.x * speed,
+      vy: dir.y * speed,
+      color,
+      alive: true,
+      gapsCrossed: 0,
+      overTrack: false,
+      crossedNearBalls: false,
+      mod,
+      pierce: mod === 'pierce' ? 1 : 0,
+      skip: new Set(),
+      lock: mod === 'lock' ? (this.powers?.lockOn(color) ?? null) : null,
+      bounces: this.powers?.bounces() ?? 0,
+      speed,
+      decor: null,
+      extras: [],
+    }
+    if (mod && this.powers?.decorate) {
+      const target = (): Vec2 | null => (p.lock ? (this.powers?.targetPoint(p.lock.track, p.lock.id) ?? null) : null)
+      p.decor = this.powers.decorate(mod, sprite, p.extras, target)
+    }
+    this.projectiles.push(p)
   }
 
   private reload(): void {
@@ -440,21 +559,52 @@ export class Shooter {
     for (const p of this.projectiles) {
       if (!p.alive) continue
 
+      // Lock-on: steer straight at the target's live position.
+      if (p.lock) {
+        const to = this.powers?.targetPoint(p.lock.track, p.lock.id) ?? null
+        if (to) {
+          const dx = to.x - p.x
+          const dy = to.y - p.y
+          const len = Math.hypot(dx, dy) || 1
+          p.vx = (dx / len) * p.speed
+          p.vy = (dy / len) * p.speed
+        } else p.lock = this.powers?.lockOn(p.color) ?? null
+      }
+
       p.x += p.vx * dt
       p.y += p.vy * dt
       p.sprite.setPosition(p.x, p.y)
       this.fx.trailAt(p.x, p.y, p.color)
       this.trailHook?.(p.x, p.y, p.color)
+      p.decor?.(p.x, p.y)
 
       // Para vurmak mermiyi harcamaz ve seriyi bozmaz — Zuma'da da böyle.
       onCoin?.(p.x, p.y, this.cfg.ballRadius)
 
-      const hit = this.chain.hitTest({ x: p.x, y: p.y }, this.cfg.ballRadius * 0.72)
+      const lock = p.lock
+      const skip = lock ? (b: Ball) => b.id !== lock.id : p.skip.size > 0 ? (b: Ball) => p.skip.has(b.id) : undefined
+      const hit = this.chain.hitTest({ x: p.x, y: p.y }, this.cfg.ballRadius * 0.72, skip)
       if (hit) {
-        const ball = this.chain.insert(hit, p.color)
-        if (ball) {
-          const pos = this.chain.pointOf(ball)
-          onInsert(pos.x, pos.y, p.color, ball.id, p.gapsCrossed)
+        // Pounce: leap through the first marble, land behind it.
+        if (p.pierce > 0) {
+          const struck = this.powers?.ballOf(hit)
+          if (struck) {
+            p.pierce--
+            p.skip.add(struck.id)
+            this.powers?.onPierce?.(p.x, p.y)
+            continue
+          }
+        }
+        let color: number | null = p.color
+        if (p.mod && p.mod !== 'pierce' && p.mod !== 'double' && p.mod !== 'lock' && this.powers) {
+          color = this.powers.impact(p.mod, hit, p.color)
+        }
+        if (color !== null) {
+          const ball = this.chain.insert(hit, color)
+          if (ball) {
+            const pos = this.chain.pointOf(ball)
+            onInsert(pos.x, pos.y, color, ball.id, p.gapsCrossed)
+          }
         }
         this.kill(p)
         continue
@@ -472,6 +622,19 @@ export class Shooter {
       } else if (!nearTrack && p.overTrack) {
         p.overTrack = false
         if (p.crossedNearBalls) p.gapsCrossed++
+      }
+
+      // Bank shot: bounce off the screen edges.
+      if (p.bounces > 0) {
+        const b = bounce({ x: p.x, y: p.y }, { x: p.vx, y: p.vy }, { x0: 0, y0: 0, x1: width, y1: height })
+        if (b) {
+          p.bounces--
+          p.x = b.p.x
+          p.y = b.p.y
+          p.vx = b.v.x
+          p.vy = b.v.y
+          this.fx.shockRing(p.x, p.y, 0x9fe7ff, 0.45)
+        }
       }
 
       if (p.x < -margin || p.x > width + margin || p.y < -margin || p.y > height + margin) {
@@ -558,6 +721,26 @@ export class Shooter {
   /** Nişan gücü ya da booster açıkken merminin yolunu gösteren lazer çizgisi. */
   private drawSight(): void {
     this.sight.clear()
+    const bounces = this.powers?.bounces() ?? 0
+    if (bounces > 0) {
+      // Bank shot: the aim line with its bounces, icy blue.
+      const w = this.scene.scale.width
+      const h = this.scene.scale.height
+      const from = this.mouth
+      const pts = bankPath(from, { x: Math.cos(this.angle), y: Math.sin(this.angle) }, { x0: 0, y0: 0, x1: w, y1: h }, bounces, Math.max(w, h) * 2.2)
+      for (const [width, color, alpha] of [[7, 0x3fb8ff, 0.18], [2.5, 0xd9f6ff, 0.85]] as const) {
+        this.sight.lineStyle(width * (this.cfg.spacing / 34), color, alpha)
+        this.sight.beginPath()
+        this.sight.moveTo(pts[0].x, pts[0].y)
+        for (const q of pts.slice(1)) this.sight.lineTo(q.x, q.y)
+        this.sight.strokePath()
+      }
+      for (const q of pts.slice(1, -1)) {
+        this.sight.fillStyle(0xd9f6ff, 0.9)
+        this.sight.fillCircle(q.x, q.y, this.cfg.spacing * 0.16)
+      }
+      return
+    }
     if (!this.hasAccuracy && !this.aimLineAlways) return
 
     const length = Math.max(this.scene.scale.width, this.scene.scale.height)
@@ -577,5 +760,6 @@ export class Shooter {
   private kill(p: Projectile): void {
     p.alive = false
     p.sprite.destroy()
+    for (const e of p.extras) e.destroy()
   }
 }

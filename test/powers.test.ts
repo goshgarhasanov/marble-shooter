@@ -383,8 +383,11 @@ test('Sphinx riddle: five shots whose colour follows the aim', () => {
 
 test('Sobek chomp eats the six marbles nearest the skull of the most dangerous track', () => {
   const bd: PowerBoard = { ...board([[R]]), tracks: [track([[R, G, B, Y, P, R, G, B]], 400), track([[Y, Y, B, B, G, G, R, R]], 800)] }
-  const cast = castPower(charged('sobek'), 0, bd, { x: 0, y: 0 }, rng)
-  const pop = cast?.effects.find((e) => e.kind === 'pop')
+  const rt = charged('sobek')
+  const cast = castPower(rt, 0, bd, { x: 0, y: 0 }, rng)
+  assert.ok(cast?.effects.some((e) => e.kind === 'push' && e.track === 1 && e.distance === 0), 'the chain holds still')
+  assert.deepEqual(stepPowers(rt, TUNING.chompDelay - 1), [])
+  const [pop] = stepPowers(rt, TUNING.chompDelay)
   assert.ok(pop && pop.kind === 'pop')
   assert.equal(pop.track, 1)
   assert.deepEqual(pop.ids, bd.tracks[1].segments[0].balls.slice(0, 6).map((b) => b.id))
