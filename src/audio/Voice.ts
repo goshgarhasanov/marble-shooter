@@ -108,10 +108,10 @@ export class Voice {
       // browsers cancel the utterance entirely.
       utterance.lang = voice.lang
     }
-    // Liste boşsa `lang`'a HİÇ dokunulmuyor. Bazı gömülü tarayıcılar
-    // `getVoices()` için boş dizi döndürüp yine de konuşuyor; sabit 'en-US'
-    // yazmak tam da o cihazlarda anonsu susturuyordu. Karar tarayıcıya
-    // bırakılıyor: konuşabiliyorsa konuşur, konuşamıyorsa sessizce geçer.
+    // With an empty list `lang` is NOT touched at all. Some embedded browsers
+    // return an empty array from `getVoices()` and still speak; writing a
+    // fixed 'en-US' silenced the callout on exactly those devices. The
+    // browser decides: if it can speak it does, otherwise it passes silently.
     utterance.pitch = 0.45
     utterance.rate = 1.05
     utterance.volume = Math.min(volume, 1)

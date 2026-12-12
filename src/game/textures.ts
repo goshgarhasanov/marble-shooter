@@ -595,7 +595,7 @@ export function paintFrog(
   ctx.fillRect(cx - 70, 40, 140, 150)
   ctx.restore()
 
-  // Sırt benekleri (premium materials bring their own pattern).
+  // Back spots (premium materials bring their own pattern).
   if (!style) {
     ctx.save()
     ctx.beginPath()

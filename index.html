@@ -21,7 +21,7 @@
     />
     <meta name="theme-color" content="#0d1117" />
 
-    <!-- Link önizlemesi: paylaşıldığında kart olarak açılsın. -->
+    <!-- Link preview: open as a card when shared. -->
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Marble Shooter" />
     <meta
@@ -42,10 +42,10 @@
       * { margin: 0; padding: 0; box-sizing: border-box; }
 
       /*
-       * Güvenli alan. Çentikli telefonda ekranın kenarları sisteme ait:
-       * altta ana ekran göstergesi ~34 px, yatayda çentik ~44 px yer kaplıyor.
-       * `viewport-fit=cover` tuvali o alanların ALTINA da yaydığı için
-       * düğmeler ve şeritler oraya düşüyordu.
+       * Safe area. On a notched phone the screen edges belong to the system:
+       * the home indicator takes ~34 px at the bottom, the notch ~44 px in
+       * landscape. `viewport-fit=cover` spreads the canvas UNDER those areas
+       * too, so buttons and strips fell there.
        */
       :root {
         --safe-top: env(safe-area-inset-top, 0px);
@@ -54,10 +54,10 @@
         --safe-left: env(safe-area-inset-left, 0px);
       }
       /*
-       * Ölçüm kutusu. JS'ten `--safe-top` okunduğunda `env(...)` ifadesinin
-       * KENDİSİ dönüyor (özel değişkenler böyle çalışıyor), sayı değil.
-       * Payları dolgu olarak veren görünmez bir kutunun hesaplanmış dolgusu
-       * ise her zaman çözülmüş piksel — game/layout.ts bunu okuyor.
+       * Measuring box. Reading `--safe-top` from JS returns the `env(...)`
+       * expression ITSELF (that is how custom properties work), not a number.
+       * The computed padding of an invisible box that applies the insets as
+       * padding is always resolved px; game/layout.ts reads it.
        */
       #safe-area {
         position: fixed;
@@ -82,9 +82,9 @@
       canvas { display: block; }
 
       /*
-       * Açılış göstergesi. Motor ayrıştırılıp ilk kare çizilene kadar geçen
-       * yarım saniyede ekran bomboş siyah kalıyordu — portalda bu, oyunun
-       * açılmadığı izlenimi veriyor. Sadece CSS: ek istek yok.
+       * Boot indicator. For the half second until the engine is parsed and
+       * draws its first frame the screen stayed blank black; on a portal that
+       * looks like the game did not open. CSS only: no extra request.
        */
       #boot {
         position: fixed; inset: 0;

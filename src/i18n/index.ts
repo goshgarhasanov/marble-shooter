@@ -1,16 +1,22 @@
 /**
- * 4 dil: Türkçe, Azerbaycanca, Rusça, İngilizce.
+ * Four languages: Turkish, Azerbaijani, Russian, English (`LOCALES`).
  *
- * Metinler baştan buradan geçiyor — sonradan i18n eklemek, ekrana yazılmış
- * her dizeyi tek tek avlamak demek. Sözlük tipli: yeni anahtar eklediğinde
- * eksik çeviri derleme hatası verir.
+ * Text goes through here from the start: adding i18n later means hunting
+ * down every string written to the screen one by one. The dictionary is
+ * typed (`Dict`): a new key without a translation in every language is a
+ * compile error. Feature-specific dictionaries live next to this file
+ * (shop.ts, tomb.ts, events.ts, clips.ts, variety.ts) with the same rule.
  *
- * Not: combo anonsları ("Double!", "Triple!") bilerek çevrilmiyor —
- * tür konvansiyonu İngilizce, bkz. audio/Voice.ts
+ * To add a key: add it to `Dict`, then to all four `STRINGS` entries.
+ * To add a language: see docs/DEVELOPING.md "How to add a language".
+ *
+ * Note: combo callouts ("Double!", "Triple!") are deliberately not
+ * translated; the genre convention is English, see audio/Voice.ts.
  */
 
 import * as storage from '../storage'
 
+/** Supported UI languages; the order is the order of the language picker. */
 export const LOCALES = ['tr', 'az', 'ru', 'en'] as const
 export type Locale = (typeof LOCALES)[number]
 
@@ -20,7 +26,7 @@ type Dict = {
   combo: string
   balls: string
   danger: string
-  /** Top takası — HUD düğmesi ve dokunmatik ipucu. */
+  /** Marble swap: HUD button and touch hint. */
   swap: string
   // Oyun sonu
   gameOver: string
@@ -28,32 +34,31 @@ type Dict = {
   newRecord: string
   retry: string
   menu: string
-  /** Ödüllü reklam düğmesi — oyun sonu ekranında, tamamen isteğe bağlı. */
+  /** Rewarded ad button on the game-over screen; fully optional. */
   watchAdContinue: string
-  /** Bölüm KAZANILDIKTAN sonra: reklam izleyip toplanan coin'i ikiye katla. */
+  /** AFTER a level is won: watch an ad to double the coins collected. */
   doubleCoins: string
-  /** Coin ikiye katlandığında çıkan bildirim. */
+  /** Notice shown when the coins are doubled. */
   coinsDoubled: string
-  /** Bölüm başında: reklam izleyip bombayla başlama teklifi. */
+  /** At level start: offer to watch an ad and start with a bomb. */
   adBomb: string
   /**
-   * Duraklatma ayarlarındaki ana ses anahtarı.
+   * The master sound switch in the pause settings.
    *
-   * Bilerek OLUMLU yazıldı ("Tüm ses: AÇIK"): "Sessiz: AÇIK" satırı diğer
-   * satırlarla ters yöne bakıyor ve anahtarın hangi hâlinin ses verdiği
-   * okunamıyordu.
+   * Deliberately POSITIVE ("All sound: ON"): a "Mute: ON" row points the
+   * opposite way to the other rows, and which state gave sound could not be read.
    */
   masterSound: string
-  // Duraklatma ve bölüm girişi
+  // Pause and level intro
   paused: string
   resume: string
   restart: string
-  /** "BÖLÜM 3" başlığındaki sözcük. */
+  /** The word in the "LEVEL 3" title. */
   level: string
-  /** Bölüm temalarının adı — bölüm girişinde alt başlık olarak çıkar. */
-  /** Bölüm kazanıldığında "tekrar oyna" düğmesinin etiketi. */
+  /** Names of the level themes; shown as the subtitle of the level intro. */
+  /** Label of the "play again" button when a level is won. */
   nextLevel: string
-  // Menü
+  // Menu
   play: string
   settings: string
   about: string
@@ -66,22 +71,22 @@ type Dict = {
   language: string
   on: string
   off: string
-  // Erişilebilirlik
-  /** Mermerlerin üstündeki renkten bağımsız işaretler. */
+  // Accessibility
+  /** Colour-independent symbols on the marbles. */
   symbols: string
-  /** Renk körlüğü paleti seçimi. */
+  /** Colour-blind palette choice. */
   colorVision: string
   cvNormal: string
   cvProtan: string
   cvDeutan: string
   cvTritan: string
-  /** Arayüz metin ölçeği. */
+  /** UI text scale. */
   textSize: string
-  // Hakkımızda
+  // About
   aboutTitle: string
   aboutBody: string
   developedBy: string
-  // Oyun içi bildirimler
+  // In-game notices
   streak: string
   gapShot: string
   extraLife: string
@@ -92,7 +97,7 @@ type Dict = {
   powerSlow: string
   powerBackwards: string
   powerAccuracy: string
-  // Profil / kullanıcı adı
+  // Profile / user name
   welcome: string
   enterName: string
   namePlaceholder: string
@@ -114,7 +119,7 @@ type Dict = {
   statPowers: string
   statCoins: string
   statTime: string
-  // Mağaza ürünleri — anahtarlar src/core/shop.ts nameKey'leri
+  // Shop items: keys are the nameKeys of src/core/shop.ts
   boosterAimLine: string
   boosterAimLineDesc: string
   boosterStartBomb: string
@@ -126,7 +131,7 @@ type Dict = {
   skinViolet: string
   skinGold: string
   skinFrost: string
-  // Bölüm haritası ve mağaza
+  // Level map and shop
   levels: string
   levelLocked: string
   lap: string

@@ -1,12 +1,12 @@
 /**
- * PWA ikonlarını ve favicon'u üretir.
+ * Generates the PWA icons and the favicon.
  *
- * Depoda hiçbir görsel dosya tutulmuyor; ikonlar da oyunun içindeki mermer
- * çiziminin (`src/game/paint.ts`) aynısından, build sırasında üretiliyor.
- * Böylece ikon oyunun görüntüsüyle her zaman aynı kalır ve `public/icons/`
- * sürüm kontrolüne girmez.
+ * No image file is kept in the repo; icons are generated at build time
+ * from the same marble drawing as the game (`src/game/paint.ts`), so the
+ * icon always matches the game's look and `public/icons/` stays out of
+ * version control. Runs in Node with @napi-rs/canvas.
  *
- *   npm run assets
+ *   npm run assets   (also part of npm run build)
  */
 import { createCanvas } from '@napi-rs/canvas'
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -17,14 +17,14 @@ import { paintMarble } from '../src/game/paint'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = join(ROOT, 'public', 'icons')
 
-/** Oyunun sarı mermeri — küçük boyutta en okunaklı çıkan renk. */
+/** The game's yellow marble: the colour that reads best at small sizes. */
 const MARBLE = 0xf5d90a
 const BG_INNER = '#1b2540'
 const BG_OUTER = '#070a12'
 
 /**
- * @param inset Mermerin kenarlardan payı (0..0.5). Maskable ikonlarda OS
- *   köşeleri kırptığı için mermer güvenli alanda kalmalı.
+ * @param inset Marble margin from the edges (0..0.5). On maskable icons the
+ *   OS crops the corners, so the marble must stay in the safe zone.
  */
 function icon(size: number, inset: number): Buffer {
   const cv = createCanvas(size, size)
@@ -43,7 +43,7 @@ function icon(size: number, inset: number): Buffer {
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, size, size)
 
-  // Mermerin altındaki sıcak parıltı: ikonu düz zeminden ayırır.
+  // Warm glow under the marble: sets the icon apart from a flat background.
   const glow = ctx.createRadialGradient(
     size * 0.5,
     size * 0.5,
@@ -69,7 +69,7 @@ function icon(size: number, inset: number): Buffer {
 const FILES: Array<[name: string, size: number, inset: number]> = [
   ['icon-192.png', 192, 0.12],
   ['icon-512.png', 512, 0.12],
-  // Maskable: Android ikonun %20 kenarını kırpabilir, mermer içeride kalsın.
+  // Maskable: Android may crop 20 % of the icon's edge; keep the marble inside.
   ['icon-maskable-512.png', 512, 0.22],
   ['apple-touch-icon.png', 180, 0.1],
   ['favicon-48.png', 48, 0.06],
@@ -81,7 +81,7 @@ for (const [name, size, inset] of FILES) {
   console.log(`ikon üretildi: ${name} (${size}px)`)
 }
 
-// Link önizlemesi (og:image) için gerçek bir oyun görüntüsü. Depoda zaten
-// docs/ altında duruyor; ikinci bir kopyayı sürüm kontrolüne sokmuyoruz.
+// A real game screenshot for link previews (og:image). It already lives
+// under docs/; we do not put a second copy under version control.
 copyFileSync(join(ROOT, 'docs', 'screenshots', 'gameplay.jpg'), join(ROOT, 'public', 'og.jpg'))
 console.log('og.jpg kopyalandı')
