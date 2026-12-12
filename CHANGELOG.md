@@ -2,6 +2,16 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.18.0 — 2026-12-12
+
+Bug review fixes (server and accounts):
+- Fixed: every online mystery-chest purchase failed with a server error (CSPRNG range off by one).
+- Sessions no longer expire while you play: they end only after 180 days unused, and a lost session never wipes your progress. You can log in again or keep this device's progress.
+- Busy school or mobile networks can create many more accounts, and progress made while account creation was refused is kept within strict bounds (levels, stars, some coins).
+- Old player ids with 0/1 can log in again, and a database upgrade can no longer fail on duplicate ids.
+- The coins ×2 ad applies only to the run you just finished; chests can't be bought twice by a double tap.
+- Missions and the daily reward follow the server's day, with a countdown; runs the server could not check in time are checked later instead of being rejected.
+
 ## 0.17.0 — 2026-12-12
 
 Security audit fixes (docs/SECURITY.md, test/security.test.ts):
