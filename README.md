@@ -2,7 +2,7 @@
 
 # Marble Shooter
 
-**A Zuma-style marble shooter for web and mobile — with zero image or audio files.**
+**A marble shooter for web and mobile — with zero image or audio files.**
 
 Every graphic, sound effect and music note is synthesised at runtime.
 No sprites, no audio files; the only downloads besides the code are two
@@ -77,7 +77,7 @@ dictionaries that turn a missing translation into a compile error.
 <tr>
 <td width="50%">
 <img src="docs/screenshots/gameplay.jpg" alt="Gameplay with power-ups, coins and laser sight">
-<p align="center"><b>Gameplay</b><br><sub>Power-up marbles, coins, laser sight, lives and the Zuma meter</sub></p>
+<p align="center"><b>Gameplay</b><br><sub>Power-up marbles, coins, laser sight, lives and the combo meter</sub></p>
 </td>
 <td width="50%">
 <img src="docs/screenshots/menu.jpg" alt="Main menu">

@@ -2,6 +2,15 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 1.0.1
+
+- `run.sh`: one entry point for setup, the offline game, the local API + online game, tests, the full CI check, builds, admin CLI and resetting the dev database.
+- Every source file now explains itself: module headers, JSDoc on public APIs and the reasons behind tricky logic (determinism, server security checks, economy numbers, ad rules, texture memory). All remaining Turkish code comments translated to English.
+- New developer guide: `docs/DEVELOPING.md` (setup, run.sh, project map, recipes, testing, release, server deploy, debugging).
+- Fix: on a slow device, a window resize during the menu fade restarted the menu and swallowed the PLAY tap.
+- CI: smoke test waits for real progress on GPU-less runners and uploads step screenshots on failure.
+- The original GitHub history is merged into `main`.
+
 ## 1.0.0 — 2026-12-12
 
 Release candidate after full code, deep bug and security reviews.
