@@ -269,9 +269,10 @@ and `pointAt`; spacing; shooter centre; loaded/next colours; play bounds.
 charges the meter), `recolor`, `push` (knock back + pause ticks), `load`
 (mouth colour), `stash` (store/retrieve), `grabCoins`. `Chain` gained the
 host hooks `marchScale`, `removeIds`, `pushBack` and a `skip` filter on
-`hitTest`. In the scene, `src/game/heroPowers.ts` is the host (tick counter,
-effect application, `ShooterPowers` for `Shooter`), `powerFx.ts` the
-visuals and `PowerHud.ts` the badge (tap it or press E / Q).
+`hitTest`. The host is `LevelSim` (`src/core/sim/LevelSim.ts`): casts are
+`POWER` inputs in the log, effects, bank bounces and lock-on steering run
+inside the sim, so replays cover powers. In the scene, `src/game/heroView.ts`
+only draws (`powerFx.ts` visuals, `PowerHud.ts` the badge: tap it or press E / Q).
 
 **Charge** scales with the level: `chargeFor(power, balls) =
 round(catalogCharge × balls / 130)` (min 8), so a cheap power comes ~3 times
@@ -283,6 +284,58 @@ casts ≤ pops × 1.5 / charge; each cast may remove `MAX_POPS_PER_CAST[id]`
 marbles without a shot and add `EXTRA_MARBLES_PER_CAST` (double shot); the
 per-shot, score-per-second, meter-time and boss-time bounds widen by that.
 Fox's +25 % level coins is applied on the server (`heroCoinReward`).
+
+## Deterministic simulation and server replay
+
+The rules of a level run in `LevelSim` (`src/core/sim/`), which the scene
+only draws. The server runs the same file to check every run.
+
+- **Time:** fixed 60 Hz integer ticks. The scene feeds at most 8 steps per
+  frame from an accumulator; hit-stop and slow motion change only what is
+  drawn, never the tick rate.
+- **Randomness:** one `sfc32` stream per subsystem (chain, shooter, powers,
+  coins, mechanics, hero), all derived from the run seed. Adding a draw in
+  one subsystem cannot shift another.
+- **Maths:** `dmath.ts` (polynomial `sin/cos/exp/log/tanh`, built from
+  `+ − × ÷` only), so every engine gets bit-identical results. The board is
+  canonical (fixed size; the screen's aspect ratio is a quantised
+  `squash32` parameter), aim is an integer vector (`AIM_UNIT = 8` per px).
+- **Inputs** (`SimInput`): `fire {ax, ay}`, `swap`, `power {ax, ay}`,
+  `continue`, `adBomb`. Inputs recorded at tick *t* apply
+  before step *t+1*. `Recorder` logs them and a state hash every 300 ticks.
+- **Log format** (`log.ts`, `MRPL` v1): magic, version, varint tick deltas,
+  zigzag aim, checkpoints, end tick and final hash, base64 on the wire.
+  Telemetry (`MTRC`): aim samples every 6 ticks while the pointer moves,
+  pause time.
+- **Server** (`server/replay/`): `ReplayPool` runs `replay()` in
+  `worker_threads` (bundled as `replayWorker.mjs`), 2 s timeout;
+  `verify.ts → judge()` turns the outcome into paid / rejected and flags;
+  `heuristics.ts` scores automation; `runParams.ts` builds a campaign
+  run's `SimParams` from the account (lives, carried score, assist from
+  recent runs, golden marble salt, granted boosters, equipped hero).
+- **Versioning:** `SIM_VERSION` in `version.ts`. Any change that alters a
+  replay must bump it; `test/sim.golden.test.ts` fails otherwise.
+  Regenerate goldens with `npx tsx scripts/golden.ts`, check engines with
+  `npm run test:engines`.
+- **Bots:** `scripts/simBot.ts` plays a level headless (perfect / human /
+  weak skill, casts hero powers when charged); the tests and goldens use it.
+
+### Daily Tomb and ghost duels
+
+- `src/core/tomb.ts`: day → level (8..100), Hero of the Day (no repeat on
+  consecutive days), fixed parameters (`tombParams`: hero level 3, three
+  lives, no boosters / continue / ad bomb / assist), the 7-step reward row,
+  and the spoiler-free share card (an emoji grid of score growth per tenth of
+  the run, never the layout or the moves).
+- Server: `GET /api/tomb` (today, the practice seed, my attempt, board with
+  hero badges, row, tomorrow), `POST /api/runs {mode: 'tomb'}` (the one
+  ranked ticket, secret HMAC seed), `POST /api/duels {runId}` and
+  `GET /api/duels/:id` (the challenger's params, log and score curve),
+  `POST /api/runs {mode: 'duel', duelId}`.
+- Client: `TombScene` (`daily`) is the lobby, `DuelScene` (`duel`) the
+  intro a `?duel=<id>` link opens; `runModes.ts` pins the parameters, draws
+  the ghost race bar and the result card. Offline builds play the public
+  seed and keep the tomb record on the device (`ms.tomb`).
 
 ## Balance and tuning
 

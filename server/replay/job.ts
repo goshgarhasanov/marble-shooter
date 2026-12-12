@@ -26,7 +26,7 @@ export interface ReplayOk {
   /** Index of the first diverging checkpoint, -1 when none. */
   firstDesync: number
   timeline: number[]
-  shots: Array<{ tick: number; ax: number; ay: number; accepted: boolean }>
+  shots: Array<{ tick: number; ax: number; ay: number; accepted: boolean; wait: number }>
   trace: Trace | null
 }
 

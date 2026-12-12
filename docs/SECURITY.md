@@ -13,7 +13,8 @@ This document covers the online build.
 
 | Attacker | Wants | Main defence |
 |---|---|---|
-| Player with DevTools | free coins, unlocked levels, 3 stars, a leaderboard top spot | server-authoritative economy + plausibility validation |
+| Player with DevTools | free coins, unlocked levels, 3 stars, a leaderboard top spot | server-authoritative economy + **server replay of every run** + plausibility validation |
+| Aimbot / input script | a perfect run played by a program | automation heuristics → suspicion score for review (never an automatic ban) |
 | Scripter (curl/bot) | farm coins, skip levels, double-claim rewards | single-use run tickets, server clock, row locks, daily caps, rate limits |
 | Another website | act as a logged-in player (CSRF) | SameSite=Strict cookie + exact Origin + custom header |
 | XSS | steal the session | HttpOnly cookie, strict CSP, no HTML rendering of user data (canvas only) |
@@ -41,7 +42,36 @@ This document covers the online build.
 - Every request that moves coins locks the account row first (`SELECT … FOR UPDATE`). Parallel requests from one player therefore run one after another, which rules out double spend, double claims and lost updates. The tests fire them in parallel to prove it.
 - Purchases use conditional updates (`coins >= price`), so the balance can never go negative (there is also a `CHECK (coins >= 0)` constraint).
 
-### 2. Plausibility validation (`server/validate.ts`)
+### 2. Deterministic replay (`src/core/sim/`, `server/replay/`, `server/verify.ts`)
+The browser no longer reports a result at all: it sends its **inputs**, and the server plays the run again.
+
+- `POST /api/runs` picks the seed (CSPRNG) and the **whole simulation input** (`SimParams`: level, lives, score carried in, boosters granted, hidden assist, win-streak bomb, golden marble, equipped hero, board squash) and stores them on the ticket. The client plays exactly that.
+- The game runs on `LevelSim`: fixed 60 Hz integer ticks, seeded `sfc32` streams per subsystem, deterministic maths (`dmath`, no `Math.sin/cos/exp`), a canonical board independent of screen size, integer aim vectors. Rendering (hit-stop, slow motion, particles) is visual only and never feeds back. Hero powers are part of the sim: a cast is a tick-stamped `POWER` input with its aim, and bank bounces, lock-on steering, piercing and every strike run inside `LevelSim`.
+- `finish` sends the input log (`MRPL` v1: varint ticks + inputs, a state-hash checkpoint every 300 ticks, the final hash) and optional aim telemetry (`MTRC`). Body limit 160 KB.
+- The server replays the log in a `worker_threads` pool (2 s timeout per run, the API thread never runs a simulation) and **pays from its own result**:
+  - malformed log, wrong `simVersion`, timeout → rejected;
+  - more ticks than the ticket has existed (+3 s, ×1.03) → rejected as `sim_faster_than_wall`, suspicion +1;
+  - inputs the rules refuse (fire before reload, swap in flight, uncharged power) while the hashes still match → rejected, suspicion +1;
+  - hash mismatch (desync): logged, and the **server's** result is paid. A desync can only come from a modified client or a floating-point difference, and the server's own replay is the truth either way;
+  - sim time more than 3× wall time → `slow_motion` flag only (a slow device is not a crime);
+  - the replayed result still goes through the plausibility bounds below (`sanity:` flags).
+- Every replay is kept (`replays`: log, trace, both hashes, ticks, wall time, suspicion, signals) for review.
+- Cross-engine determinism: `npm run test:engines` replays the golden logs (`test/replays/golden.json`, including every hero power) in Chromium, Firefox and Node and compares the hashes.
+
+### 2b. Daily Tomb and ghost duels
+- **Daily Tomb:** one seed per UTC day: `HMAC-SHA256(TOMB_SECRET, 'tomb:' + day)`, so no one can play tomorrow's tomb in advance. `TOMB_SECRET` (≥ 32 characters) lives in `/etc/marble/api.env`. The parameters are fixed: Hero of the Day at level 3, three lives, no boosters, no continue, no rewarded bomb, no hidden assist. One ranked ticket per account per day (unique row in `tomb_entries`). A ranked run that is rejected is voided. Practice runs use a separate public seed and are never sent. The reward row advances one step per ranked tomb and never resets.
+- **Duels:** a duel stores the challenger's *verified* run (params + log + score curve). The friend gets the same parameters on a new ticket; both runs are replayed by the server. A duel pays no rewards, so there is nothing to farm; one ranked try per friend per duel, links expire after 7 days.
+
+### 2c. Automation heuristics (`server/heuristics.ts`)
+A replay proves the run followed the rules, not that a person played it. Each replay gets a 0–100 **suspicion score** from:
+- **rhythm:** the coefficient of variation of the gaps between shots (scripts are metronomic; people are not);
+- **instant fire:** the share of shots fired within 2 ticks (33 ms) of the reload ending;
+- **no aim telemetry:** the real client records where the pointer moves; a script posting logs usually does not;
+- **aim snaps:** the share of shots whose aim jumped more than 20° in the last 100 ms (weak: touch screens do this honestly).
+
+Signals combine as independent evidence (`1 − Π(1 − w·s)`), so one signal alone stays moderate. Nothing is acted on automatically: the score never rejects a run, withholds a reward, or changes the account's `suspicion` counter. `admin suspects` lists accounts by average replay score for a human to review.
+
+### 2d. Plausibility validation (`server/validate.ts`)
 A submitted result must fit what the game's physics allow **in the time the server measured**:
 - Minimum clear time: half the chain's feed time. The chain feeds no faster than `marchSpeed × level speed`.
 - Shot count: no more than the fastest fire rate allows. On a clear, no fewer than the marbles popped divided by 12 (this blocks 1-shot 3-star forgeries).
@@ -109,12 +139,10 @@ The bounds are calibrated on real play: a perfect-aim bot and a human-model bot 
 - **Deploys** (`deploy/deploy.sh`): `npm ci`, the tests, `npm audit --omit=dev --audit-level=high`, then build, upload, migrate and restart.
 
 ## Honest limits
-The game simulation runs in the browser, so a skilled cheater can always **play better than they really can**: aim assist, a slowed-down chain, a modified client. The server cannot see the screen. What it guarantees is that such a player earns **no more than the rules allow for the time actually spent**:
-- They cannot clear faster than the bounds.
-- They cannot get coins the level could not drop, or exceed the daily cap.
-- They cannot double-claim, buy without coins, or skip levels.
-
-Full protection would need deterministic replay of every input on the server: the client sends its inputs and the server re-simulates the run (the seed is already issued per run). That is the next step if a competitive leaderboard with prizes is ever added.
+Since every run is replayed, a result can no longer be forged: score, coins, combos and clears are what the server's own simulation produced from the inputs. What is left:
+- **Playing better than you can:** an aimbot or a slowed-down client produces *legal* inputs. The replay accepts them; the heuristics (2c) score them for review, the time checks stop runs faster than real time, and a slowed run is only flagged.
+- **Seed knowledge:** the seed is sent to the client before play (it must simulate). A modified client could look ahead at upcoming colours. Campaign seeds are fresh per ticket; the tomb's seed is secret until the day starts.
+- **Floating point:** the sim avoids transcendental functions; `+ − × ÷ sqrt` are exact in IEEE 754 on every engine. A desync is still paid from the server's result, so it cannot be exploited.
 
 ## Runbook
 ```sql
@@ -124,6 +152,10 @@ UPDATE users SET banned = true  WHERE id = '...';
 SELECT id, name, suspicion FROM users ORDER BY suspicion DESC LIMIT 20;
 -- Why runs were rejected
 SELECT user_id, level, flags, result FROM runs WHERE status = 'rejected' ORDER BY finished_at DESC LIMIT 50;
+-- Runs the automation heuristics scored highest (review only)
+SELECT r.user_id, r.level, p.suspicion, p.signals FROM replays p JOIN runs r ON r.id = p.run_id ORDER BY p.suspicion DESC LIMIT 50;
+-- Desyncs (modified client or an engine difference)
+SELECT run_id, sim_version, created_at FROM replays WHERE desync ORDER BY created_at DESC LIMIT 50;
 -- Kill every session of an account
 DELETE FROM sessions WHERE user_id = '...';
 ```
@@ -141,6 +173,9 @@ Restore drill (do it once a month on another machine): `age -d -i marble-backup.
   - login: second-device round trip, one player cannot open another's account, hashed/rotating codes, CSRF, rate limit
 - `test/sync.test.ts`: the online client against the real API: full state replacement at login (nothing of a guest leaks in), and that slow, rate-limited or failed answers never leave the screen out of step with the server.
 - `test/validate.test.ts`: recorded honest runs must pass; the same runs forged must fail.
+- `test/server.test.ts` (replay red team): edited scores/hashes, logs with a swapped seed, inputs before reload, uncharged power casts, a run sent faster than wall time, slowed runs, oversize and malformed logs, version mismatch, parallel finishes, the tomb's single ranked try and voiding, duel validation of both runs.
+- `test/sim*.ts`, `test/replay.test.ts`: determinism (fuzzed inputs, every hero), golden replays, the worker pool (timeout, crash), the verdict table.
+- `test/heuristics.test.ts`: a perfect script scores high, a human-like run low, a touch player stays moderate.
 
 ## Sources
 - [OWASP API Security Top 10 (2023)](https://owasp.org/API-Security/editions/2023/en/0x11-t10/) and the [Rapid7 summary](https://www.rapid7.com/blog/post/2023/06/08/owasp-top-10-api-security-risks-2023/)

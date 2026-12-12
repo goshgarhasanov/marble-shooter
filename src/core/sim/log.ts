@@ -263,8 +263,8 @@ export interface ReplayResult {
   firstDesync: number
   /** Per-second level score of the counted attempt (ghost race bars). */
   timeline: number[]
-  /** Ticks of every FIRE (for the heuristics), with the shot's aim. */
-  shots: Array<{ tick: number; ax: number; ay: number; accepted: boolean }>
+  /** Every FIRE (for the heuristics): tick, aim, and ticks waited past the earliest legal moment. */
+  shots: Array<{ tick: number; ax: number; ay: number; accepted: boolean; wait: number }>
 }
 
 /**
@@ -284,8 +284,10 @@ export function replay(params: SimParams, log: RunLog, opts: { maxTicks?: number
   for (;;) {
     while (i < log.records.length && log.records[i].tick === sim.tick) {
       const input = log.records[i++].input
+      // Ticks since the shooter was ready (first shot of an attempt: since its start).
+      const ready = Number.isFinite(sim.lastShotTick) ? sim.lastShotTick + sim.fireInterval : sim.attemptStart
       const ok = sim.apply(input)
-      if (input.t === 'fire') shots.push({ tick: sim.tick, ax: input.ax, ay: input.ay, accepted: ok })
+      if (input.t === 'fire') shots.push({ tick: sim.tick, ax: input.ax, ay: input.ay, accepted: ok, wait: sim.tick - ready })
     }
     if (sim.tick >= log.endTick) break
     sim.step()

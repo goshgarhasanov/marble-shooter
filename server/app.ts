@@ -30,6 +30,7 @@ import { tombInfo, tombRank, tombSeed } from './tomb'
 import { tombDayOf, tombParams, tombRowReward } from '../src/core'
 import { ReplayPool, type Replayer } from './replay/pool'
 import { judge, submissionOf } from './verify'
+import { suspicionOf } from './heuristics'
 import { heroCoinReward, heroPower } from '../src/core/powers'
 import type { RunSubmission } from './validate'
 
@@ -719,6 +720,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       maxTicks: Math.min(LOG_LIMITS.maxTicks, Math.ceil((wallMs / 1000) * 60 * 1.1) + 600),
     })
     const verdict = judge(ticket.level, outcome, wallMs, sub0.pausedMs, ticket.params.hero ?? null)
+    // Automation heuristics: stored for review, never acted on (see heuristics.ts).
+    const sus = outcome.ok ? suspicionOf(outcome.shots, outcome.trace) : null
 
     return db.tx(async (q) => {
       const user = await lockUser(q, session.id)
@@ -734,8 +737,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       const run = rows[0]
       if (!run) throw new HttpError(409, 'run_not_open')
       await q.query(
-        `INSERT INTO replays (run_id, sim_version, log, trace, server_hash, client_hash, desync, sim_ticks, wall_ms)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        `INSERT INTO replays (run_id, sim_version, log, trace, server_hash, client_hash, desync, sim_ticks, wall_ms, suspicion, signals)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           id,
           ticket.sim_version,
@@ -746,8 +749,11 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
           verdict.desync,
           outcome.ok ? outcome.endTick : 0,
           Math.min(wallMs, 2 ** 31 - 1),
+          sus?.score ?? 0,
+          JSON.stringify(sus?.signals ?? {}),
         ],
       )
+      if (sus && sus.score >= 70) req.log.info({ user: user.id, run: id, suspicion: sus.score }, 'automation heuristics')
       if (verdict.desync) req.log.warn({ user: user.id, run: id }, 'replay desync (paid from the server result)')
       if (verdict.flags.length) req.log.info({ user: user.id, run: id, flags: verdict.flags }, 'run flags')
 

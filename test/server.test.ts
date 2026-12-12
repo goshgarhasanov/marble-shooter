@@ -1311,3 +1311,19 @@ describe('friend ghost duels', () => {
     assert.equal((await friend.call('POST', '/api/runs', { level: 1, mode: 'duel', duelId })).status, 404)
   })
 })
+
+// ------------------------------------------------------------ automation heuristics
+
+describe('automation heuristics', () => {
+  test('are stored with the replay, never acted on', async () => {
+    const p = await newPlayer()
+    await setReached(40)
+    const res = await playLevel(p, 40, { skill: PERFECT })
+    assert.equal(res.body.accepted, true, 'a high score never rejects a run')
+    const rep = (await pg.query<{ suspicion: number; signals: { shots: number; instant: number } }>('SELECT suspicion, signals FROM replays WHERE run_id = $1', [res.runId])).rows[0]
+    assert.ok(rep.suspicion >= 70, JSON.stringify(rep))
+    assert.ok(rep.signals.shots >= 15)
+    assert.equal(await suspicion(), 0, "the account's counter is untouched")
+    assert.deepEqual(await runFlags(res.runId), [])
+  })
+})

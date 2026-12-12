@@ -11,6 +11,7 @@
  *   grant  <id> [--coins N] [--gems N] [--level N]   add currency (negative N subtracts); unlock up to level N
  *   ban    <id> | unban <id>
  *   top    [N]                            richest / most suspicious accounts
+ *   suspects [N]                         accounts by automation heuristics (avg replay suspicion; review only)
  */
 import { userInfo } from 'node:os'
 import type { Db } from './db'
@@ -93,8 +94,22 @@ async function main(): Promise<void> {
         [n],
       )
       console.table(rows)
+    } else if (cmd === 'suspects') {
+      // Heuristic scores (server/heuristics.ts) over the last 30 days: a list
+      // to review by hand, never an automatic verdict.
+      const n = Math.min(100, Math.max(1, Number(args[0]) || 20))
+      const { rows } = await db.query(
+        `SELECT u.public_id, u.name, count(*)::int AS runs, round(avg(p.suspicion))::int AS avg_suspicion,
+                max(p.suspicion) AS max_suspicion, count(*) FILTER (WHERE p.suspicion >= 70)::int AS high_runs, u.banned
+         FROM replays p JOIN runs r ON r.id = p.run_id JOIN users u ON u.id = r.user_id
+         WHERE p.created_at > now() - interval '30 days'
+         GROUP BY u.id HAVING count(*) >= 3
+         ORDER BY avg(p.suspicion) DESC LIMIT $1`,
+        [n],
+      )
+      console.table(rows)
     } else {
-      console.log('usage: admin show|grant|ban|unban|top …  (see server/admin.ts)')
+      console.log('usage: admin show|grant|ban|unban|top|suspects …  (see server/admin.ts)')
       process.exitCode = 2
     }
   } finally {
