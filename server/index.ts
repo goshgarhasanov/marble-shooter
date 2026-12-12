@@ -10,6 +10,7 @@
  *   SITE_ORIGIN    https://marble.example.com   (exact, no trailing slash)
  *   PORT           8787 (default)
  *   HOST           127.0.0.1 (default — only nginx may talk to us)
+ *   TOMB_SECRET    32+ random characters: the Daily Tomb seeds derive from it
  */
 import { buildApp } from './app'
 import { migrate, pgDb } from './db'
@@ -39,6 +40,10 @@ if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin) && process.env.ALLOW_HTTP_OR
 const host = env('HOST', '127.0.0.1')
 const port = Number(env('PORT', '8787'))
 
+if (env('TOMB_SECRET').length < 32) {
+  console.error('TOMB_SECRET must be at least 32 characters')
+  process.exit(1)
+}
 const db = pgDb(env('DATABASE_URL'))
 
 const app = await buildApp(db, {
@@ -47,6 +52,7 @@ const app = await buildApp(db, {
   // Only the local reverse proxy may set X-Forwarded-For.
   trustProxy: '127.0.0.1',
   logger: true,
+  tombSecret: env('TOMB_SECRET'),
 })
 
 // Housekeeping: expired sessions and stale tickets.

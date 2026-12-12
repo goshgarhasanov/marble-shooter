@@ -131,9 +131,14 @@ if [ ! -f /etc/marble/owner.env ]; then
     echo "SITE_ORIGIN=https://${DOMAIN}"
     echo "HOST=127.0.0.1"
     echo "PORT=8787"
+    echo "TOMB_SECRET=$(openssl rand -hex 32)"
   } > /etc/marble/api.env
   chmod 600 /etc/marble/owner.env /etc/marble/api.env
   umask 022
+fi
+# v0.12 upgrade: older installs have no Daily Tomb secret yet.
+if ! grep -q '^TOMB_SECRET=' /etc/marble/api.env; then
+  ( umask 077; echo "TOMB_SECRET=$(openssl rand -hex 32)" >> /etc/marble/api.env )
 fi
 
 echo "== backup key (age). Copy the PRIVATE key OFF the server, then delete it here."

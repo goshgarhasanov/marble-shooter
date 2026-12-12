@@ -175,6 +175,52 @@ CREATE TABLE IF NOT EXISTS replays (
   created_at   timestamptz NOT NULL DEFAULT now()
 );
 
+-- v0.12: run modes (campaign, tomb, duel).
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS mode text NOT NULL DEFAULT 'campaign';
+
+-- Daily Tomb: one ranked attempt per account and UTC day. The row is
+-- written when the attempt STARTS, so quitting a bad start burns it.
+CREATE TABLE IF NOT EXISTS tomb_entries (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day        text NOT NULL,
+  run_id     uuid REFERENCES runs(id) ON DELETE SET NULL,
+  status     text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'void')),
+  score      integer NOT NULL DEFAULT 0,
+  cleared    boolean NOT NULL DEFAULT false,
+  badge      text,
+  timeline   jsonb,
+  started_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, day)
+);
+CREATE INDEX IF NOT EXISTS tomb_board ON tomb_entries(day, score DESC);
+-- Steps on the 7-day tomb reward row (never reset).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS tomb_steps integer NOT NULL DEFAULT 0;
+
+-- Friend ghost duels: a finished, replayed run anyone with the link can race.
+CREATE TABLE IF NOT EXISTS duels (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  challenger  uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  run_id      uuid NOT NULL UNIQUE REFERENCES runs(id) ON DELETE CASCADE,
+  level       integer NOT NULL,
+  params      jsonb NOT NULL,
+  score       integer NOT NULL,
+  cleared     boolean NOT NULL,
+  timeline    jsonb NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  expires_at  timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS duels_challenger ON duels(challenger, created_at);
+CREATE TABLE IF NOT EXISTS duel_entries (
+  duel_id    uuid NOT NULL REFERENCES duels(id) ON DELETE CASCADE,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  run_id     uuid REFERENCES runs(id) ON DELETE SET NULL,
+  status     text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'void')),
+  score      integer NOT NULL DEFAULT 0,
+  cleared    boolean NOT NULL DEFAULT false,
+  started_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (duel_id, user_id)
+);
+
 -- Daily caps for actions the server cannot verify (rewarded ads).
 CREATE TABLE IF NOT EXISTS ad_rewards (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

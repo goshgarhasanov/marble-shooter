@@ -57,3 +57,22 @@ export {
   upcomingNovelties,
 } from './meta'
 export type { SessionHook } from './meta'
+export {
+  TOMB_EPOCH,
+  TOMB_HERO_LEVEL,
+  TOMB_HEROES,
+  TOMB_LIVES,
+  TOMB_ROW,
+  isTombDay,
+  publicTombSeed,
+  scoreGrid,
+  shareCard,
+  shiftDay,
+  tombDayOf,
+  tombHero,
+  tombLevel,
+  tombNumber,
+  tombParams,
+  tombRowReward,
+} from './tomb'
+export type { ShareInput, TombReward } from './tomb'

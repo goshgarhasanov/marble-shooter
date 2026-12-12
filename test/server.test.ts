@@ -9,7 +9,9 @@ import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../server/app'
 import { migrate, type Db, type Queryable } from '../server/db'
 import { BALANCE, FULL_CATALOG, MECHANIC_INTRO, RULES, chestOf, levelSpec, fallbackGems, itemById, starsFor } from '../src/core'
-import { LOG_LIMITS, SIM_VERSION, encodeLog, toBase64, type RunLog, type SimParams } from '../src/core/sim'
+import { TOMB_ROW, shiftDay, tombDayOf, tombHero, tombLevel, tombParams } from '../src/core'
+import { tombSeed } from '../server/tomb'
+import { LOG_LIMITS, SIM_VERSION, decodeLog, fromBase64, replay, encodeLog, toBase64, type RunLog, type SimParams } from '../src/core/sim'
 import { HUMAN, PERFECT, playLevel as botPlay, type BotSkill } from '../scripts/simBot'
 
 const ORIGIN = 'https://marble.test'
@@ -1125,5 +1127,187 @@ describe('hero powers', () => {
     const base = r.result.coinsCollected * coinPerPickup + (r.result.cleared ? clearBase + clearPerLevel * 30 : 0)
     assert.ok(r.result.heroPowers >= 1)
     assert.equal(r.coins_paid, Math.floor((base * 125) / 100))
+  })
+})
+
+// ------------------------------------------------------------ Daily Tomb
+
+describe('Daily Tomb', () => {
+  const day = () => tombDayOf(clock)
+
+  async function tombRun(p: ReturnType<typeof client>, opts: { mutate?: (log: RunLog) => RunLog; seconds?: number } = {}) {
+    const start = await p.call('POST', '/api/runs', { level: 1, mode: 'tomb' })
+    if (start.status !== 200) return { start, finish: null }
+    let log = botLog(start.body.params, HUMAN)
+    if (opts.mutate) log = opts.mutate(log)
+    advance(opts.seconds ?? Math.ceil(log.endTick / 60) + 5)
+    const finish = await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(log))
+    return { start, finish }
+  }
+
+  test('one tomb a day for everyone: level, hero, seed and parameters are shared', async () => {
+    const a = await newPlayer()
+    const b = await newPlayer()
+    const ta = await a.call('GET', '/api/tomb')
+    const tb = await b.call('GET', '/api/tomb')
+    assert.equal(ta.status, 200)
+    assert.equal(ta.body.level, tombLevel(day()))
+    assert.equal(ta.body.hero, tombHero(day()))
+    assert.equal(ta.body.seed, tb.body.seed)
+    const ra = await a.call('POST', '/api/runs', { level: 1, mode: 'tomb', boosters: ['startBomb'] })
+    const rb = await b.call('POST', '/api/runs', { level: 1, mode: 'tomb', squash32: 43 })
+    assert.deepEqual(ra.body.params, rb.body.params)
+    assert.deepEqual(ra.body.params, tombParams(day(), ta.body.seed, 43))
+    // Ranked: no boosters, no continue, no rewarded bomb, no assist, no golden marble.
+    const p = ra.body.params as SimParams
+    assert.deepEqual(p.boosters, { startBomb: false, aimLine: false, extraLife: false })
+    assert.equal(p.continues, 0)
+    assert.equal(p.adBomb, false)
+    assert.equal(p.assistFails, 0)
+    assert.equal(p.golden, false)
+    assert.equal(p.hero, tombHero(day()))
+  })
+
+  test('the seed is secret and changes every day', () => {
+    const d = '2026-12-09'
+    assert.notEqual(tombSeed('a'.repeat(32), d), tombSeed('b'.repeat(32), d))
+    assert.notEqual(tombSeed('a'.repeat(32), d), tombSeed('a'.repeat(32), shiftDay(d, 1)))
+  })
+
+  test('one ranked attempt: starting it spends the day, even when abandoned', async () => {
+    const p = await newPlayer()
+    const first = await p.call('POST', '/api/runs', { level: 1, mode: 'tomb' })
+    assert.equal(first.status, 200)
+    await p.call('POST', '/api/runs', { level: 1 }) // abandons the tomb ticket
+    const again = await p.call('POST', '/api/runs', { level: 1, mode: 'tomb' })
+    assert.equal(again.status, 409)
+    assert.deepEqual(again.body, { error: 'tomb_played' })
+    const parallel = await newPlayer()
+    const all = await Promise.all(Array.from({ length: 5 }, () => parallel.call('POST', '/api/runs', { level: 1, mode: 'tomb' })))
+    assert.equal(all.filter((r) => r.status === 200).length, 1)
+  })
+
+  test('a finished attempt is ranked, paid from the row, and never touches the campaign', async () => {
+    const p = await newPlayer()
+    await p.call('PUT', '/api/me/name', { name: 'Nefer' })
+    const { finish } = await tombRun(p)
+    assert.equal(finish!.body.accepted, true)
+    assert.equal(finish!.body.tomb.rank, 1)
+    assert.deepEqual(finish!.body.tomb.reward, TOMB_ROW[0])
+    assert.equal(finish!.body.tomb.score, finish!.body.result.levelScore)
+    assert.equal(finish!.body.profile.levelReached, 1)
+    assert.equal(finish!.body.profile.coins, TOMB_ROW[0].coins)
+    const info = await p.call('GET', '/api/tomb')
+    assert.equal(info.body.me.status, 'done')
+    assert.equal(info.body.me.rank, 1)
+    assert.equal(info.body.top[0].name, 'Nefer')
+    assert.equal(info.body.top[0].score, finish!.body.tomb.score)
+    assert.ok(info.body.me.timeline.length > 0)
+    assert.deepEqual(info.body.tomorrow.reward, TOMB_ROW[1])
+  })
+
+  test('the 7-day row moves one step per tomb and never resets on missed days', async () => {
+    const p = await newPlayer()
+    const got: number[] = []
+    for (const gap of [0, 1, 4, 1, 1, 1, 1, 1]) {
+      advance(gap * 86_400)
+      const { start, finish } = await tombRun(p)
+      assert.ok(finish, JSON.stringify(start.body))
+      got.push(finish.body.tomb.reward.coins)
+    }
+    assert.deepEqual(got, [...TOMB_ROW.map((r) => r.coins), TOMB_ROW[0].coins])
+  })
+
+  test('a forged tomb run is void: not ranked, not paid', async () => {
+    const p = await newPlayer()
+    await p.call('PUT', '/api/me/name', { name: 'Forger' })
+    const { finish } = await tombRun(p, { mutate: (log) => ({ ...log, endTick: Math.max(log.endTick, 1200) }), seconds: 2 })
+    assert.equal(finish!.body.accepted, false)
+    const info = await p.call('GET', '/api/tomb')
+    assert.equal(info.body.me.status, 'void')
+    assert.equal(info.body.top.length, 0)
+    assert.equal(await coins(), 0)
+  })
+
+  test('board: best score first, hero badge shown, flagged accounts hidden', async () => {
+    const scores: number[] = []
+    for (const name of ['Ahmose', 'Bastet', 'Cheops']) {
+      const p = await newPlayer()
+      await p.call('PUT', '/api/me/name', { name })
+      if (name === 'Bastet') await pg.query("UPDATE users SET equipped_skin = 'char_phoenix' WHERE name = 'Bastet'")
+      const { finish } = await tombRun(p)
+      scores.push(finish!.body.tomb.score)
+      if (name === 'Cheops') await pg.query("UPDATE users SET suspicion = 9 WHERE name = 'Cheops'")
+    }
+    const viewer = await newPlayer()
+    const info = await viewer.call('GET', '/api/tomb')
+    assert.equal(info.body.top.length, 2)
+    assert.ok(info.body.top[0].score >= info.body.top[1].score)
+    assert.equal(info.body.top.find((r: { name: string }) => r.name === 'Bastet').badge, 'phoenix')
+    assert.equal(info.body.me, null)
+  })
+})
+
+// ------------------------------------------------------------ duels
+
+describe('friend ghost duels', () => {
+  async function challenge() {
+    const host = await newPlayer()
+    await host.call('PUT', '/api/me/name', { name: 'Hatshepsut' })
+    const run = await playLevel(host, 1, { skill: HUMAN })
+    const made = await host.call('POST', '/api/duels', { runId: run.runId })
+    assert.equal(made.status, 200, JSON.stringify(made.body))
+    return { host, run, duelId: made.body.duelId as string }
+  }
+
+  test('a link carries the run: the friend gets the same parameters and the ghost replays to its score', async () => {
+    const { run, duelId } = await challenge()
+    const friend = await newPlayer()
+    const info = await friend.call('GET', `/api/duels/${duelId}`)
+    assert.equal(info.status, 200)
+    assert.equal(info.body.challenger.name, 'Hatshepsut')
+    assert.equal(info.body.challenger.score, run.body.result.levelScore)
+    const ghost = replay(info.body.ghost.params, decodeLog(fromBase64(info.body.ghost.log)))
+    assert.equal(ghost.summary.levelScore, info.body.challenger.score)
+    assert.deepEqual(ghost.timeline, info.body.challenger.timeline)
+
+    const start = await friend.call('POST', '/api/runs', { level: 1, mode: 'duel', duelId })
+    assert.equal(start.status, 200)
+    assert.deepEqual(start.body.params, info.body.ghost.params)
+    const log = botLog(start.body.params, PERFECT)
+    advance(Math.ceil(log.endTick / 60) + 5)
+    const done = await friend.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(log))
+    assert.equal(done.body.accepted, true)
+    assert.equal(done.body.duel.them, run.body.result.levelScore)
+    assert.equal(done.body.duel.you, done.body.result.levelScore)
+    assert.equal(done.body.duel.won, done.body.duel.you > done.body.duel.them)
+    // Duels pay nothing and move no campaign progress.
+    assert.equal(done.body.coinsEarned, undefined)
+  })
+
+  test('one attempt per friend, never against yourself, only your own finished runs', async () => {
+    const { host, duelId } = await challenge()
+    assert.deepEqual((await host.call('POST', '/api/runs', { level: 1, mode: 'duel', duelId })).body, { error: 'own_duel' })
+    const friend = await newPlayer()
+    assert.equal((await friend.call('POST', '/api/runs', { level: 1, mode: 'duel', duelId })).status, 200)
+    assert.deepEqual((await friend.call('POST', '/api/runs', { level: 1, mode: 'duel', duelId })).body, { error: 'duel_played' })
+    // Someone else's run, an open run, a made-up id.
+    const other = await playLevel(friend, 1)
+    assert.equal((await host.call('POST', '/api/duels', { runId: other.runId })).status, 404)
+    const open = await host.call('POST', '/api/runs', { level: 1 })
+    assert.equal((await host.call('POST', '/api/duels', { runId: open.body.runId })).status, 404)
+    assert.equal((await friend.call('GET', '/api/duels/00000000-0000-4000-8000-000000000000')).status, 404)
+  })
+
+  test('a rejected run cannot become a duel; duels expire', async () => {
+    const p = await newPlayer()
+    const forged = await playLevel(p, 1, { seconds: 2, mutate: (log) => ({ ...log, endTick: Math.max(log.endTick, 1200) }) })
+    assert.equal(forged.body.accepted, false)
+    assert.equal((await p.call('POST', '/api/duels', { runId: forged.runId })).status, 404)
+    const { duelId } = await challenge()
+    advance(8 * 86_400)
+    const friend = await newPlayer()
+    assert.equal((await friend.call('GET', `/api/duels/${duelId}`)).status, 404)
+    assert.equal((await friend.call('POST', '/api/runs', { level: 1, mode: 'duel', duelId })).status, 404)
   })
 })

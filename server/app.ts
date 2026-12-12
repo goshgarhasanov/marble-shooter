@@ -26,9 +26,12 @@ import type { Db, Queryable } from './db'
 import type { SimParams } from '../src/core/sim'
 import { SIM_VERSION, LOG_LIMITS, fromBase64 } from '../src/core/sim'
 import { campaignParams, SESSION_WINDOW_MS, type PastRun } from './runParams'
+import { tombInfo, tombRank, tombSeed } from './tomb'
+import { tombDayOf, tombParams, tombRowReward } from '../src/core'
 import { ReplayPool, type Replayer } from './replay/pool'
 import { judge, submissionOf } from './verify'
 import { heroCoinReward, heroPower } from '../src/core/powers'
+import type { RunSubmission } from './validate'
 
 export interface Config {
   /**
@@ -46,6 +49,8 @@ export interface Config {
   now?: () => Date
   /** Mystery-chest dice override for tests; crypto-backed by default. */
   random?: () => number
+  /** Secret behind the Daily Tomb seeds (TOMB_SECRET); a fixed dev value otherwise. */
+  tombSecret?: string
   /** Run seed override for tests (reproducible bot runs); CSPRNG by default. */
   seed?: () => number
   /** Run replayer (worker pool by default; tests may inject one). */
@@ -82,6 +87,7 @@ interface UserRow {
   equipped_aim: string | null
   inventory: Record<string, number>
   banned: boolean
+  tomb_steps: number
   suspicion: number
   created_at: Date
   login_hash: Uint8Array | null
@@ -150,6 +156,9 @@ const levelSchema = z.number().int().min(1).max(LEVEL_COUNT)
 const runStartSchema = z
   .object({
     level: levelSchema,
+    /** campaign (default), the ranked Daily Tomb attempt, or a friend duel. */
+    mode: z.enum(['campaign', 'tomb', 'duel']).default('campaign'),
+    duelId: z.uuid().optional(),
     boosters: z.array(z.enum(BOOSTER_IDS as [string, ...string[]])).max(3).default([]),
     // Session values the client carries between levels (bounded by the server).
     squash32: z.number().int().min(16).max(61).optional(),
@@ -173,6 +182,8 @@ const runFinishSchema = z
     pausedMs: z.number().int().min(0).max(RUN_MAX_HOURS * 3_600_000).default(0),
   })
   .strict()
+const duelCreateSchema = z.object({ runId: z.uuid() }).strict()
+const DUEL_DAYS = 7
 const loginSchema = z.object({ id: z.string().max(20), code: z.string().max(32) }).strict()
 const nameSchema = z.object({ name: z.string().trim().regex(NAME_RE) }).strict()
 const itemSchema = z.object({ itemId: z.string().max(32) }).strict()
@@ -219,6 +230,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
   const now = config.now ?? (() => new Date())
   const random = config.random ?? cryptoRandom
   const replayer = config.replayer ?? new ReplayPool()
+  const tombSecret = config.tombSecret ?? 'dev-only-tomb-secret'
   const app = Fastify({
     logger: config.logger
       ? { redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'] }
@@ -487,6 +499,140 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
   }
 
   /**
+   * The ranked Daily Tomb attempt: today's level, hero and secret seed,
+   * the same parameters for everyone. Starting it spends the day's attempt.
+   */
+  async function startTomb(userId: string, squash32: number) {
+    return db.tx(async (q) => {
+      const user = await lockUser(q, userId)
+      const day = tombDayOf(now())
+      await q.query("UPDATE runs SET status = 'abandoned' WHERE user_id = $1 AND status = 'open'", [user.id])
+      const params = tombParams(day, tombSeed(tombSecret, day), Math.max(16, Math.min(61, squash32)))
+      const run = await q.query<{ id: string }>(
+        `INSERT INTO runs (user_id, level, seed, boosters, started_at, sim_version, params, mode, hero)
+         VALUES ($1, $2, $3, '{}', $4, $5, $6, 'tomb', $7) RETURNING id`,
+        [user.id, params.level, params.seed, now(), SIM_VERSION, JSON.stringify(params), params.hero],
+      )
+      const badge = user.equipped_skin?.startsWith('char_') ? user.equipped_skin.slice(5) : null
+      const entry = await q.query(
+        `INSERT INTO tomb_entries (user_id, day, run_id, badge, started_at) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (user_id, day) DO NOTHING RETURNING day`,
+        [user.id, day, run.rows[0].id, badge, now()],
+      )
+      if (!entry.rows.length) throw new HttpError(409, 'tomb_played')
+      return { runId: run.rows[0].id, seed: params.seed, simVersion: SIM_VERSION, params, boosters: [], day }
+    })
+  }
+
+  // ------------------------------------------------------------ friend duels
+
+  /**
+   * A duel opens on the challenger's run exactly as the server replayed it:
+   * same parameters (seed, level, boosters), its log as the ghost. One
+   * attempt per friend; nobody races their own run.
+   */
+  async function startDuel(userId: string, duelId: string | undefined, _squash32: number) {
+    if (!duelId) throw new HttpError(400, 'bad_request')
+    return db.tx(async (q) => {
+      const user = await lockUser(q, userId)
+      const { rows } = await q.query<{ challenger: string; params: SimParams; level: number }>(
+        'SELECT challenger, params, level FROM duels WHERE id = $1 AND expires_at > $2',
+        [duelId, now()],
+      )
+      const duel = rows[0]
+      if (!duel) throw new HttpError(404, 'not_found')
+      if (duel.challenger === user.id) throw new HttpError(409, 'own_duel')
+      await q.query("UPDATE runs SET status = 'abandoned' WHERE user_id = $1 AND status = 'open'", [user.id])
+      const run = await q.query<{ id: string }>(
+        `INSERT INTO runs (user_id, level, seed, boosters, started_at, sim_version, params, mode, hero)
+         VALUES ($1, $2, $3, '{}', $4, $5, $6, 'duel', $7) RETURNING id`,
+        [user.id, duel.level, duel.params.seed, now(), SIM_VERSION, JSON.stringify(duel.params), duel.params.hero],
+      )
+      const entry = await q.query(
+        `INSERT INTO duel_entries (duel_id, user_id, run_id, started_at) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (duel_id, user_id) DO NOTHING RETURNING duel_id`,
+        [duelId, user.id, run.rows[0].id, now()],
+      )
+      if (!entry.rows.length) throw new HttpError(409, 'duel_played')
+      return { runId: run.rows[0].id, seed: duel.params.seed, simVersion: SIM_VERSION, params: duel.params, boosters: [] }
+    })
+  }
+
+  async function finishDuel(q: Queryable, userId: string, runId: string, sub: RunSubmission, verified: Record<string, unknown>) {
+    const { rows } = await q.query<{ duel_id: string; score: number; cleared: boolean }>(
+      `UPDATE duel_entries e SET status = 'done', score = $2, cleared = $3
+       FROM duels d WHERE e.run_id = $1 AND e.status = 'open' AND d.id = e.duel_id
+       RETURNING e.duel_id, d.score, d.cleared`,
+      [runId, sub.levelScore, sub.cleared],
+    )
+    const d = rows[0]
+    return {
+      ...verified,
+      duel: d ? { duelId: d.duel_id, you: sub.levelScore, them: d.score, won: sub.levelScore > d.score } : null,
+      profile: await profile(q, userId),
+    }
+  }
+
+  /** Turns one of my finished, replayed campaign runs into a duel link. */
+  app.post('/api/duels', limit(20, '1 hour'), async (req) => {
+    const user = await requireUser(req)
+    const { runId } = duelCreateSchema.parse(req.body)
+    return db.tx(async (q) => {
+      const { rows } = await q.query<{ level: number; params: SimParams; result: RunSubmission }>(
+        `SELECT r.level, r.params, r.result FROM runs r JOIN replays p ON p.run_id = r.id
+         WHERE r.id = $1 AND r.user_id = $2 AND r.status = 'done' AND r.mode = 'campaign' AND r.params IS NOT NULL`,
+        [runId, user.id],
+      )
+      const run = rows[0]
+      if (!run) throw new HttpError(404, 'not_found')
+      const existing = await q.query<{ id: string }>('SELECT id FROM duels WHERE run_id = $1', [runId])
+      if (existing.rows[0]) return { duelId: existing.rows[0].id }
+      // The ghost's per-second score comes from the stored log, replayed again here.
+      const log = await q.query<{ log: Buffer }>('SELECT log FROM replays WHERE run_id = $1', [runId])
+      const ghost = await replayer.run({ params: run.params, simVersion: SIM_VERSION, log: new Uint8Array(log.rows[0].log), maxTicks: LOG_LIMITS.maxTicks })
+      if (!ghost.ok) throw new HttpError(409, 'not_duelable')
+      const { rows: made } = await q.query<{ id: string }>(
+        `INSERT INTO duels (challenger, run_id, level, params, score, cleared, timeline, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [user.id, runId, run.level, JSON.stringify(run.params), ghost.summary.levelScore, ghost.summary.cleared, JSON.stringify(ghost.timeline), now(), new Date(now().getTime() + DUEL_DAYS * 86_400_000)],
+      )
+      return { duelId: made[0].id }
+    })
+  })
+
+  /** A duel as the friend sees it: who, which level, the ghost's log and score curve. */
+  app.get('/api/duels/:id', async (req) => {
+    const user = await requireUser(req)
+    const { id } = uuidParam.parse(req.params)
+    const { rows } = await db.query<{ challenger: string; name: string; level: number; params: SimParams; score: number; cleared: boolean; timeline: number[]; log: Buffer; run_id: string }>(
+      `SELECT d.challenger, u.name, d.level, d.params, d.score, d.cleared, d.timeline, p.log, d.run_id
+       FROM duels d JOIN users u ON u.id = d.challenger JOIN replays p ON p.run_id = d.run_id
+       WHERE d.id = $1 AND d.expires_at > $2`,
+      [id, now()],
+    )
+    const d = rows[0]
+    if (!d) throw new HttpError(404, 'not_found')
+    const mine = await db.query<{ status: string; score: number; cleared: boolean }>(
+      'SELECT status, score, cleared FROM duel_entries WHERE duel_id = $1 AND user_id = $2',
+      [id, user.id],
+    )
+    return {
+      duelId: id,
+      level: d.level,
+      own: d.challenger === user.id,
+      challenger: { name: d.name, score: d.score, cleared: d.cleared, timeline: d.timeline },
+      ghost: { params: d.params, log: Buffer.from(d.log).toString('base64') },
+      me: mine.rows[0] ?? null,
+    }
+  })
+
+  /** Today's tomb: level, hero, practice seed, my attempt, the leaderboard, the reward row. */
+  app.get('/api/tomb', async (req) => {
+    const user = await requireUser(req)
+    return tombInfo(db, tombSecret, user.id, tombDayOf(now()), user.tomb_steps)
+  })
+
+  /**
    * Opens a run: the server picks the seed and the full simulation input
    * and keeps them. The client plays exactly this and sends its inputs back.
    */
@@ -494,6 +640,9 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     const session = await requireUser(req)
     const body = runStartSchema.parse(req.body ?? {})
     const boosters = [...new Set(body.boosters)]
+
+    if (body.mode === 'tomb') return startTomb(session.id, body.squash32 ?? 43)
+    if (body.mode === 'duel') return startDuel(session.id, body.duelId, body.squash32 ?? 43)
 
     return db.tx(async (q) => {
       const user = await lockUser(q, session.id)
@@ -540,8 +689,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     const sub0 = runFinishSchema.parse(req.body)
     const arrived = now()
 
-    const found = await db.query<{ level: number; started_at: Date; sim_version: number | null; params: SimParams | null }>(
-      "SELECT level, started_at, sim_version, params FROM runs WHERE id = $1 AND user_id = $2 AND status = 'open'",
+    const found = await db.query<{ level: number; started_at: Date; sim_version: number | null; params: SimParams | null; mode: string }>(
+      "SELECT level, started_at, sim_version, params, mode FROM runs WHERE id = $1 AND user_id = $2 AND status = 'open'",
       [id, session.id],
     )
     const ticket = found.rows[0]
@@ -604,10 +753,30 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
 
       if (verdict.status === 'rejected' || !summary) {
         if (verdict.suspicious) await q.query('UPDATE users SET suspicion = suspicion + 1 WHERE id = $1', [user.id])
+        if (ticket.mode === 'tomb') await q.query("UPDATE tomb_entries SET status = 'void' WHERE run_id = $1", [id])
         req.log.warn({ user: user.id, run: id, flags: verdict.flags }, 'run rejected')
         return { accepted: false, profile: await profile(q, user.id) }
       }
       const sub = submissionOf(summary)
+      const verified = { accepted: true, verified: true, desync: verdict.desync, result: { cleared: sub.cleared, levelScore: sub.levelScore, shots: sub.shots, hash: summary.hash } }
+      if (ticket.mode === 'tomb') {
+        // Ranked tomb: the score goes on the day's board; the row moves one step.
+        const entry = await q.query<{ day: string }>(
+          `UPDATE tomb_entries SET status = 'done', score = $2, cleared = $3, timeline = $4
+           WHERE run_id = $1 AND status = 'open' RETURNING day`,
+          [id, sub.levelScore, sub.cleared, JSON.stringify(outcome.ok ? outcome.timeline : [])],
+        )
+        const day = entry.rows[0]?.day
+        if (!day) return { ...verified, profile: await profile(q, user.id) }
+        const reward = tombRowReward(user.tomb_steps)
+        await q.query('UPDATE users SET coins = coins + $2, gems = gems + $3, tomb_steps = tomb_steps + 1 WHERE id = $1', [user.id, reward.coins, reward.gems])
+        return {
+          ...verified,
+          tomb: { day, score: sub.levelScore, cleared: sub.cleared, rank: await tombRank(q, day, sub.levelScore), reward },
+          profile: await profile(q, user.id),
+        }
+      }
+      if (ticket.mode === 'duel') return finishDuel(q, user.id, id, sub, verified)
       const seconds = summary.ticks / 60
 
       // --- Rewards, computed here from the validated counters.
@@ -704,10 +873,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       if (gemTotal > 0) await q.query('UPDATE users SET gems = gems + $2 WHERE id = $1', [user.id, gemTotal])
 
       return {
-        accepted: true,
-        verified: true,
-        desync: verdict.desync,
-        result: { cleared: sub.cleared, levelScore: sub.levelScore, shots: sub.shots, hash: summary.hash },
+        ...verified,
         stars,
         coinsEarned,
         gemsEarned: gemTotal,
