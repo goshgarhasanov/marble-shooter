@@ -224,6 +224,9 @@ try {
     await cdp.click(size.w * (0.3 + 0.04 * i), size.h * 0.25)
     await wait(450)
   }
+  // On a slow runner the sim advances fewer ticks per second: wait for the
+  // level to actually run rather than trusting the fixed waits above.
+  await cdp.until('level 1 to run 120 ticks', `${game}.scene.getScene('game').debugRun.rec.sim.tick >= 120`, 20_000)
   const played = await cdp.eval<{ tick: number; shots: number }>(
     `(() => { const s = ${game}.scene.getScene('game').debugRun.rec.sim; return { tick: s.tick, shots: s.shots } })()`,
   )

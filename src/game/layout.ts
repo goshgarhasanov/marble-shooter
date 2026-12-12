@@ -153,7 +153,13 @@ export function onResize(scene: Phaser.Scene, handler: (l: Layout) => void, dela
 
   const listener = (): void => {
     timer?.remove()
-    timer = scene.time.delayedCall(delay, () => handler(layoutOf(scene)))
+    timer = scene.time.delayedCall(delay, () => {
+      // A scene already leaving (transitionTo) must not rebuild itself: on a
+      // slow device a resize during the fade restarted the menu, which
+      // cancelled the pending scene change and swallowed the PLAY tap.
+      if ((scene as Phaser.Scene & { __leaving?: boolean }).__leaving) return
+      handler(layoutOf(scene))
+    })
   }
 
   scene.scale.on('resize', listener)
