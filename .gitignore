@@ -12,3 +12,6 @@ public/og.jpg
 .data/
 dist-server/
 dist-*/
+
+# run.sh state (pids, logs)
+.run/
