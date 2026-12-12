@@ -260,10 +260,12 @@ export class PowerFx {
     if (!this.reduced && !this.layer) this.scene.cameras.main.shake(ms, intensity)
   }
 
-  private flash(color: number, ms = 180): void {
+  /** A soft full-screen wash of colour (a camera flash is too harsh at full alpha). */
+  private flash(color: number, ms = 180, peak = 0.3): void {
     if (this.reduced || this.layer) return
-    const c = Phaser.Display.Color.IntegerToColor(color)
-    this.scene.cameras.main.flash(ms, c.red, c.green, c.blue, false)
+    const cam = this.scene.cameras.main
+    const r = this.scene.add.rectangle(cam.width / 2, cam.height / 2, cam.width * 1.2, cam.height * 1.2, color, peak).setDepth(58).setScrollFactor(0).setBlendMode(Phaser.BlendModes.ADD)
+    this.scene.tweens.add({ targets: r, fillAlpha: 0, duration: ms * 2, ease: 'Quad.easeOut', onComplete: () => r.destroy() })
   }
 
   /** A burst of tinted sparks at a point. */
@@ -652,7 +654,7 @@ export class PowerFx {
     const e = this.add(
       this.scene.add.particles(from.x, from.y, flameTex(this.scene), {
         speed: { min: speed * 0.6, max: speed },
-        angle: { min: deg - 9, max: deg + 9 },
+        angle: { min: deg - 12, max: deg + 12 },
         scale: { start: 0.35 * this.k, end: 1.6 * this.k },
         alpha: { start: 0.95, end: 0 },
         rotate: { min: deg + 60, max: deg + 120 },

@@ -42,10 +42,10 @@ export const TUNING = {
   /** Fox fire: largest group a flame takes. */
   foxFireGroup: 2,
   /** Fire breath: the cone half-width grows with distance (px per px). */
-  breathWiden: 0.06,
+  breathWiden: 0.16,
   /** Fire breath: ticks between successive marbles catching fire. */
-  breathStep: 2,
-  breathDelay: 6,
+  breathStep: 3,
+  breathDelay: 8,
   /** Colour purge: how far from the front the purge reaches (marbles). */
   purgeReach: 15,
   /** Riddle: shots whose colour follows the aim. */

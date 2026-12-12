@@ -329,7 +329,7 @@ export class HeroPowers implements ShooterPowers {
         const last = cast.scheduled[cast.scheduled.length - 1]
         const far = last ? popAt(last.effect)[0] : undefined
         const reach = far ? Math.hypot(far.x - mouth.x, far.y - mouth.y) : l.h * 0.5
-        this.vis.fireBreath(mouth, this.host.shooter.aimAngle, reach, last ? this.ms(last.at - cast.tick) + 150 : 500)
+        this.vis.fireBreath(mouth, this.host.shooter.aimAngle, reach, Math.max(800, last ? this.ms(last.at - cast.tick) + 250 : 0))
         break
       }
       case 'sandstorm': {

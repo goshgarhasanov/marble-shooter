@@ -8,6 +8,7 @@ for anyone extending the project — or for future me.
 - [Responsive layout](#responsive-layout)
 - [Genre mechanics and what is missing](#genre-mechanics-and-what-is-missing)
 - [Levels: four axes, one file](#levels-four-axes-one-file)
+- [Hero powers](#hero-powers)
 - [Balance and tuning](#balance-and-tuning)
 - [Release plan](#release-plan)
 
@@ -217,6 +218,71 @@ Track textures are cached by a key that includes the theme *and* a cheap
 fingerprint of the path — the old key (size plus spacing) considered two
 different levels the same track and served the first one's stone channel for
 both.
+
+## Hero powers
+
+Each shop hero (and the default frog) has one power (`CHARACTER_POWERS` in
+`src/core/catalog.ts`). The rules live in `src/core/powers/` and are
+**pure and deterministic**: no Phaser, no DOM, no `Math.random` (an `Rng`
+is injected), no `sin`/`cos`/`atan2` (directions are vectors normalised
+with `Math.sqrt`; the double-shot V uses a constant unit vector), and every
+duration is an integer count of 60 Hz ticks. `test/powers.test.ts` checks
+each power, determinism, and that the folder never names a banned API.
+
+| File | Powers |
+|---|---|
+| `timed.ts` | slowdown, dam, rapidFire, bankShot, foresight |
+| `shots.ts` | wildcard, venom, bombMarble, pounce, doubleShot, lockOn, fireShot, colorPick, riddle + in-flight geometry (`vSpread`, `bounce`, `bankPath`, `lockTarget`) and `resolveImpact` |
+| `strikes.ts` | chomp, roar, judgement, colorPurge, foxFire, fireBreath, sandstorm, stash, pickpocket |
+| `runtime.ts` | `PowerRuntime` (plain JSON: meter, timers, shot modifiers, pending effects) and its queries |
+| `board.ts` | read-only queries: rays, colour runs, the most dangerous track |
+| `queue.ts` | `ColorQueue`: seeded upcoming shooter colours (Foresight shows them) |
+| `tuning.ts` | shapes around the catalog numbers; server bounds per cast |
+
+### The interface a host (scene or sim) uses
+
+```ts
+import * as P from './core/powers'
+const rt = P.powersFor(heroId, spec.balls)        // per level attempt; meter resets
+// every player pop (not power pops): +1, +1.5 in a combo
+P.addPops(rt, n, combo)
+// POWER input at tick T, aimed at a world point (the input log records it like FIRE)
+const cast = P.castPower(rt, tick, board, aim, rng) // null: not charged / nothing to hit
+for (const e of cast?.effects ?? []) apply(e)
+// every tick, before the chain moves
+for (const e of P.stepPowers(rt, tick)) apply(e)
+chain.marchScale = P.marchFactorAt(rt, tick)
+// shooter: reload × P.reloadScale(rt, tick), speed × P.shotSpeedScale(rt, tick),
+// P.bankActive(rt, tick) → shots bounce (P.bounce), aim line P.bankPath
+// on FIRE: const mod = P.onFire(rt)  ('double' → two shots in P.vSpread(dir),
+//   'pierce' → skip the first marble hit, 'lock' → steer to P.lockTarget each tick)
+// on impact of a modified shot:
+const imp = P.resolveImpact(mod, board, hit, colour, rt.magnitude)
+if (imp.insertColor !== null) chain.insert(hit, imp.insertColor)
+imp.effects.forEach(apply)
+// riddle: while rt.riddleShots > 0, loaded = P.riddleColor(board, aim) ?? loaded
+```
+
+`board: PowerBoard` is a view: per track its segments (front → back), length
+and `pointAt`; spacing; shooter centre; loaded/next colours; play bounds.
+`PowerEffect` is plain data: `pop` (remove ids; scored like a bomb, ×2; never
+charges the meter), `recolor`, `push` (knock back + pause ticks), `load`
+(mouth colour), `stash` (store/retrieve), `grabCoins`. `Chain` gained the
+host hooks `marchScale`, `removeIds`, `pushBack` and a `skip` filter on
+`hitTest`. In the scene, `src/game/heroPowers.ts` is the host (tick counter,
+effect application, `ShooterPowers` for `Shooter`), `powerFx.ts` the
+visuals and `PowerHud.ts` the badge (tap it or press E / Q).
+
+**Charge** scales with the level: `chargeFor(power, balls) =
+round(catalogCharge × balls / 130)` (min 8), so a cheap power comes ~3 times
+in a cleared level and a legendary ~1 time, on level 1 as on level 100.
+
+**Server** (`server/validate.ts`): runs report `heroPowers` (paid casts);
+the hero is stored on the run ticket when it opens (`runs.hero`). Bounds:
+casts ≤ pops × 1.5 / charge; each cast may remove `MAX_POPS_PER_CAST[id]`
+marbles without a shot and add `EXTRA_MARBLES_PER_CAST` (double shot); the
+per-shot, score-per-second, meter-time and boss-time bounds widen by that.
+Fox's +25 % level coins is applied on the server (`heroCoinReward`).
 
 ## Balance and tuning
 

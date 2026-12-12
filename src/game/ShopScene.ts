@@ -24,6 +24,8 @@ import {
 import { coins, onCoinsChanged, spendCoins } from '../wallet'
 import { shooterLook } from './characters/shooterTextures'
 import { makeSight, makeTrail } from './cosmetics'
+import { startPowerDemo } from './powerDemo'
+import { isPowerId } from '../core/powers'
 import { layoutOf, onResize, type Layout } from './layout'
 import { isLivingSet } from './marbles/sets'
 import { LIVING_LOOP_MS } from './marbles/animate'
@@ -1069,6 +1071,9 @@ export class ShopScene extends Phaser.Scene {
     const trail = makeTrail(this, trailId, 60)
     let angle = -Math.PI / 2
     let aimed = false
+    // Power demo: a shove of the sample chain and a held aim while casting.
+    const shove = { v: 0 }
+    let demoAimUntil = 0
     const onMove = (p: Phaser.Input.Pointer): void => {
       if (p.x > sx && p.x < sx + sw && p.y > sy && p.y < sy + sh) {
         angle = Math.atan2(p.y - ay, p.x - ax)
@@ -1084,14 +1089,14 @@ export class ShopScene extends Phaser.Scene {
     this.overlayAnimators.push((time) => {
       const dt = lastT ? Math.min(0.05, (time - lastT) / 1000) : 0
       lastT = time
-      if (!aimed) angle = -Math.PI / 2 + Math.sin(time / 1100) * 0.9
+      if (!aimed && time > demoAimUntil) angle = -Math.PI / 2 + Math.sin(time / 1100) * 0.9
       hero.setRotation(angle + Math.PI / 2)
       const mo = size * 0.34
       const x0 = ax + Math.cos(angle) * mo
       const y0 = ay + Math.sin(angle) * mo
       loaded.setPosition(x0, y0)
       chain.forEach((img, i) => {
-        const f = (((i / chain.length + time / 9000) % 1) + 1) % 1
+        const f = (((i / chain.length + time / 9000 + shove.v) % 1) + 1) % 1
         img.setPosition(sx + m + f * (sw - m * 2), sy + m * 0.9 + Math.sin(f * Math.PI) * sh * 0.12)
         const seam = seams[i]
         if (seam) {
@@ -1128,6 +1133,33 @@ export class ShopScene extends Phaser.Scene {
         }
       }
     })
+
+    // The hero shows its power on the sample chain.
+    const shown = powerOf(item)
+    if (shown && isPowerId(shown.id)) {
+      startPowerDemo(
+        {
+          scene: this,
+          layer: o,
+          x: sx,
+          y: sy,
+          w: sw,
+          h: sh,
+          hero,
+          loaded,
+          chain,
+          reduced: reducedMotion(),
+          nudge: (by) => {
+            this.tweens.add({ targets: shove, v: shove.v + by, duration: 500, ease: 'Cubic.easeOut' })
+          },
+          aim: (p) => {
+            angle = Math.atan2(p.y - ay, p.x - ax)
+            demoAimUntil = this.time.now + 900
+          },
+        },
+        shown.id,
+      )
+    }
 
     // Info lines.
     let infoY = sy + sh + 16 * l.ui
