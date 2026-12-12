@@ -13,6 +13,7 @@
 import { CHAPTER_COUNT, LEVELS_PER_PAGE, LEVEL_COUNT } from './levels'
 import { itemById } from './shop'
 
+/** Reward of a chapter's chest (opened when all ten levels are cleared). */
 export interface ChapterChest {
   coins: number
   gems: number
@@ -28,6 +29,7 @@ const CHEST_ITEMS: Readonly<Record<number, string>> = {
   10: 'frog_king',
 }
 
+/** Chest contents for chapter 1..CHAPTER_COUNT (clamped). */
 export function chestOf(chapter: number): ChapterChest {
   const c = Math.max(1, Math.min(CHAPTER_COUNT, Math.floor(chapter)))
   return {

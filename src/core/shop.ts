@@ -1,15 +1,17 @@
 /**
- * Mağaza kataloğu — SADECE VERİ.
+ * Shop catalogue: DATA ONLY.
  *
- * Phaser'a, i18n'e ve profile dokunmaz: ne satıldığını burası, nasıl
- * gösterildiğini mağaza ekranı, kimin neyi aldığını `src/profile.ts` bilir.
- * Böylece fiyat dengesi tarayıcı açmadan test edilebiliyor.
+ * Does not touch Phaser, i18n or the profile: this file knows what is sold,
+ * the shop screen how it is shown, `src/profile.ts` who owns what. That
+ * way the price balance can be tested without a browser (test/shop.test.ts).
  *
- * Fiyatlar `BALANCE.economy.prices`'tan okunuyor; katalog fiyat SAHİBİ değil,
- * sadece tüketicisi. Denge ayarı tek dosyadan yapılsın diye.
+ * Prices are read from `BALANCE.economy.prices`; the catalogue does not OWN
+ * prices, it only consumes them, so balance is tuned in one file. The
+ * server sells from this same catalogue (server/app.ts `/api/shop/buy`).
  *
- * Ürün adları burada ÇEVRİLMEZ, yalnızca `nameKey` olarak taşınır —
- * çeviriyi `src/i18n` ve mağaza ekranı çözer.
+ * Product names are NOT translated here, only carried as `nameKey`; the
+ * translation is resolved by `src/i18n` and the shop screen.
+ * To add an item see docs/DEVELOPING.md "How to add a shop item".
  */
 
 import { BALANCE } from './balance'
@@ -26,6 +28,7 @@ import {
   type Rarity,
 } from './catalog'
 
+/** Shelf kinds; decide how an item is shown, owned and equipped. */
 export type ItemKind =
   | 'booster'
   | 'frogSkin'
@@ -35,17 +38,19 @@ export type ItemKind =
   | 'aimStyle'
   | 'bundle'
   | 'mystery'
+/** Coins are earned by playing; gems only by achievements (Poki builds convert gem prices to coins). */
 export type Currency = 'coins' | 'gems'
 
+/** One product on the shelf. */
 export interface ShopItem {
   id: string
   kind: ItemKind
   price: number
-  /** i18n anahtarı — çeviriyi mağaza ekranı çözer. */
+  /** i18n key; the shop screen resolves the translation. */
   nameKey: string
-  /** frogSkin için gövde rengi. */
+  /** Body colour for a frogSkin. */
   color?: number
-  /** booster ise: bölüm başında ne yapıyor. */
+  /** For a booster: what it does at the start of a level. */
   effect?: 'startBomb' | 'extraLife' | 'aimLine'
   /** Price currency; coins when omitted. Premium items cost gems. */
   currency?: Currency
@@ -76,19 +81,19 @@ export interface ShopItem {
 const { prices } = BALANCE.economy
 
 /**
- * Katalog.
+ * The catalogue.
  *
- * Booster'lar 40-80 coin: tek tek ucuz görünsün ama tekrarlı tüketildiği için
- * asıl gider kalemi onlar olsun. Deriler tek seferlik hedef; ilki iki
- * oturumluk (~200), prestijliler haftalarca oynamayı gerektiriyor.
+ * Boosters cost 40-80 coins: cheap one at a time, but consumed again and
+ * again, so they are the main sink. Skins are one-off goals; the first one
+ * is two sessions' worth (~200), the prestige ones take weeks of play.
  *
- * Deri renkleri `src/game/theme.ts`'teki tema kurbağalarından (yeşil, pembe,
- * kırağı, yeşim, kehribar, fıstık) BİLEREK ayrı tutuldu: satın alınan deri
- * bölüm temasının kurbağasıyla karışırsa oyuncu parasının karşılığını
- * göremez. Hepsi koyu zeminde parlak — kontrast tondan geliyor.
+ * Skin colours are kept DELIBERATELY apart from the theme frogs in
+ * `src/game/theme.ts` (green, pink, frost, jade, amber, pistachio): if a
+ * bought skin looked like a level theme's frog, the player would not see
+ * what they paid for. All are bright on a dark floor; contrast comes from tone.
  */
 export const CATALOG: readonly ShopItem[] = [
-  // — Booster'lar: bölüm başında bir kez harcanır —
+  // Boosters: spent once at the start of a level
   {
     id: 'aimLine',
     kind: 'booster',
@@ -111,7 +116,7 @@ export const CATALOG: readonly ShopItem[] = [
     effect: 'extraLife',
   },
 
-  // — Kurbağa derileri: kalıcı kozmetik —
+  // Frog skins: permanent cosmetics
   {
     id: 'skinCoral',
     kind: 'frogSkin',
@@ -181,6 +186,7 @@ const marbleSet = (id: string, price: number): ShopItem => ({
   marbleStyle: id,
 })
 
+/** Gem-priced frogs and marble sets. */
 export const PREMIUM: readonly ShopItem[] = [
   premiumFrog('crystal', gemPrices.frogCrystal, 0x7fd6f5),
   premiumFrog('magma', gemPrices.frogMagma, 0xff6a1a),
@@ -207,6 +213,7 @@ export const EXTRA: readonly ShopItem[] = [
   ...MYSTERY,
 ]
 
+/** Every item the shop may sell or grant (base + premium + the v0.7 shelf). Look up with `itemById`. */
 export const FULL_CATALOG: readonly ShopItem[] = [...CATALOG, ...PREMIUM, ...EXTRA]
 
 /**
@@ -223,6 +230,7 @@ const eventMarbles = (id: string): ShopItem => ({
   eventOnly: true,
 })
 
+/** Event-only marble sets: never sold, only won on a festival's tier track (core/events.ts). */
 export const EVENT_ITEMS: readonly ShopItem[] = ['lantern', 'buta', 'tulip', 'flame', 'snowglobe'].map(eventMarbles)
 
 const BY_ID = new Map([...FULL_CATALOG, ...EVENT_ITEMS].map((item) => [item.id, item]))
@@ -244,10 +252,12 @@ export function useSingleCurrency(): void {
   }
 }
 
+/** True for gem-priced items. */
 export function isPremium(item: ShopItem): boolean {
   return item.currency === 'gems'
 }
 
+/** Finds any shop item (including event items) by id. */
 export function itemById(id: string): ShopItem | undefined {
   return BY_ID.get(id)
 }

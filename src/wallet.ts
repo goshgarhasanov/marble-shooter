@@ -1,35 +1,39 @@
 /**
- * Cüzdan — coin'in tek genel API'si.
+ * Wallet: the single public API for coins.
  *
- * Coin'i kim kazandırıyorsa (bölüm sonu, ödüllü reklam) ve kim harcıyorsa
- * (mağaza) buradan geçer. Kalıcılık `src/profile.ts` içinde: bakiye profilin
- * parçası, çünkü portal bulut kaydı tek JSON kabul ediyor ve cüzdanı ayrı
- * anahtara koymak "profili taşıdım ama param kayboldu" hatasını doğururdu.
+ * Whatever awards coins (level end, rewarded ad) or spends them (shop) goes
+ * through here. Persistence lives in `src/profile.ts`: the balance is part
+ * of the profile because portal cloud saves accept a single JSON, and
+ * putting the wallet under a separate key would cause "I moved my profile
+ * but lost my money" bugs.
  *
- * Bu dosya Phaser'a dokunmaz; HUD ve mağaza `onCoinsChanged` ile dinler.
+ * Online (VITE_SERVER=1) the server is authoritative: its replies replace
+ * the local balance (src/net/server.ts), local changes are only optimistic.
+ * Does not touch Phaser; the HUD and the shop listen with `onCoinsChanged`.
  */
 
 import { creditCoins, debitCoins, getCoins, subscribeCoins } from './profile'
 
+/** Current coin balance. */
 export function coins(): number {
   return getCoins()
 }
 
-/** Bakiyeye ekler, yeni bakiyeyi döner. Negatif/NaN girdi görmezden gelinir. */
+/** Adds to the balance and returns the new balance. Negative/NaN input is ignored. */
 export function addCoins(n: number): number {
   return creditCoins(n)
 }
 
 /**
- * Harcama. Bakiye yetmezse HİÇBİR ŞEY değişmez ve false döner — çağıran
- * tarafın "önce kontrol et, sonra harca" yazması gerekmesin diye tek adımda
- * yapılıyor; iki adımlı hâli arada araya giren bir ödül yazımıyla bozulurdu.
+ * Spend. If the balance is short NOTHING changes and false is returned. It
+ * is one step so callers never write "check, then spend"; a two-step version
+ * would break when a reward write lands in between.
  */
 export function spendCoins(n: number): boolean {
   return debitCoins(n)
 }
 
-/** Bakiye değişimini dinler. Dönen fonksiyon aboneliği iptal eder. */
+/** Listens for balance changes. The returned function unsubscribes. */
 export function onCoinsChanged(fn: (balance: number) => void): () => void {
   return subscribeCoins(fn)
 }

@@ -1,14 +1,18 @@
 /**
- * Oyuncu profili: istatistikler, kalıcı ilerleme, cüzdan ve envanter.
- * localStorage'da TEK bir JSON olarak saklanır.
+ * Player profile: stats, lasting progress, wallet and inventory. Stored in
+ * localStorage as ONE JSON (`ms.profile`).
  *
- * İstatistikler oyun sırasında biriktirilir; bölüm bitince tek seferde
- * yazılır. Her patlamada localStorage'a yazmak mobilde takılmaya yol açardı.
+ * Stats accumulate during play and are written once when a level ends.
+ * Writing to localStorage on every pop would stutter on mobile.
  *
- * Tek JSON olmasının sebebi portal bulut kaydı: Yandex 200 KB, Y8 30 KB
- * sınırıyla TEK bir veri bloğu kabul ediyor. Bu yüzden `levelStars` seyrek
- * nesnedir — 500 elemanlı dizi açmak boyutu boşuna şişirirdi (bkz.
- * test/profile.test.ts'teki gzip boyut testi).
+ * It is a single JSON because of portal cloud saves: Yandex (200 KB) and Y8
+ * (30 KB) accept ONE data blob. That is why `levelStars` is a sparse object;
+ * a 500-element array would bloat the size for nothing (see the gzip size
+ * test in test/profile.test.ts).
+ *
+ * Online (VITE_SERVER=1) the server is the source of truth: every accepted
+ * reply replaces the profile through `replaceProfile` (src/net/server.ts);
+ * the local writes here are optimistic and offline-only otherwise.
  */
 
 import { BALANCE } from './core/balance'
@@ -17,6 +21,7 @@ import { levelCoinReward, powerById } from './core/powers'
 import { chapterComplete, chestOf, fallbackGems, type ChapterChest } from './core/chapters'
 import * as storage from './storage'
 
+/** Lifetime counters (achievements and the profile screen read them). */
 export interface ProfileStats {
   gamesPlayed: number
   levelsCleared: number
@@ -30,38 +35,40 @@ export interface ProfileStats {
   playSeconds: number
 }
 
+/** The whole saved profile. Add new fields with a default in `parseProfile`/`sanitizeStats` so old saves still load. */
 export interface Profile {
   name: string
   createdAt: string
   stats: ProfileStats
-  /** Ulaşılan en yüksek bölüm (1'den başlar) — bölüm seçme ekranının kilidi. */
+  /** Highest level reached (starts at 1): the level select lock. */
   levelReached: number
-  /** Bölüm numarası → 0..3 yıldız. SEYREK: yalnızca oynanan bölümler yazılır. */
+  /** Level number -> 0..3 stars. SPARSE: only played levels are written. */
   levelStars: Record<number, number>
-  /** Cüzdan bakiyesi. Okuma/yazma için `src/wallet.ts` kullanılır. */
+  /** Wallet balance. Read/write through `src/wallet.ts`. */
   coins: number
-  /** Satın alınmış ürün kimlikleri (`src/core/shop.ts`). */
+  /** Owned product ids (`src/core/shop.ts`). */
   owned: string[]
   /** Public player code from the server (MS-XXXXXXXX); absent offline. */
   id?: string
   /** Rare premium currency (💎). */
   gems: number
-  /** Kuşanılmış kozmetikler. */
+  /** Equipped cosmetics. */
   equipped: { frogSkin?: string; marbleSet?: string; trail?: string; aimStyle?: string }
-  /** Tüketilebilir booster kimliği → adet. */
+  /** Consumable booster id -> count. */
   inventory: Record<string, number>
   /** Chapters whose chest was opened (world map). */
   chests: number[]
 }
 
 const KEY = 'ms.profile'
-/** Profil öncesi sürümde kullanılan rekor anahtarı — taşınıyor. */
+/** High score key from before the profile existed; migrated. */
 const LEGACY_BEST_KEY = 'ms.best'
 
+/** Display name length bounds (the server enforces the same, server/names.ts). */
 export const NAME_MAX = 16
 export const NAME_MIN = 2
 
-/** Oyuncu adını henüz belirlemediyse taşıdığı ad. */
+/** Name used until the player chooses one. */
 export const GUEST_NAME = 'Player'
 
 const EMPTY_STATS: ProfileStats = {
@@ -79,10 +86,10 @@ const EMPTY_STATS: ProfileStats = {
 
 let current: Profile | null = null
 
-/** Cüzdan değişince haberdar olmak isteyen HUD/mağaza dinleyicileri. */
+/** HUD/shop listeners that want to hear about wallet changes. */
 const coinListeners = new Set<(balance: number) => void>()
 
-/** Girilen adı temizler: kontrol karakterleri atılır, uzunluk sınırlanır. */
+/** Cleans an entered name: control characters dropped, length capped. */
 export function sanitizeName(raw: string): string {
   return raw
     .replace(/[\u0000-\u001f\u007f]/g, '')
@@ -90,23 +97,24 @@ export function sanitizeName(raw: string): string {
     .slice(0, NAME_MAX)
 }
 
+/** True when the cleaned name is long enough. */
 export function isValidName(raw: string): boolean {
   return sanitizeName(raw).length >= NAME_MIN
 }
 
 /**
- * Sayı temizleyici.
+ * Number sanitiser.
  *
- * Kayıt oyuncunun localStorage'ında duruyor: elle kurcalanmış, yarım yazılmış
- * veya eski sürümden gelen değerler `NaN`/negatif/ondalık olabiliyor. Tek bir
- * NaN toplama girerse tüm istatistik zinciri NaN'a dönüşüyor.
+ * The save sits in the player's localStorage: hand-edited, half-written or
+ * old-version values can be `NaN`, negative or fractional. A single NaN in a
+ * sum turns the whole stats chain into NaN.
  */
 function safeInt(value: unknown, fallback = 0): number {
   const n = Number(value)
   return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : fallback
 }
 
-/** Yıldız tablosunu temizler: yalnızca geçerli bölüm → 1..3 çiftleri kalır. */
+/** Cleans the star table: only valid level -> 1..3 pairs remain. */
 function sanitizeStars(raw: unknown): Record<number, number> {
   const out: Record<number, number> = {}
   if (!raw || typeof raw !== 'object') return out
@@ -114,15 +122,15 @@ function sanitizeStars(raw: unknown): Record<number, number> {
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const level = safeInt(key)
     const stars = Math.min(3, safeInt(value))
-    // Sıfır yıldızı YAZMIYORUZ: seyreklik boyut bütçesinin tamamı.
+    // Zero stars are NOT written: sparseness is the whole size budget.
     if (level >= 1 && stars >= 1) out[level] = stars
   }
   return out
 }
 
 function sanitizeStats(raw: unknown): ProfileStats {
-  // Eksik alanları varsayılanla tamamla: yeni istatistik eklendiğinde eski
-  // profiller bozulmasın.
+  // Fill missing fields with defaults: adding a new stat must not break
+  // old profiles.
   const merged = { ...EMPTY_STATS, ...((raw ?? {}) as Partial<ProfileStats>) }
   const out = { ...EMPTY_STATS }
   for (const key of Object.keys(EMPTY_STATS) as Array<keyof ProfileStats>) {
@@ -176,6 +184,7 @@ function parseProfile(raw: string | null): Profile | null {
   }
 }
 
+/** Loads (and caches) the saved profile, or null when there is none. */
 export function loadProfile(): Profile | null {
   if (current) return current
 
@@ -222,25 +231,27 @@ export function hasLocalProgress(p: Profile | null = loadProfile()): boolean {
   return p.levelReached > 1 || p.coins > 0 || p.gems > 0 || p.owned.length > 0 || Object.keys(p.levelStars).length > 0
 }
 
-/** Kayıtlı profil var mı? Şu an çağrılmıyor; ilk açılış akışları için duruyor. */
+/** Is there a saved profile? Not called today; kept for first-launch flows. */
 export function hasProfile(): boolean {
   return loadProfile() !== null
 }
 
-/** Adını henüz belirlememiş oyuncu. Arayüz onu isimle selamlamamalı. */
+/** A player who has not chosen a name yet. The UI must not greet them by name. */
 export function isGuest(): boolean {
   const p = loadProfile()
   return p === null || p.name === GUEST_NAME
 }
 
+/** The profile, created with the default name on first use. */
 export function getProfile(): Profile {
   const p = loadProfile()
   if (p) return p
-  // Ad artık oyuna girmeden ÖNCE sorulmuyor (portalda sürtünme yaratıyordu):
-  // oyuncu doğrudan oynar, isterse Profil'den adını belirler.
+  // The name is no longer asked BEFORE playing (it added friction on portals):
+  // the player plays right away and may set a name from Profile.
   return createProfile(GUEST_NAME)
 }
 
+/** Creates a fresh profile (migrating the legacy high score) and persists it. */
 export function createProfile(name: string): Profile {
   const legacyBest = Number(storage.getItem(LEGACY_BEST_KEY) ?? 0)
 
@@ -261,6 +272,7 @@ export function createProfile(name: string): Profile {
   return current
 }
 
+/** Sets the display name (sanitised) and persists. */
 export function renameProfile(name: string): void {
   const p = getProfile()
   p.name = sanitizeName(name)
@@ -268,26 +280,27 @@ export function renameProfile(name: string): void {
 }
 
 /**
- * Bir bölüm bittiğinde toplu yazım.
+ * Batch write when a level ends.
  *
- * `levelScore` ile `score` AYRI olmak zorunda: koşu boyunca puan bölümler
- * arasında birikiyor, dolayısıyla her bölüm sonunda koşu toplamını toplam
- * puana eklemek üç bölüm oynayan oyuncunun toplamını katlıyordu. `totalScore`
- * bölümde KAZANILANI toplar; `bestScore` en iyi TEK BÖLÜM puanı (sunucuyla aynı).
+ * `levelScore` and `score` MUST be separate: the score accumulates across
+ * levels during a run, so adding the run total to the lifetime total at each
+ * level end multiplied the total of a player who played three levels.
+ * `totalScore` sums what was EARNED in the level; `bestScore` is the best
+ * SINGLE-LEVEL score (same as the server).
  *
- * Cüzdan da burada besleniyor: yoldan toplanan paralar ve bölüm bitirme
- * ödülü tek yerden yazılsın diye. Ödüllü reklamla ikiye katlama, dönen
- * `coinsEarned` kadar `addCoins` çağırarak yapılır.
+ * The wallet is fed here too, so track coins and the clear reward are
+ * written in one place. The rewarded-ad double is done by calling `addCoins`
+ * with the returned `coinsEarned`.
  */
 export function recordGame(run: {
-  /** SADECE bu bölümde kazanılan puan. `totalScore`'a bu eklenir. */
+  /** Score earned in THIS level only. This is added to `totalScore`. */
   levelScore: number
-  /** Koşunun (bölümler boyunca biriken) toplam puanı. */
+  /** The run's total score (accumulated across levels). */
   score: number
   cleared: boolean
-  /** Oynanan bölüm numarası (1'den başlar). */
+  /** Level played (starts at 1). */
   level: number
-  /** Bu bölümde yapılan atış sayısı — yıldız ölçütü. */
+  /** Shots fired in this level: the star criterion. */
   shotsFired: number
   ballsPopped: number
   longestCombo: number
@@ -325,8 +338,8 @@ export function recordGame(run: {
   const firstThree = stars === 3 && getLevelStars(level) < 3
   setLevelStars(level, stars)
   if (firstThree) payGems(p, BALANCE.economy.gems.firstThreeStars)
-  // Bölüm geçildiyse bir sonrakinin kilidi açılır; kaybedildiyse bu bölüme
-  // "ulaşılmış" sayılır — oyuncu geri döndüğünde aynı yerden devam etsin.
+  // A cleared level unlocks the next one; a lost one counts as "reached",
+  // so the player resumes from the same place when they come back.
   setLevelReached(run.cleared ? level + 1 : level)
 
   const coinsEarned = levelCoinReward(
@@ -341,8 +354,8 @@ export function recordGame(run: {
 }
 
 /**
- * İstatistikleri sıfırlar. Cüzdanı, envanteri ve satın alımları KORUR:
- * oyuncu "istatistikleri sıfırla" derken parasını yakmayı kastetmiyor.
+ * Resets the stats. KEEPS the wallet, inventory and purchases: a player who
+ * says "reset stats" does not mean to burn their money.
  */
 export function resetStats(): void {
   const p = getProfile()
@@ -350,18 +363,19 @@ export function resetStats(): void {
   persist()
 }
 
+/** Best single-level score. */
 export function getBestScore(): number {
   return loadProfile()?.stats.bestScore ?? 0
 }
 
 // ------------------------------------------------------ ilerleme
 
-/** Ulaşılan en yüksek bölüm (en az 1). */
+/** Highest level reached (at least 1). */
 export function getLevelReached(): number {
   return loadProfile()?.levelReached ?? 1
 }
 
-/** İlerleme yalnızca ileri gider — geri sayıyı yazmaya çalışmak sessizce yok sayılır. */
+/** Progress only moves forward; writing a lower value is silently ignored. */
 export function setLevelReached(level: number): void {
   const p = getProfile()
   const next = Math.max(1, safeInt(level, 1))
@@ -410,13 +424,14 @@ export function openChapterChest(chapter: number): (ChapterChest & { itemGranted
   return { ...chest, gems, itemGranted }
 }
 
+/** Stars (0..3) of one level. */
 export function getLevelStars(level: number): number {
   return loadProfile()?.levelStars[Math.max(1, safeInt(level, 1))] ?? 0
 }
 
 /**
- * Yıldız yalnızca İYİLEŞEREK yazılır: 3 yıldızlı bölümü tekrar oynayıp kötü
- * bitiren oyuncu kazandığını kaybetmemeli.
+ * Stars are only written when they IMPROVE: a player who replays a 3-star
+ * level and finishes badly must not lose what they earned.
  */
 export function setLevelStars(level: number, stars: number): void {
   const p = getProfile()
@@ -427,6 +442,7 @@ export function setLevelStars(level: number, stars: number): void {
   persist()
 }
 
+/** Sum of stars over all levels (chapter gates read it). */
 export function getTotalStars(): number {
   const p = loadProfile()
   if (!p) return 0
@@ -435,14 +451,14 @@ export function getTotalStars(): number {
   return sum
 }
 
-// -------------------------------------------------------- cüzdan
-// Genel API `src/wallet.ts`; buradakiler onun kalıcılık katmanı.
+// -------------------------------------------------------- wallet
+// The public API is `src/wallet.ts`; these are its persistence layer.
 
 export function getCoins(): number {
   return loadProfile()?.coins ?? 0
 }
 
-/** Bakiyeye ekler, yeni bakiyeyi döner. Negatif/NaN girdi 0 sayılır. */
+/** Adds to the balance and returns the new balance. Negative/NaN input counts as 0. */
 export function creditCoins(amount: number): number {
   const p = getProfile()
   const add = safeInt(amount)
@@ -453,7 +469,7 @@ export function creditCoins(amount: number): number {
   return p.coins
 }
 
-/** Yeterli bakiye yoksa hiçbir şey değişmez ve false döner. */
+/** If the balance is short nothing changes and false is returned. */
 export function debitCoins(amount: number): boolean {
   const p = getProfile()
   const cost = safeInt(amount)
@@ -465,14 +481,15 @@ export function debitCoins(amount: number): boolean {
   return true
 }
 
+/** Listens for coin balance changes; returns the unsubscribe function. */
 export function subscribeCoins(fn: (balance: number) => void): () => void {
   coinListeners.add(fn)
   return () => coinListeners.delete(fn)
 }
 
 function notifyCoins(balance: number): void {
-  // Dinleyici kopyası üzerinde geziyoruz: bildirim sırasında abonelikten
-  // çıkan bir HUD (sahne kapanışı) döngüyü bozardı.
+  // Iterate over a copy of the listeners: a HUD unsubscribing during the
+  // notification (scene shutdown) would break the loop.
   for (const fn of [...coinListeners]) fn(balance)
 }
 
@@ -482,7 +499,7 @@ export function isOwned(id: string): boolean {
   return loadProfile()?.owned.includes(id) ?? false
 }
 
-/** Kalıcı ürünü (deri) hesaba yazar. Aynı ürün iki kez eklenmez. */
+/** Records an owned permanent item (skin). The same item is never added twice. */
 export function grantItem(id: string): void {
   const p = getProfile()
   if (p.owned.includes(id)) return
@@ -490,12 +507,12 @@ export function grantItem(id: string): void {
   persist()
 }
 
-/** Kuşanılmış kurbağa derisi; hiçbiri seçili değilse undefined (tema rengi). */
+/** Equipped frog skin; undefined when none is chosen (theme colour). */
 export function getEquippedSkin(): string | undefined {
   return loadProfile()?.equipped.frogSkin
 }
 
-/** undefined geçmek deriyi çıkarır — kurbağa tema rengine döner. */
+/** Passing undefined removes the skin: the frog goes back to the theme colour. */
 export function equipSkin(id: string | undefined): void {
   const p = getProfile()
   p.equipped.frogSkin = id
@@ -507,6 +524,7 @@ export function getEquippedMarbleSet(): string | undefined {
   return loadProfile()?.equipped.marbleSet
 }
 
+/** Equips a marble set (undefined = the default glass marbles). */
 export function equipMarbleSet(id: string | undefined): void {
   const p = getProfile()
   p.equipped.marbleSet = id
@@ -516,10 +534,12 @@ export function equipMarbleSet(id: string | undefined): void {
 /** Shot trail / aim-line style slots (v0.7 shop). */
 export type CosmeticSlot = 'trail' | 'aimStyle'
 
+/** Equipped cosmetic of a slot (character, trail, aim style...). */
 export function getEquippedCosmetic(slot: CosmeticSlot): string | undefined {
   return loadProfile()?.equipped[slot]
 }
 
+/** Equips (or with undefined, removes) a cosmetic in a slot. */
 export function equipCosmetic(slot: CosmeticSlot, id: string | undefined): void {
   const p = getProfile()
   p.equipped[slot] = id
@@ -538,6 +558,7 @@ export function getGems(): number {
  */
 let gemsAsCoins = 0
 
+/** Turns the gem currency off: gem payouts arrive as `rate` coins each (Poki). */
 export function setGemsAsCoins(rate: number): void {
   gemsAsCoins = Math.max(0, Math.floor(rate))
 }
@@ -547,6 +568,7 @@ function payGems(p: { gems: number; coins: number }, amount: number): void {
   else p.gems += safeInt(amount)
 }
 
+/** Pays gems (or coins on single-currency builds); returns the gem balance. */
 export function creditGems(amount: number): number {
   const p = getProfile()
   payGems(p, amount)
@@ -555,6 +577,7 @@ export function creditGems(amount: number): number {
   return p.gems
 }
 
+/** Spends gems; false and no change when short. */
 export function debitGems(amount: number): boolean {
   const p = getProfile()
   const n = safeInt(amount)
@@ -565,11 +588,12 @@ export function debitGems(amount: number): boolean {
   return true
 }
 
+/** Count of a consumable in the inventory. */
 export function getItemCount(id: string): number {
   return loadProfile()?.inventory[id] ?? 0
 }
 
-/** Tüketilebilir ekler, yeni adedi döner. */
+/** Adds consumables and returns the new count. */
 export function addItem(id: string, count = 1): number {
   const p = getProfile()
   const next = getItemCount(id) + safeInt(count)
@@ -578,12 +602,12 @@ export function addItem(id: string, count = 1): number {
   return next
 }
 
-/** Bir adet tüketir. Stok yoksa false döner ve envanter değişmez. */
+/** Consumes one. Returns false without changing the inventory when out of stock. */
 export function consumeItem(id: string): boolean {
   const p = getProfile()
   const left = getItemCount(id)
   if (left <= 0) return false
-  // Sıfırlanan girdiyi SİLİYORUZ: kayıt boyutu bütçesi seyrekliğe dayanıyor.
+  // The emptied entry is DELETED: the save size budget depends on sparseness.
   if (left === 1) delete p.inventory[id]
   else p.inventory[id] = left - 1
   persist()
@@ -629,7 +653,7 @@ export function replaceProfile(p: Omit<Profile, 'createdAt'> & { createdAt?: str
   notifyCoins(current.coins)
 }
 
-/** "2s 14dk" gibi okunur süre. */
+/** Readable duration like "2h 14m". */
 export function formatPlayTime(seconds: number, locale: string): string {
   const h = Math.floor(seconds / 3600)
   const m = Math.floor((seconds % 3600) / 60)
