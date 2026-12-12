@@ -1,3 +1,9 @@
+/**
+ * Main menu (scene key `menu`): the Egyptian title backdrop (egyptMenu.ts),
+ * continue/play, the Daily Tomb, events, levels, shop, missions, profile,
+ * settings and the language row, plus the coin and progress badges.
+ * Entry points to every other screen; add a new screen's button here.
+ */
 import Phaser from 'phaser'
 import { Audio } from '../audio'
 import { LEVEL_COUNT } from '../core'
@@ -23,7 +29,7 @@ import {
   transitionTo,
 } from './ui'
 
-/** Menü girişi. `hero` olan tek satır tam genişlikte durur. */
+/** A menu entry. The single `hero` row stands at full width. */
 interface MenuEntry {
   label: string
   action: () => void
@@ -63,13 +69,13 @@ export class MenuScene extends Phaser.Scene {
     const cx = l.w / 2
     const reached = getLevelReached()
 
-    // Menü artık dört giriş noktası taşıyor (devam · bölümler · mağaza ·
-    // profil...). Eski sabit aralıklı tek sütun dikey telefonda taşıyordu:
-    // satırlar içerikten türetiliyor, geniş ekranda ikiye bölünüyor.
+    // The menu now carries many entry points (continue . levels . shop .
+    // profile...). The old fixed-spacing single column overflowed on a
+    // portrait phone: rows are derived from content and split in two on wide screens.
     const entries: MenuEntry[] = []
     if (reached > 1) {
-      // "Devam et" en üstte ve tek başına: kaydedilmiş ilerlemesi olan oyuncu
-      // için doğru düğme bu, "oyna" ise sıfırdan yeni bir koşu demek.
+      // "Continue" at the top and on its own: for a player with saved progress
+      // this is the right button; "play" means a fresh run from scratch.
       entries.push({
         label: t('continueGame'),
         action: () => this.startGame(Math.min(reached, LEVEL_COUNT)),
@@ -93,23 +99,23 @@ export class MenuScene extends Phaser.Scene {
 
     const buttons = this.buildMenu(l, cx, entries, logo.bottom)
 
-    // Kaydedilmiş ama görünmeyen ilerleme yarım iş: bakiye ve bölüm sayacı
-    // ekranın üst köşelerinde, oyunun HUD'ıyla aynı yerde duruyor. Başlıkla
-    // düğmeler arasına sıkıştırılınca yatay telefonda alt yazının üstüne
-    // biniyorlardı — köşeler her en-boy oranında güvenli.
+    // Saved but invisible progress is half a job: the balance and level
+    // counter sit in the top corners, the same place as the game HUD. Squeezed
+    // between the title and the buttons they ran over the subtitle on a
+    // landscape phone; corners are safe at every aspect ratio.
     const badges = this.buildStatusRow(l, reached)
     // Live-ops: the running (or next) event, with its countdown.
     const banner = addEventBanner(this, l, this.sideWidth)
     if (banner) badges.push(banner)
 
-    // Başlık önce, düğmeler sırayla arkasından: ekran tek hamlede
-    // "yapıştırılmak" yerine kurulurken izleniyor.
+    // The title first, the buttons one after another behind it: the screen is
+    // seen being built instead of "slapped" on in one go.
     appear(this, badges, { delay: uiDelay + 100, step: 45, dy: -14 })
     appear(this, buttons, { delay: uiDelay, step: 45, dy: 30, duration: 380 })
     this.skippableIntro(uiDelay + 45 * Math.max(buttons.length, badges.length + 2) + 380)
 
-    // Selamlama + rekor. Adını belirlememiş oyuncuya "Player" yazmak yerine
-    // satırı kısaltıyoruz — ad zorunlu değil, o yüzden eksikliği de gösterilmez.
+    // Greeting + record. Instead of writing "Player" for someone who has not
+    // set a name, the line is shortened: a name is optional, so its absence is not shown.
     const best = getBestScore()
     const line = [isGuest() ? '' : getProfile().name, best > 0 ? `${t('best')}: ${best.toLocaleString(getLocale())}` : '']
       .filter(Boolean)
@@ -153,7 +159,7 @@ export class MenuScene extends Phaser.Scene {
     // End-of-session hook: one concrete open thread (src/game/sessionHook.ts).
     addSessionHook(this, l)
 
-    // Pencere/yön değişince yerleşimi baştan kur.
+    // Rebuild the layout when the window/orientation changes.
     onResize(this, () => this.scene.restart())
   }
 
@@ -190,16 +196,16 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /**
-   * Düğme yığını.
+   * The button stack.
    *
-   * Yedi girişe çıkan menü tek sütun sabit aralıkla dikey telefonda taşıyor,
-   * geniş ama BASIK ekranda (yatay telefon) ise üst üste biniyordu. Çözüm iki
-   * kademeli: ilk düğme (devam/oyna) her zaman tam genişlikte ve tek başına —
-   * en önemli eylem gözle aranmamalı — geri kalanlar dikeyde tek, alçak ve
-   * geniş ekranda iki sütuna diziliyor.
+   * With seven entries a fixed-spacing single column overflowed on portrait
+   * phones and overlapped on wide but SHORT screens (landscape phones). The
+   * fix has two tiers: the first button (continue/play) is always full width
+   * and alone (the most important action must not be searched for); the rest
+   * go in one column on portrait screens and two on short wide ones.
    */
   private buildMenu(l: Layout, cx: number, entries: MenuEntry[], logoBottom: number): Phaser.GameObjects.Container[] {
-    // Alt sınır: bilgi satırı ve dil rozetleri için ayrılan şerit.
+    // Bottom limit: the strip reserved for the info line and language badges.
     const areaTop = Math.max(l.h * 0.42, logoBottom + 56 * l.ui)
     const areaBottom = l.h - 108 * l.ui - l.safeBottom
     const cols = !l.isPortrait && areaBottom - areaTop < 62 * l.ui * (entries.length - 1) ? 2 : 1
@@ -219,8 +225,8 @@ export class MenuScene extends Phaser.Scene {
       const y = startY + r * gap
       const w = r === 0 ? fullW : colW
       const rowW = w * row.length + colGap * (row.length - 1)
-      // Son satırda tek düğme kalırsa ortalanır; yarım sütun boş bırakmak
-      // yerleşimi bozuk gösteriyordu.
+      // A single button left on the last row is centred; leaving half a
+      // column empty made the layout look broken.
       const x0 = cx - rowW / 2 + w / 2
 
       row.forEach((entry, c) => {
@@ -229,8 +235,8 @@ export class MenuScene extends Phaser.Scene {
           hero: r === 0 || entry.premium === true,
           fontSize: Math.round((r === 0 ? 30 : 19) * l.ui),
         })
-        // Derinlik 10: süzülen mermerler (derinlik 1) düğmelerin ÜSTÜNE
-        // çiziliyordu, yazıyı gölgeliyordu.
+        // Depth 10: the drifting marbles (depth 1) were drawn ON TOP of the
+        // buttons and shaded the text.
         buttons.push(btn.setDepth(10))
       })
     })
@@ -238,17 +244,17 @@ export class MenuScene extends Phaser.Scene {
     return buttons
   }
 
-  /** Coin bakiyesi ve bölüm ilerlemesi — üst köşelerde iki küçük rozet. */
+  /** Coin balance and level progress: two small badges in the top corners. */
   private buildStatusRow(l: Layout, reached: number): Phaser.GameObjects.Container[] {
-    // On ikinci bölümden sonra sayaç "15/12" olmasın: ilerleme TUR içinde
-    // okunuyor, tur numarası da rozetin yanında duruyor (bkz. LevelSelectScene).
+    // After level twelve the counter must not read "15/12": progress is read
+    // within the PAGE, and the page number sits next to the badge (see LevelSelectScene).
     const progress = `${Phaser.Math.Clamp(reached, 1, LEVEL_COUNT)}/${LEVEL_COUNT}`
 
     const coinBadge = this.statusBadge(coins().toLocaleString(getLocale()), TEX.coin, l.ui)
     const gemBadge = this.statusBadge(getGems().toLocaleString(getLocale()), TEX.gem, l.ui, '#e4c8ff')
     const levelBadge = this.statusBadge(progress, null, l.ui)
 
-    // Çentiğin/yuvarlak köşenin altına girmesinler.
+    // Keep them out from under the notch/rounded corner.
     const y = l.safeTop + Math.max(24, 26 * l.ui)
     const pad = Math.max(14, 16 * l.ui)
     levelBadge.container.setPosition(l.safeLeft + pad + levelBadge.width / 2, y)
@@ -301,7 +307,7 @@ export class MenuScene extends Phaser.Scene {
     return { container: this.add.container(0, 0, children).setDepth(10), width: w }
   }
 
-  /** `level` verilmezse birinci bölümden yeni bir koşu başlar. */
+  /** Without `level` a new run starts from level one. */
   private startGame(level?: number): void {
     Audio.get().unlock()
     // Crossfade: the theme fades out while the level music starts.

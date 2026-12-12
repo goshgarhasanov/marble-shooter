@@ -112,9 +112,9 @@ export class Shooter {
   private blinkCount = 1
   private tongueOut = 0
   private readonly nextPreview: Phaser.GameObjects.Image
-  /** Topun kurbağanın ağzında durduğu, merkeze olan uzaklık. */
+  /** Distance from the centre where the loaded marble sits in the frog's mouth. */
   private readonly mouthOffset: number
-  /** Sıradaki topun kurbağanın sırtında durduğu, merkeze olan uzaklık. */
+  /** Distance from the centre where the next marble sits on the frog's back. */
   private readonly backOffset: number
 
   private readonly projectiles = new Map<number, { sprite: Phaser.GameObjects.Image; extras: Phaser.GameObjects.GameObject[]; decor: ((x: number, y: number) => void) | null }>()
@@ -128,21 +128,21 @@ export class Shooter {
   private readonly sight: Phaser.GameObjects.Graphics
 
   /**
-   * Nişan çizgisi booster'ı: bölüm boyunca açık kalır.
+   * The aim line booster: stays on for the whole level.
    *
-   * Bilerek `accuracyUntil`'den AYRI: o güç atış hızını da üçe katlıyor,
-   * bölüm boyunca sürseydi booster oyunu tek başına çözerdi. Booster sadece
-   * görüşü verir, tempoyu değil.
+   * Deliberately SEPARATE from `accuracyUntil`: that power also triples the
+   * fire rate, and lasting the whole level the booster would solve the game
+   * on its own. The booster gives only the sight, not the tempo.
    */
   private aimLineAlways = false
 
-  /** Kurbağaya dokunulduğunda çağrılır; sahne takası orada yönetir. */
+  /** Called when the frog is tapped; the scene handles the swap there. */
   private swapHandler: (() => void) | null = null
 
-  /** Kurbağanın dokunma yarıçapı (dünya birimi) — bkz. `hitsSwapZone`. */
+  /** The frog's touch radius (world units); see `hitsSwapZone`. */
   private readonly tapRadius: number
 
-  /** Hareket azaltma açıkken geri tepme gibi süslemeler atlanır. */
+  /** With reduced motion, decorations like the recoil are skipped. */
   private readonly reduced = reducedMotion()
 
   /** Marble size on screen. */
@@ -155,14 +155,14 @@ export class Shooter {
     readonly y: number,
     spacing: number,
     colors: { current: number; next: number },
-    /** Bölümün kurbağa dokusu. Tema her bölümde rengi değiştiriyor. */
+    /** The level's frog texture. The theme changes its colour every level. */
     private readonly frogTexture: string = TEX.frog,
   ) {
     this.spacing = spacing
     this.currentColor = colors.current
     this.nextColor = colors.next
 
-    // Kurbağa yukarı bakacak şekilde çizildi; nişan alırken döndürülür.
+    // The frog is drawn facing up; it is rotated while aiming.
     const frogSize = spacing * 3.4
     this.mouthOffset = frogSize * 0.34
     this.backOffset = frogSize * 0.19
@@ -197,9 +197,9 @@ export class Shooter {
       this.nextBlink = scene.time.now + 1500
     }
 
-    // Kurbağanın kendisi TAKAS düğmesi. Takas türün temel mekaniğiydi ama
-    // yalnızca sağ tık ve SPACE'e bağlıydı: dokunmatikte hiç erişilemiyordu.
-    // Daire, dönen gövdeden bağımsız olduğu için nişan alırken kaymıyor.
+    // The frog itself is the SWAP button. Swapping was a basic mechanic of the
+    // genre but was bound only to right-click and SPACE: not reachable on touch.
+    // The circle is independent of the rotating body, so it does not drift while aiming.
     this.tapRadius = frogSize * 0.55
     this.frog.setInteractive({
       hitArea: new Phaser.Geom.Circle(
@@ -241,12 +241,12 @@ export class Shooter {
   }
 
   /**
-   * Taşınan iki topu kurbağaya göre yerleştirir: yüklü top ağızda, sıradaki
-   * top sırtında. İkisi de nişan yönüne göre döner.
+   * Places the two carried marbles relative to the frog: the loaded marble
+   * in the mouth, the next one on the back. Both turn with the aim.
    *
-   * Sıradaki top eskiden sabit bir noktaya (kurbağanın altına) konuluyordu ve
-   * dönüşle birlikte güncellenmiyordu; kurbağa nişan aldıkça top gövdeden
-   * kopup havada kalıyordu.
+   * The next marble used to sit at a fixed point (under the frog) that was
+   * not updated with rotation; as the frog aimed, the marble came off the
+   * body and hung in the air.
    */
   private placeCarried(): void {
     const cos = Math.cos(this.angle)
@@ -264,7 +264,7 @@ export class Shooter {
     this.placeCarried()
   }
 
-  /** `aimLine` booster'ı: nişangâh bölüm boyunca açık kalır. */
+  /** The `aimLine` booster: the sight stays on for the whole level. */
   enableAimLine(): void {
     this.aimLineAlways = true
   }
@@ -279,16 +279,17 @@ export class Shooter {
   }
 
   /**
-   * Kurbağaya dokunma geri çağrısı. Sahne bunu "takas" olarak yorumlar;
-   * duraklatma/oyun sonu kontrolü orada, çünkü nişancı oyun durumunu bilmez.
+   * Frog tap callback. The scene reads it as "swap"; the pause/game-over
+   * check lives there because the shooter does not know the game state.
    */
   setSwapHandler(handler: () => void): void {
     this.swapHandler = handler
   }
 
   /**
-   * Nokta kurbağanın dokunma alanında mı? Sahne bunu iki şey için sorar:
-   * takas dokunuşu ATIŞ SAYILMASIN ve o dokunuşla nişan açısı sıçramasın.
+   * Is the point inside the frog's touch area? The scene asks for two
+   * reasons: so a swap tap does NOT COUNT AS A SHOT, and so the aim angle
+   * does not jump with that tap.
    */
   hitsSwapZone(px: number, py: number): boolean {
     return Phaser.Math.Distance.Between(px, py, this.x, this.y) <= this.tapRadius
@@ -313,8 +314,8 @@ export class Shooter {
       this.scene.tweens.add({ targets: this, tongueOut: 0, duration: 190, ease: 'Quad.easeIn' })
     }
 
-    // Kurbağa topu tükürürken hafifçe geri sarsılır. Hareket azaltma açıkken
-    // atlanıyor: bilgi taşımıyor, sadece his katıyor.
+    // The frog recoils slightly as it spits the marble. Skipped with reduced
+    // motion: it carries no information, it only adds feel.
     if (!this.reduced) {
       this.scene.tweens.add({
         targets: this.frog,
@@ -339,7 +340,7 @@ export class Shooter {
     })
   }
 
-  /** Yüklü top ile sıradakini takas et — klasik Zuma özelliği. */
+  /** Swap the loaded marble with the next one (a genre classic). */
   swapped(current: number, next: number): void {
     this.setColors(current, next)
     this.fx.shockRing(this.x, this.y, current, 0.5)
@@ -475,7 +476,7 @@ export class Shooter {
     } else rig.tongue.setVisible(false)
   }
 
-  /** Nişan gücü ya da booster açıkken merminin yolunu gösteren lazer çizgisi. */
+  /** Laser line showing the shot's path while the accuracy power or the booster is on. */
   private drawSight(): void {
     this.sight.clear()
     const pts = this.bankSight
