@@ -199,7 +199,7 @@ export class Fx {
     return emitter
   }
 
-  // ----------------------------------------------------------------- efektler
+  // ------------------------------------------------------------------ effects
 
   /**
    * The moment a shot touches the chain: a white spark spray + coloured embers.
