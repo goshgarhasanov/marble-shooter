@@ -1,7 +1,9 @@
 # Technical notes
 
 Deeper implementation detail than the [README](../README.md) carries. Written
-for anyone extending the project — or for future me.
+for anyone extending the project — or for future me. For the practical side
+(setup, `run.sh`, step-by-step recipes, testing, release and deploy) see the
+[developer guide](DEVELOPING.md).
 
 - [Rendering: everything is generated](#rendering-everything-is-generated)
 - [Audio: everything is synthesised](#audio-everything-is-synthesised)
