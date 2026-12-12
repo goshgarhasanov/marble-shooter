@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BALANCE } from '../src/core/balance'
-import { LEVEL_COUNT, baseSpec, levelSpec, starsFor } from '../src/core/levels'
+import { LEVEL_COUNT, RULES, baseSpec, levelSpec, starsFor } from '../src/core/levels'
 
 /**
  * Zorluk eğrisi elle yazıldığı için kolayca bozulabilir: bir bölümün hızını
@@ -109,4 +109,14 @@ test('par bölüm zorlaştıkça artar (base curve)', () => {
       `${n}. bölümde par düştü — daha çok top, daha az atış olmaz`,
     )
   }
+})
+
+test('late serpentine levels get longer colour runs (the level 86 spike), nothing else does', () => {
+  for (let n = 1; n <= LEVEL_COUNT; n++) {
+    const spec = levelSpec(n)
+    const eased = spec.path === 'serpentine' && n > RULES.serpentineFrom && spec.rules.bossHp === 0
+    const expected = eased ? Math.round((baseSpec(n).cluster + RULES.serpentineCluster) * 1000) / 1000 : baseSpec(n).cluster
+    assert.equal(spec.cluster, expected, `level ${n}`)
+  }
+  assert.ok(levelSpec(86).cluster > levelSpec(85).cluster)
 })

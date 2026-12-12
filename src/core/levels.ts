@@ -154,6 +154,17 @@ export const RULES = {
   twinSpeed: 0.9,
   /** A chapter's first level is a breather (sawtooth difficulty). */
   breatherSpeed: 0.93,
+  /**
+   * The serpentine is the hardest track (its rows hide each other, so fewer
+   * marbles are in reach): from chapter 7 on its levels were the spikes of
+   * the curve. Sim bot, HUMAN skill, 12 seeds: level 86 won 4 of 12 between
+   * neighbours that won 12 of 12 (85) and the chapter's other hard levels
+   * (83, 89: about half). Slowing the chain did not help (x0.88: still 2 of
+   * 6); longer colour runs did. Non-boss serpentine levels past
+   * `serpentineFrom` add this to the cluster chance (level 86: 7 of 12).
+   */
+  serpentineCluster: 0.1,
+  serpentineFrom: 60,
 } as const
 
 /** Number of chapters on the world map. */
@@ -336,6 +347,10 @@ export function levelSpec(n: number): LevelSpec {
   if (intro) speed = Math.round(speed * RULES.introSpeed * 1000) / 1000
   else if (number > 1 && number % LEVELS_PER_PAGE === 1) speed = Math.round(speed * RULES.breatherSpeed * 1000) / 1000
   if (has('twin')) speed = Math.round(speed * RULES.twinSpeed * 1000) / 1000
+  let cluster = base.cluster
+  if (base.path === 'serpentine' && number > RULES.serpentineFrom && !has('boss')) {
+    cluster = Math.round((cluster + RULES.serpentineCluster) * 1000) / 1000
+  }
 
   if (has('timer')) {
     balls = Math.round(balls * RULES.timerBallShare)
@@ -364,6 +379,7 @@ export function levelSpec(n: number): LevelSpec {
   return {
     ...base,
     speed,
+    cluster,
     balls,
     meterTarget,
     parShots,
