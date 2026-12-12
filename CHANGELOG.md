@@ -2,6 +2,13 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.16.0 — 2026-12-12
+
+- New seasonal worlds: Istanbul at dusk, Baku's Flame Towers and a snowy winter city, each with its own music (ney and oud, tar and kamancha, balalaika and bells).
+- Live events: Lantern Evenings, Novruz Fires, Bayram Morning, Victory Day Lights, New Year Frost and weekend fairs, with a countdown, a reward track and event-only marble sets.
+- Event rewards are replayed and checked on the server and paid once; event dates follow the server clock. Event-only items can no longer be bought in the shop.
+- Ready for Yandex Games, CrazyGames, Poki (coins only) and Telegram via one platform layer, with fair ad rules (no ad after a loss, never every level, no ads in ranked modes). Publishing checklist in docs/PUBLISHING.md.
+
 ## 0.15.0 — 2026-12-12
 
 - Share clips of your best moments: near saves, boss kills, big combos, hero powers and gap shots are found automatically and turned into 8–12 s vertical (9:16) videos with game sound, for TikTok, Shorts, Reels, Telegram, VK and WhatsApp.
