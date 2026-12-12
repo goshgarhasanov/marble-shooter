@@ -6,6 +6,7 @@
  * One cast = the hero's "super move" (scale punch, flash, rings, the power's
  * name) + the power's own effect (jaws, shockwaves, flames, sand, ...).
  */
+import { emitJuice } from './juice/events'
 import Phaser from 'phaser'
 import type { Vec2 } from '../core'
 import type { PowerId, ShotMod } from '../core/powers'
@@ -258,16 +259,18 @@ export class PowerFx {
     })
   }
 
+  /** Screen shake goes through the juice layer (trauma), so it stacks with match shake. */
   private shake(ms: number, intensity: number): void {
-    if (!this.reduced && !this.layer) this.scene.cameras.main.shake(ms, intensity)
+    if (this.layer) return
+    // intensity was a Phaser shake fraction (0.004 soft .. 0.022 huge); long shakes add a bit more.
+    const trauma = Math.min(0.75, intensity * 28 + Math.min(ms, 800) / 4000)
+    emitJuice(this.scene, { type: 'power', color: 0xffffff, trauma })
   }
 
-  /** A soft full-screen wash of colour (a camera flash is too harsh at full alpha). */
-  private flash(color: number, ms = 180, peak = 0.3): void {
-    if (this.reduced || this.layer) return
-    const cam = this.scene.cameras.main
-    const r = this.scene.add.rectangle(cam.width / 2, cam.height / 2, cam.width * 1.2, cam.height * 1.2, color, peak).setDepth(58).setScrollFactor(0).setBlendMode(Phaser.BlendModes.ADD)
-    this.scene.tweens.add({ targets: r, fillAlpha: 0, duration: ms * 2, ease: 'Quad.easeOut', onComplete: () => r.destroy() })
+  /** A soft full-screen wash of colour through the juice layer. */
+  private flash(color: number, _ms = 180, peak = 0.3): void {
+    if (this.layer) return
+    emitJuice(this.scene, { type: 'power', color, trauma: 0, flash: peak })
   }
 
   /** A burst of tinted sparks at a point. */
@@ -402,8 +405,7 @@ export class PowerFx {
       const cam = this.scene.cameras.main
       const dim = this.scene.add.rectangle(cam.width / 2, cam.height / 2, cam.width * 1.2, cam.height * 1.2, 0x000000, 0).setDepth(16).setScrollFactor(0)
       this.scene.tweens.add({ targets: dim, fillAlpha: 0.32, duration: 120, yoyo: true, hold: 260, onComplete: () => dim.destroy() })
-      cam.zoomTo(1.035, 110, 'Quad.easeOut', true)
-      this.scene.time.delayedCall(140, () => cam.zoomTo(1, 380, 'Back.easeOut', true))
+      emitJuice(this.scene, { type: 'power', color, trauma: 0.15, punch: 1.035, stopMs: 50 })
     }
   }
 

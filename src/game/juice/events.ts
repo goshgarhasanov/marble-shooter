@@ -17,6 +17,11 @@ export type JuiceEvent =
   | { type: 'match'; x: number; y: number; color: number; combo: number; count: number }
   /** A coin on the track was collected at (x, y). */
   | { type: 'coin'; x: number; y: number }
+  /**
+   * A hero power landed: `trauma` (0..1) for the shake, optional screen
+   * `flash` alpha, camera `punch` factor (1 = none) and hit-stop `stopMs`.
+   */
+  | { type: 'power'; color: number; trauma: number; flash?: number; punch?: number; stopMs?: number }
   | { type: 'win'; x: number; y: number }
   | { type: 'lose'; x: number; y: number }
 

@@ -98,6 +98,13 @@ export class Juice {
       case 'coin':
         this.onCoin(e.x, e.y)
         break
+      case 'power':
+        this.trauma = this.reduced ? this.trauma : addTrauma(this.trauma, e.trauma)
+        if (e.flash) this.flashScreen(e.color, this.reduced ? e.flash * 0.5 : e.flash, 260)
+        if (this.reduced) break
+        if (e.stopMs) this.freeze(e.stopMs)
+        if (e.punch && e.punch > 1) this.punch(e.punch, 110, 380)
+        break
       case 'win':
         this.onWin()
         break
