@@ -64,16 +64,18 @@ test('totalScore bölüm puanlarını toplar, koşu toplamını DEĞİL', async 
 
   const s = profile.getProfile().stats
   assert.equal(s.totalScore, 3000, 'toplam puan bölüm puanlarının toplamı olmalı')
-  assert.equal(s.bestScore, 3000, 'rekor koşunun toplamına bakmalı')
+  // The record is the best single level, like the server's (not the session total).
+  assert.equal(s.bestScore, 1200, 'rekor en iyi tek bölüm puanı')
   assert.equal(s.gamesPlayed, 3)
   assert.equal(s.levelsCleared, 3)
 })
 
-test('rekor yalnızca koşu toplamı aşınca güncellenir', async () => {
+test('rekor yalnızca bir bölümün puanı eskisini aşınca güncellenir (sunucuyla aynı)', async () => {
   const profile = await freshProfile()
 
-  assert.equal(profile.recordGame(run({ score: 5000 })).isRecord, true)
-  assert.equal(profile.recordGame(run({ score: 4000 })).isRecord, false)
+  assert.equal(profile.recordGame(run({ levelScore: 5000, score: 5000 })).isRecord, true)
+  // A long session's total is no record: its level score is lower.
+  assert.equal(profile.recordGame(run({ levelScore: 4000, score: 9000 })).isRecord, false)
   assert.equal(profile.getBestScore(), 5000)
 })
 

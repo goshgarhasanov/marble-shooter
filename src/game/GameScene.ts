@@ -70,7 +70,8 @@ import { levelTheme, themeOf, type Theme } from './theme'
 import { FONT } from './ui'
 import { buildScenery, sceneryTrack } from './scenery'
 import { fitBoard, screenTrack, toScreen, toSim, type ViewXf } from './simView'
-import { RunExtras, type RunMode } from './runModes'
+import { RunExtras, type ModeResult, type RunMode } from './runModes'
+import { againTarget, endButtonSlots, isRankedMode, modeWithoutTicket } from './runFlow'
 import { tombLevel } from '../core/tomb'
 import { EPIC_SCORE, HighlightTracker, makeMoment, type Moment } from '../core/clips'
 import { rememberMoment } from './clips/share'
@@ -132,6 +133,15 @@ const MAX_STEPS_PER_FRAME = 8
 const MAX_FRAME_MS = 250
 
 type BuildReason = 'new' | 'attempt' | 'resize'
+
+/** What the level-end panel shows (rebuilt as is after a rotation). */
+type Ending =
+  /** Campaign result panel. */
+  | { panel: 'campaign'; kind: 'win' | 'lose'; isRecord: boolean; offerContinue: boolean; moment: Moment | null }
+  /** Tomb practice / duel practice / event: the continue offer, the run not yet sent. */
+  | { panel: 'offer' }
+  /** Tomb / duel / event result card (the run already sent). */
+  | { panel: 'card'; won: boolean; result: ModeResult; moment: Moment | null }
 
 /**
  * The level screen: a RENDERER and INPUT RECORDER for the deterministic
@@ -247,16 +257,23 @@ export class GameScene extends Phaser.Scene {
   create(): void {
     const generation = ++this.generation
     this.boardReady = false
-    this.finished = false
-    this.recorded = false
-    this.continueRequested = false
-    this.doubleRequested = false
-    this.coinsDoubled = false
+    // A rotation while the level-end panel is up rebuilds the picture and
+    // shows the panel again (it used to stay at the old size, zoomed down).
+    const keepEnding = this.keepReason === 'resize' && this.rec !== null && this.ending !== null
+    if (!keepEnding) {
+      this.ending = null
+      this.finished = false
+      this.recorded = false
+      this.continueRequested = false
+      this.doubleRequested = false
+      this.coinsDoubled = false
+      this.lastStars = 0
+      this.lastCoinsEarned = 0
+      this.lastResult = null
+      this.lastSent = null
+    }
     this.adBombRequested = false
-    this.lastStars = 0
-    this.lastCoinsEarned = 0
     this.pendingResize = false
-    this.lastResult = null
     this.paused = false
     this.pausedAt = 0
     this.acc = 0
@@ -268,7 +285,6 @@ export class GameScene extends Phaser.Scene {
     this.reduced = reducedMotion()
     this.extras?.destroy()
     this.extras = null
-    this.lastSent = null
 
     const l = layoutOf(this)
     this.layout = l
@@ -320,7 +336,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Ranked runs (the tomb's one try, a duel) carry no ads of any kind. */
   private rankedRun(): boolean {
-    return (this.mode.kind === 'daily' && this.mode.ranked) || (this.mode.kind === 'duel' && !this.mode.practice)
+    return isRankedMode(this.mode)
   }
 
   /** Event stages play in their regional world (scenery and music). */
@@ -360,6 +376,13 @@ export class GameScene extends Phaser.Scene {
       this.ticket = ticket
       params = ticket.params
     } else {
+      // A ranked ticket the server refused (already played, offline) is never
+      // played as a local "ranked" run: it becomes practice, and says so.
+      const mode = modeWithoutTicket(this.mode, net.SERVER_MODE)
+      if (mode !== this.mode) {
+        this.mode = mode
+        this.boosterBanners.push(tt('rankedUnavailable'))
+      }
       params = this.mode.kind === 'campaign' ? local : this.modeParams(local)
     }
     this.rec = new Recorder(params)
@@ -521,6 +544,12 @@ export class GameScene extends Phaser.Scene {
     this.pause = new PauseOverlay(this, l, {
       onResume: () => this.closePause(),
       onRestart: () => {
+        // Ranked: "Give up" (confirmed in the panel) ends the run with the
+        // score so far; a restart would burn the server's single ticket.
+        if (this.rankedRun()) {
+          this.forfeit()
+          return
+        }
         this.closePause()
         // A restart is a new run (a new ticket); the lives carry over.
         this.scene.restart({ fresh: false, level: this.levelNumber, mode: this.mode })
@@ -529,7 +558,7 @@ export class GameScene extends Phaser.Scene {
         this.closePause()
         this.leaveToMenu()
       },
-    })
+    }, { ranked: this.rankedRun() })
 
     // Aim line: the booster, or free help after repeated failures.
     if (sim.params.boosters.aimLine || sim.freeHelp) this.shooter.enableAimLine()
@@ -551,7 +580,9 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.fadeIn(reason === 'resize' ? 120 : 280, 0, 0, 0)
     this.boardReady = true
 
-    if (reason === 'resize') {
+    if (reason === 'resize' && this.ending) {
+      this.presentEnding(this.ending)
+    } else if (reason === 'resize') {
       this.flushBoosterBanners()
       if (this.resumePausedAfterResize) this.openPause()
       this.resumePausedAfterResize = false
@@ -594,6 +625,11 @@ export class GameScene extends Phaser.Scene {
    */
   private refit(next: Layout): void {
     if (Math.abs(next.w - this.layout.w) < 2 && Math.abs(next.h - this.layout.h) < 2) return
+    // The end panel is rebuilt at the new size, unless an ad is on its way.
+    if (this.finished && this.boardReady && this.ending && !this.continueRequested && !this.doubleRequested) {
+      this.rebuildForResize()
+      return
+    }
     if (this.finished || !this.boardReady) {
       this.pendingResize = true
       const zoom = Math.min(next.w / this.layout.w, next.h / this.layout.h)
@@ -606,7 +642,7 @@ export class GameScene extends Phaser.Scene {
 
   private rebuildForResize(): void {
     this.pendingResize = false
-    this.resumePausedAfterResize = this.pause.isOpen
+    this.resumePausedAfterResize = !this.finished && this.pause.isOpen
     this.scene.restart({ keep: 'resize' })
   }
 
@@ -957,36 +993,81 @@ export class GameScene extends Phaser.Scene {
     this.syncHud()
 
     if (this.mode.kind !== 'campaign') {
-      // Daily Tomb / duel: their own result panel, no campaign rewards.
+      // Daily Tomb / duel / event: their own result card, no campaign rewards.
       this.recorded = true
       const offer = kind === 'lose' && this.sim.canContinue && ads().rewardedAvailable() && interstitials.rewardedAllowed('user', this.rankedRun())
       if (offer) {
+        // Declining (Play again / Menu) sends the run then: see closeModeRun.
         this.recorded = false
-        this.hud.showOverlay(kind, this.sim.levelScore, false, true, 0, 0)
+        this.ending = { panel: 'offer' }
+        this.presentEnding(this.ending)
         return
       }
       if (this.extras) this.extras.moment = this.captureMoment(kind === 'win', this.ticket?.runId)
-      this.extras?.finish(kind === 'win', this.ticket, () => this.leaveToMenu(), () => this.replayMode())
+      const result = this.extras?.finish(kind === 'win', this.ticket, () => this.leaveToMenu(), () => this.replayMode()) ?? null
+      this.ticket = null
+      if (result) this.ending = { panel: 'card', won: kind === 'win', result, moment: this.extras?.moment ?? null }
       return
     }
 
     if (kind === 'win') setLevelReached(this.levelNumber + 1)
-    const isRecord = this.score > getBestScore()
+    // The record is the best single-level score, like the server's.
+    const isRecord = this.sim.levelScore > getBestScore()
     const offerContinue = kind === 'lose' && this.sim.canContinue && ads().rewardedAvailable()
     if (!offerContinue) this.recordRun(kind === 'win')
     if (isRecord && kind === 'win') this.audio.voice.say('New record', 1)
     const moment = this.captureMoment(kind === 'win', this.lastSent?.runId)
-
+    const ending: Ending = { panel: 'campaign', kind, isRecord, offerContinue, moment }
+    this.ending = ending
     const present = (): void => {
-      this.hud.showOverlay(kind, this.score, isRecord, offerContinue, this.lastStars, this.lastCoinsEarned)
-      if (kind === 'win') this.teaser.showWin(this.levelNumber, getLevelReached())
-      else this.teaser.showNearMiss(this.currentNearMiss(), this.progressFraction())
-      if (kind === 'win') this.extras?.offerChallenge(this.lastSent)
-      if (kind === 'win' && moment) this.extras?.offerClip(moment, this.lastSent?.sent)
+      if (this.ending === ending) this.presentEnding(ending)
     }
     if (kind === 'win' && this.levelNumber === chapterLevels(chapterOf(this.levelNumber)).last) {
       this.time.delayedCall(900, () => showStory(this, this.layout, chapterOf(this.levelNumber), present))
     } else present()
+  }
+
+  /** The level-end panel's state, kept so a rotation can rebuild it. */
+  private ending: Ending | null = null
+
+  /** Shows the level-end panel (first time, or again after a resize rebuild). */
+  private presentEnding(e: Ending): void {
+    const l = this.layout
+    if (e.panel === 'offer') {
+      this.hud.showOverlay('lose', this.sim.levelScore, false, true, 0, 0, { campaign: false })
+      return
+    }
+    if (e.panel === 'card') {
+      if (!this.extras) return
+      this.extras.moment = e.moment
+      this.extras.showCard(e.won, e.result, () => this.leaveToMenu(), () => this.replayMode())
+      return
+    }
+    const { kind, isRecord, offerContinue, moment } = e
+    const won = kind === 'win'
+    // Double coins: offline the device pays it; online only a run the server
+    // verified and paid for (never for a run it paid 0, never another run).
+    const doubled = this.coinsDoubled
+    const offline = !net.SERVER_MODE
+    const coins = doubled ? this.lastCoinsEarned * BALANCE.economy.rewardedMultiplier : this.lastCoinsEarned
+    this.hud.showOverlay(kind, this.sim.levelScore, isRecord, offerContinue, this.lastStars, coins, { noDouble: doubled || !offline })
+    if (won && !doubled && !offline && this.lastSent) {
+      const hud = this.hud
+      const sent = this.lastSent
+      void sent.sent.then((res) => {
+        if (this.hud !== hud || this.lastSent !== sent || this.coinsDoubled || !this.sys.isActive()) return
+        if (!res?.accepted || !res.coinsEarned || res.coinsEarned <= 0) return
+        this.lastCoinsEarned = res.coinsEarned
+        hud.offerDouble(res.coinsEarned)
+      })
+    }
+    if (won) this.teaser.showWin(this.levelNumber, getLevelReached())
+    else this.teaser.showNearMiss(this.currentNearMiss(), this.progressFraction())
+    if (!won) return
+    const challenge = this.lastSent !== null && net.SERVER_MODE
+    const slots = endButtonSlots(l, (challenge ? 1 : 0) + (moment ? 1 : 0))
+    if (challenge) this.extras?.offerChallenge(this.lastSent, slots[0])
+    if (moment) this.extras?.offerClip(moment, this.lastSent?.sent, slots[challenge ? 1 : 0])
   }
 
   /** Watches the run for clip-worthy moments (src/core/clips/highlights.ts). */
@@ -1112,7 +1193,10 @@ export class GameScene extends Phaser.Scene {
 
   /** "TEKRAR OYNA" on the level-end panel. */
   private async playAgain(): Promise<void> {
-    if (this.finished) this.recordRun(this.lastResult === 'win')
+    // Only a campaign run records campaign progress; any other mode keeps its mode.
+    if (this.mode.kind === 'campaign') {
+      if (this.finished) this.recordRun(this.lastResult === 'win')
+    } else this.closeModeRun()
 
     if (interstitials.interstitialAllowed(Date.now(), { won: this.lastResult === 'win', ranked: this.rankedRun() })) {
       interstitials.interstitialShown(Date.now())
@@ -1121,19 +1205,40 @@ export class GameScene extends Phaser.Scene {
       this.audio.duck(false)
     }
 
-    if (this.lastResult === 'win' && isLastLevel(this.levelNumber)) {
+    const next = againTarget(this.mode, this.lastResult, this.levelNumber, isLastLevel(this.levelNumber))
+    if (next.scene === 'levels') {
       this.audio.voice.stop()
       this.scene.start('levels')
-    } else if (this.lastResult === 'win') {
-      this.scene.restart({ fresh: false, level: this.levelNumber + 1 })
-    } else {
-      this.scene.restart({ fresh: true, level: this.levelNumber })
-    }
+    } else this.scene.restart(next.data)
   }
 
-  /** Daily Tomb / duel: play the same mode again (practice). */
+  /** Daily Tomb / duel / event: play the same mode again (practice when it was ranked). */
   private replayMode(): void {
-    this.scene.restart({ fresh: true, level: this.levelNumber, mode: RunExtras.again(this.mode) })
+    const next = againTarget(this.mode, this.lastResult, this.levelNumber, false)
+    if (next.scene === 'game') this.scene.restart(next.data)
+  }
+
+  /**
+   * A non-campaign run whose continue offer was declined: send it now
+   * (tomb score, duel result, event tokens), silently. At most once.
+   */
+  private closeModeRun(): void {
+    if (this.mode.kind === 'campaign' || !this.finished || this.recorded) return
+    this.recorded = true
+    this.extras?.finish(this.lastResult === 'win', this.ticket, () => undefined, () => undefined, true)
+    this.ticket = null
+  }
+
+  /**
+   * Ranked give-up (confirmed on the pause panel): the run ends here with
+   * the score so far; the log goes to the server, which closes the ticket.
+   */
+  private forfeit(): void {
+    if (!this.rec || this.finished || !this.boardReady) return
+    this.pause.hide()
+    this.paused = false
+    this.rec.notePause(performance.now() - this.pausedAt)
+    this.finish('lose', 0)
   }
 
   private openPause(): void {
@@ -1156,9 +1261,14 @@ export class GameScene extends Phaser.Scene {
 
   private leaveToMenu(): void {
     if (this.finished && this.mode.kind === 'campaign') this.recordRun(this.lastResult === 'win')
-    else if (this.finished && !this.recorded) {
-      this.recorded = true
-      this.extras?.finish(this.lastResult === 'win', this.ticket, () => undefined, () => undefined, true)
+    else if (this.mode.kind !== 'campaign') {
+      // Leaving a ranked run (confirmed on the pause panel) ends it: the score
+      // so far is sent, the server's ticket never stays open at 0.
+      if (!this.finished && this.boardReady && this.rec && this.rankedRun()) {
+        this.finished = true
+        this.lastResult = 'lose'
+      }
+      this.closeModeRun()
     }
     this.audio.voice.stop()
     this.scene.start(this.mode.kind === 'daily' ? 'daily' : this.mode.kind === 'event' ? 'event' : 'menu')
@@ -1178,6 +1288,7 @@ export class GameScene extends Phaser.Scene {
       this.continueRequested = false
     }
     if (!watched || !this.rec.apply({ t: 'continue' })) return
+    this.ending = null
     this.sim.drainEvents()
     this.hud.hideOverlay()
     this.teaser.hide()
@@ -1209,8 +1320,10 @@ export class GameScene extends Phaser.Scene {
     this.coinsDoubled = true
     const total = this.lastCoinsEarned * BALANCE.economy.rewardedMultiplier
     addCoins(total - this.lastCoinsEarned)
-    net.doubleLastRun()
+    // Always THIS run (verified by the server): never the previous one.
+    if (this.lastSent) net.doubleLastRun(this.lastSent.runId)
     this.hud.resolveDoubleCoins(total)
+    if (this.pendingResize) this.rebuildForResize()
   }
 
   /** Bölüm başı: reklam izleyip zincire bir bomba iliştirme (logged input). */

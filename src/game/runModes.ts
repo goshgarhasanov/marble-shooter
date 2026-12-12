@@ -24,7 +24,7 @@ import { copyText } from './ProfileScene'
 import { FONT, makeButton, PALETTE } from './ui'
 import type { Moment } from '../core/clips'
 import { clipButton } from './clips/ClipButton'
-import { practiceOf } from './runFlow'
+import { practiceOf, raceGeometry, type Slot } from './runFlow'
 
 export type RunMode =
   | { kind: 'campaign' }
@@ -34,6 +34,14 @@ export type RunMode =
   | { kind: 'duel'; duelId: string; practice?: boolean }
   /** Live-ops event stage (src/core/events.ts): its world, campaign rules of the stage's level. */
   | { kind: 'event'; eventId: string; stage: number }
+
+/** A sent tomb / duel / event run: what its result card needs (kept across a rotation). */
+export interface ModeResult {
+  sent: Promise<net.FinishResult | null>
+  tokens: Promise<number>
+  score: number
+  timeline: number[]
+}
 
 // ------------------------------------------------------------ caches
 
@@ -95,6 +103,7 @@ function saveLocalTomb(rec: LocalTomb): void {
 
 // ------------------------------------------------------------ the add-on
 
+
 const DEPTH = 3000
 
 export class RunExtras {
@@ -103,7 +112,6 @@ export class RunExtras {
   private objs: Phaser.GameObjects.GameObject[] = []
   /** The run's best moment (set by the scene before `finish`): the result card offers a clip. */
   moment: Moment | null = null
-  private challengeShown = false
 
   constructor(
     readonly scene: Phaser.Scene,
@@ -165,10 +173,8 @@ export class RunExtras {
     const ghost = curve.length ? curve[Math.min(sec, curve.length - 1)] : 0
     const end = Math.max(1, curve[curve.length - 1] ?? 1, sim.levelScore)
     const { l } = this
-    const w = Math.min(l.w * 0.42, 260 * l.ui)
+    const { x, y, w } = raceGeometry(l)
     const h = 7 * l.ui
-    const x = l.w / 2 - w / 2
-    const y = l.safeTop + 62 * l.ui
     const g = this.race
     g.clear()
     const bar = (yy: number, value: number, color: number): void => {
@@ -189,14 +195,14 @@ export class RunExtras {
    * Campaign win: offer a duel link. The run must be verified first, so the
    * button waits for the finish request before asking for a link.
    */
-  offerChallenge(run: { runId: string; sent: Promise<net.FinishResult | null> } | null): void {
+  offerChallenge(run: { runId: string; sent: Promise<net.FinishResult | null> } | null, slot: Slot): void {
     if (!run || !net.SERVER_MODE) return
     const { l } = this
     const btn = makeButton(
       this.scene,
-      l.w / 2,
-      l.safeTop + 40 * l.ui,
-      Math.min(l.w * 0.7, 300 * l.ui),
+      slot.x,
+      slot.y,
+      slot.w,
       46 * l.ui,
       tt('challenge'),
       () => {
@@ -219,17 +225,13 @@ export class RunExtras {
     )
     btn.container.setDepth(DEPTH)
     this.objs.push(btn.container)
-    this.challengeShown = true
   }
 
   /** Campaign win: "Share clip" under the challenge button (or in its place). */
-  offerClip(moment: Moment, sent?: Promise<net.FinishResult | null>): void {
+  offerClip(moment: Moment, sent: Promise<net.FinishResult | null> | undefined, slot: Slot): void {
     const { l } = this
-    // Just above the result panel (Hud: centred, min(h·0.62, 330·ui) tall),
-    // clear of the top HUD and of the challenge button.
-    const panelTop = l.h / 2 - Math.min(l.h * 0.62, 330 * l.ui) / 2
-    const y = Math.max(panelTop - 36 * l.ui, l.safeTop + (this.challengeShown ? 98 : 40) * l.ui)
-    const btn = clipButton(this.scene, l.w / 2, y, Math.min(l.w * 0.7, 300 * l.ui), 46 * l.ui, moment, {
+    // The slot is next to the result panel, clear of the top HUD (runFlow.endButtonSlots).
+    const btn = clipButton(this.scene, slot.x, slot.y, slot.w, 46 * l.ui, moment, {
       sent,
       fontSize: Math.round(17 * l.ui),
     })
@@ -243,7 +245,7 @@ export class RunExtras {
    * End of a tomb or duel run: sends the log (ranked / duel), then shows the
    * result card. `silent`: leaving early, send and show nothing.
    */
-  finish(won: boolean, ticket: net.RunTicket | null, onMenu: () => void, onAgain: () => void, silent = false): void {
+  finish(won: boolean, ticket: net.RunTicket | null, onMenu: () => void, onAgain: () => void, silent = false): ModeResult {
     const score = this.rec.sim.levelScore
     const timeline = [...this.rec.timeline]
     const sent = ticket ? net.finishRun(ticket, this.rec) : Promise.resolve(null)
@@ -270,8 +272,15 @@ export class RunExtras {
       // Recorded here, not in the card: leaving without the card still counts.
       this.eventEarned = ev ? sent.then((res) => this.eventTokens(ev, mode.stage, won, res)) : Promise.resolve(0)
     }
-    if (silent) return
-    void this.card(won, score, timeline, sent, onMenu, onAgain)
+    const result: ModeResult = { sent, tokens: this.eventEarned, score, timeline }
+    if (!silent) this.showCard(won, result, onMenu, onAgain)
+    return result
+  }
+
+  /** The result card of a sent run (again after a rotation: nothing is sent twice). */
+  showCard(won: boolean, result: ModeResult, onMenu: () => void, onAgain: () => void): void {
+    this.eventEarned = result.tokens
+    void this.card(won, result.score, result.timeline, result.sent, onMenu, onAgain)
   }
 
   private async card(

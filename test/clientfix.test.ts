@@ -131,3 +131,66 @@ test('the simulation counts the golden marble in its summary', async () => {
   }
   assert.ok(seen, 'a run that pops the golden marble')
 })
+
+// ------------------------------------------------------------ run flow (bugs.md HIGH-1, HIGH-2)
+
+test('"Play again" keeps the mode: an event stage, tomb or duel never turns into a campaign level', async () => {
+  const { againTarget } = await import('../src/game/runFlow')
+  const event = { kind: 'event', eventId: 'weekend-2026-12-12', stage: 1 } as const
+  assert.deepEqual(againTarget(event, 'lose', 9, false), { scene: 'game', data: { fresh: true, level: 9, mode: event } })
+  assert.deepEqual(againTarget(event, 'win', 9, false), { scene: 'game', data: { fresh: true, level: 9, mode: event } })
+  const tomb = { kind: 'daily', day: '2026-12-12', ranked: true } as const
+  assert.deepEqual(againTarget(tomb, 'lose', 40, false), { scene: 'game', data: { fresh: true, level: 40, mode: { ...tomb, ranked: false } } })
+  const practice = { kind: 'daily', day: '2026-12-12', ranked: false } as const
+  assert.deepEqual((againTarget(practice, 'lose', 40, false) as { data: { mode: unknown } }).data.mode, practice)
+  const duel = { kind: 'duel', duelId: 'x' } as const
+  assert.deepEqual((againTarget(duel, 'win', 5, false) as { data: { mode: unknown } }).data.mode, { ...duel, practice: true })
+  // Campaign as before.
+  const camp = { kind: 'campaign' } as const
+  assert.deepEqual(againTarget(camp, 'win', 5, false), { scene: 'game', data: { fresh: false, level: 6, mode: camp } })
+  assert.deepEqual(againTarget(camp, 'lose', 5, false), { scene: 'game', data: { fresh: true, level: 5, mode: camp } })
+  assert.deepEqual(againTarget(camp, 'win', 100, true), { scene: 'levels' })
+})
+
+test('ranked runs cannot be restarted, and a refused ranked ticket becomes practice', async () => {
+  const { pauseRestartKind, modeWithoutTicket } = await import('../src/game/runFlow')
+  const tomb = { kind: 'daily', day: '2026-12-12', ranked: true } as const
+  const duel = { kind: 'duel', duelId: 'x' } as const
+  assert.equal(pauseRestartKind(tomb), 'forfeit')
+  assert.equal(pauseRestartKind(duel), 'forfeit')
+  assert.equal(pauseRestartKind({ ...tomb, ranked: false }), 'restart')
+  assert.equal(pauseRestartKind({ kind: 'campaign' }), 'restart')
+  assert.deepEqual(modeWithoutTicket(tomb, true), { ...tomb, ranked: false })
+  assert.deepEqual(modeWithoutTicket(duel, true), { ...duel, practice: true })
+  // Offline builds play the tomb on the device (its record stays local).
+  assert.equal(modeWithoutTicket(tomb, false), tomb)
+})
+
+test('end-screen buttons never cover the top HUD; the race bar stays out of the stat panels', async () => {
+  const { endButtonSlots, raceGeometry } = await import('../src/game/runFlow')
+  const screens = [
+    { w: 390, h: 844, ui: 0.62 }, // phone portrait
+    { w: 844, h: 390, ui: 0.63 }, // phone landscape
+    { w: 1280, h: 800, ui: 1.29 },
+    { w: 1170, h: 2532, ui: 1.86 }, // phone at dpr 3 (device pixels)
+  ]
+  for (const s of screens) {
+    const l = { ...s, hudTop: 96 * s.ui, safeLeft: 0, safeRight: 0, safeTop: 0 }
+    const panelH = Math.min(s.h * 0.62, 330 * s.ui)
+    const panelW = Math.min(s.w * 0.9, 560 * s.ui)
+    for (const slot of endButtonSlots(l, 2)) {
+      const top = slot.y - 23 * s.ui
+      const insidePanel = Math.abs(slot.x - s.w / 2) < panelW / 2 + slot.w / 2 && Math.abs(slot.y - s.h / 2) < panelH / 2 + 23 * s.ui
+      assert.ok(top >= l.hudTop - 0.5, `${s.w}x${s.h}: slot top ${top} under hud ${l.hudTop}`)
+      assert.ok(!insidePanel, `${s.w}x${s.h}: slot over the panel`)
+      assert.ok(slot.x - slot.w / 2 >= 0 && slot.x + slot.w / 2 <= s.w, `${s.w}x${s.h}: on screen`)
+    }
+    const r = raceGeometry(l)
+    const statW = Math.min(210 * s.ui, s.w * 0.3)
+    const statBottom = 7 + 10 * s.ui + 74 * s.ui
+    const right = r.x + r.w + 98 * s.ui
+    const overlapsStat = r.y < statBottom && (r.x < statW || right > s.w - statW)
+    assert.ok(!overlapsStat, `${s.w}x${s.h}: race bar over a stat panel`)
+    assert.ok(right <= s.w && r.x >= 0)
+  }
+})

@@ -1146,15 +1146,18 @@ export class Hud {
     offerContinue = false,
     stars = 0,
     coinsEarned = 0,
+    opts: { campaign?: boolean; noDouble?: boolean } = {},
   ): void {
     this.hideBoosterOffer()
     this.overlayScoreValue = score
     this.overlayCoinsValue = coinsEarned
+    const campaign = opts.campaign !== false
 
     // "Coin'i ikiye katla" yalnızca KAZANILAN bölümde ve gerçekten coin
     // varken anlamlı. Kaybetme ekranındaki "devam et" ile aynı yuvayı
     // paylaşıyorlar; ikisi asla birlikte çıkmıyor.
-    const offerDouble = kind === 'win' && coinsEarned > 0 && ads().rewardedAvailable()
+    // Online the offer waits for the server's payout (`offerDouble`).
+    const offerDouble = kind === 'win' && coinsEarned > 0 && !opts.noDouble && ads().rewardedAvailable()
     this.continueButton.container.setVisible(offerContinue)
     this.doubleButton.container.setVisible(offerDouble)
     this.doubleButton.setEnabled(true)
@@ -1183,8 +1186,9 @@ export class Hud {
     this.overlayTitle.setText(kind === 'lose' ? t('gameOver') : t('levelClear'))
     this.overlayTitle.setColor(kind === 'lose' ? PALETTE.red : PALETTE.gold)
     this.renderScoreLine()
+    // Event / practice runs have no campaign record line.
     this.overlayRecord.setText(
-      isRecord ? t('newRecord') : `${t('best')}: ${getBestScore().toLocaleString(getLocale())}`,
+      !campaign ? '' : isRecord ? t('newRecord') : `${t('best')}: ${getBestScore().toLocaleString(getLocale())}`,
     )
 
     this.vignette.setAlpha(0)
@@ -1264,6 +1268,17 @@ export class Hud {
    *   Reklam izlenmediyse `null` geç: düğme geri açılır, oyuncu tekrar
    *   deneyebilir (hiçbir şey kaybetmez).
    */
+  /** Online: the server verified the run and paid `coins` for it — now "×2" is offered. */
+  offerDouble(coins: number): void {
+    if (!this.overlay.visible || coins <= 0 || !ads().rewardedAvailable()) return
+    this.overlayCoinsValue = coins
+    this.renderScoreLine()
+    this.doubleButton.setLabel(`${t('doubleCoins')}  +${coins}`)
+    this.doubleButton.setEnabled(true)
+    this.doubleButton.container.setVisible(true)
+    if (!this.continueButton.container.visible) for (const c of this.actionRow) c.setY(this.actionRowOfferY)
+  }
+
   resolveDoubleCoins(total: number | null): void {
     if (total === null) {
       this.doubleButton.setEnabled(true)

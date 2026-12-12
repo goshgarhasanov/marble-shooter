@@ -273,7 +273,7 @@ export function renameProfile(name: string): void {
  * `levelScore` ile `score` AYRI olmak zorunda: koşu boyunca puan bölümler
  * arasında birikiyor, dolayısıyla her bölüm sonunda koşu toplamını toplam
  * puana eklemek üç bölüm oynayan oyuncunun toplamını katlıyordu. `totalScore`
- * bölümde KAZANILANI toplar, `bestScore` koşunun TAMAMINA bakar.
+ * bölümde KAZANILANI toplar; `bestScore` en iyi TEK BÖLÜM puanı (sunucuyla aynı).
  *
  * Cüzdan da burada besleniyor: yoldan toplanan paralar ve bölüm bitirme
  * ödülü tek yerden yazılsın diye. Ödüllü reklamla ikiye katlama, dönen
@@ -282,7 +282,7 @@ export function renameProfile(name: string): void {
 export function recordGame(run: {
   /** SADECE bu bölümde kazanılan puan. `totalScore`'a bu eklenir. */
   levelScore: number
-  /** Koşunun (bölümler boyunca biriken) toplam puanı. Rekor buna bakar. */
+  /** Koşunun (bölümler boyunca biriken) toplam puanı. */
   score: number
   cleared: boolean
   /** Oynanan bölüm numarası (1'den başlar). */
@@ -315,8 +315,11 @@ export function recordGame(run: {
   s.longestCombo = Math.max(s.longestCombo, safeInt(run.longestCombo))
   s.longestStreak = Math.max(s.longestStreak, safeInt(run.longestStreak))
 
-  const isRecord = run.score > s.bestScore
-  if (isRecord) s.bestScore = safeInt(run.score)
+  // The record is the best SINGLE-LEVEL score, exactly what the server keeps
+  // (a session total here made every sync drop the local best and "NEW
+  // RECORD" fire on almost every multi-level session).
+  const isRecord = safeInt(run.levelScore) > s.bestScore
+  if (isRecord) s.bestScore = safeInt(run.levelScore)
 
   const stars = starsFor(level, run.shotsFired, run.cleared)
   const firstThree = stars === 3 && getLevelStars(level) < 3
