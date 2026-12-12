@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "assets": "tsx scripts/icons.ts",
+    "fonts": "tsx scripts/subset-hieroglyphs.ts",
     "build": "npm run assets && tsc --noEmit && vite build",
     "build:crazygames": "VITE_TARGET=crazygames npm run build -- --outDir dist-crazygames",
     "build:poki": "VITE_TARGET=poki npm run build -- --outDir dist-poki",
@@ -14,6 +15,8 @@
     "preview": "vite preview",
     "pack": "npm run build && cd dist && zip -r -q ../marble-shooter-web.zip . && cd .. && echo \"marble-shooter-web.zip hazir ($(du -h marble-shooter-web.zip | cut -f1))\"",
     "test": "tsx --test test/*.test.ts",
+    "test:builds": "tsx --test test/builds/*.test.ts",
+    "test:smoke": "tsx scripts/smoke.ts",
     "size": "du -sh dist && du -ah dist | sort -rh | head -20",
     "api:dev": "tsx server/dev.ts",
     "build:server": "esbuild server/index.ts server/admin.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=dist-server --out-extension:.js=.mjs && esbuild server/replay/worker.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=dist-server/replayWorker.mjs",
@@ -26,7 +29,6 @@
     "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^11.3.0",
     "@fontsource/cinzel-decorative": "^5.3.1",
-    "@fontsource/noto-sans-egyptian-hieroglyphs": "^5.3.1",
     "fastify": "^5.12.8",
     "pg": "^8.23.1",
     "phaser": "^3.90.0",
@@ -34,6 +36,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
+    "@fontsource/noto-sans-egyptian-hieroglyphs": "^5.3.1",
     "@napi-rs/canvas": "^1.0.8",
     "@types/node": "^26.2.0",
     "@types/pg": "^8.23.1",

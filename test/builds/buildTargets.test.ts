@@ -22,7 +22,7 @@ for (const target of ['none', 'yandex', 'crazygames', 'poki', 'telegram']) {
     const prev = process.env.VITE_TARGET
     process.env.VITE_TARGET = target
     try {
-      await build({ root: join(import.meta.dirname, '..'), logLevel: 'silent', build: { outDir: out, emptyOutDir: true } })
+      await build({ root: join(import.meta.dirname, '..', '..'), logLevel: 'silent', build: { outDir: out, emptyOutDir: true } })
       const js = readdirSync(join(out, 'assets'))
         .filter((f) => f.endsWith('.js'))
         .map((f) => readFileSync(join(out, 'assets', f), 'utf8'))

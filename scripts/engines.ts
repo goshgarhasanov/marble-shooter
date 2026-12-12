@@ -6,15 +6,16 @@
  * Playwright's Chromium build and Firefox — then compares each hash with
  * Node's (= the server's). jsdom would prove nothing: it is Node's V8.
  *
- * Browsers are launched headless from their binaries (env CHROMIUM /
- * FIREFOX override the paths). Exit code 1 on any mismatch.
+ * Browsers are launched headless from their binaries (scripts/browsers.ts;
+ * env CHROMIUM / FIREFOX override the paths). Exit code 1 on any mismatch.
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { build } from 'esbuild'
+import { chromiumPath, firefoxPath, firefoxProfileRoot } from './browsers'
 import { decodeLog, fromBase64, replay, type SimParams } from '../src/core/sim'
 
 const golden = JSON.parse(readFileSync('test/replays/golden.json', 'utf8')) as {
@@ -22,31 +23,6 @@ const golden = JSON.parse(readFileSync('test/replays/golden.json', 'utf8')) as {
 }
 const node: Record<string, number> = {}
 for (const c of golden.cases) node[c.name] = replay(c.params, decodeLog(fromBase64(c.log))).summary.hash
-
-function chromiumPath(): string | null {
-  if (process.env.CHROMIUM) return process.env.CHROMIUM
-  const root = join(homedir(), '.cache/ms-playwright')
-  if (!existsSync(root)) return null
-  const dirs = readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort().reverse()
-  for (const d of dirs) {
-    for (const sub of ['chrome-linux64/chrome', 'chrome-linux/chrome']) {
-      const p = join(root, d, sub)
-      if (existsSync(p)) return p
-    }
-  }
-  return null
-}
-
-function firefoxPath(): string | null {
-  if (process.env.FIREFOX) return process.env.FIREFOX
-  for (const p of ['/usr/bin/firefox', '/usr/local/bin/firefox', '/snap/bin/firefox']) if (existsSync(p)) return p
-  return null
-}
-
-function firefoxProfileRoot(): string {
-  const snap = join(homedir(), 'snap/firefox/common')
-  return existsSync(snap) ? snap : tmpdir()
-}
 
 const bundle = await build({
   entryPoints: ['test/engines/entry.ts'],

@@ -1,0 +1,47 @@
+# Checks on every push and pull request: types, unit/server tests, the
+# cross-engine determinism check, every portal build, and a headless
+# browser smoke run of the real game.
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Unit and server tests
+        run: npm test
+
+      # Golden replays in Chrome and Firefox (both preinstalled on the runner).
+      - name: Cross-engine determinism
+        run: npm run test:engines
+
+      - name: Portal builds
+        run: npm run test:builds
+
+      # Boot, menu, level 1, shop, map, tomb in headless Chrome; no page
+      # errors, service worker registered.
+      - name: Browser smoke test
+        run: |
+          npm run assets
+          npm run test:smoke
