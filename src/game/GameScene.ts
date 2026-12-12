@@ -72,6 +72,7 @@ import { FONT } from './ui'
 import { buildScenery, sceneryTrack } from './scenery'
 import { fitBoard, screenTrack, toScreen, toSim, type ViewXf } from './simView'
 import { RunExtras, type RunMode } from './runModes'
+import { tombLevel } from '../core/tomb'
 
 /**
  * Hidden assist after repeated failures on the same level (dynamic
@@ -231,6 +232,8 @@ export class GameScene extends Phaser.Scene {
       this.levelNumber = 1
     }
     if (data?.level !== undefined) this.levelNumber = Phaser.Math.Clamp(data.level, 1, LEVEL_COUNT)
+    // The tomb's chamber is the day's, whatever the caller passed.
+    if (this.mode.kind === 'daily') this.levelNumber = tombLevel(this.mode.day)
     this.spec = levelSpec(this.levelNumber)
   }
 
@@ -258,6 +261,7 @@ export class GameScene extends Phaser.Scene {
     this.reduced = reducedMotion()
     this.extras?.destroy()
     this.extras = null
+    this.lastSent = null
 
     const l = layoutOf(this)
     this.layout = l
@@ -458,6 +462,7 @@ export class GameScene extends Phaser.Scene {
       onDoubleCoins: () => void this.watchAdAndDoubleCoins(),
       onAdBomb: () => void this.watchAdForBomb(),
     })
+    this.hud.adBombAllowed = this.sim.params.adBomb
     this.hud.setLevel(this.levelNumber)
     this.heroView = new HeroView(
       {
@@ -969,7 +974,7 @@ export class GameScene extends Phaser.Scene {
       this.hud.showOverlay(kind, this.score, isRecord, offerContinue, this.lastStars, this.lastCoinsEarned)
       if (kind === 'win') this.teaser.showWin(this.levelNumber, getLevelReached())
       else this.teaser.showNearMiss(this.currentNearMiss(), this.progressFraction())
-      if (kind === 'win') this.extras?.offerChallenge(this.ticket)
+      if (kind === 'win') this.extras?.offerChallenge(this.lastSent)
     }
     if (kind === 'win' && this.levelNumber === chapterLevels(chapterOf(this.levelNumber)).last) {
       this.time.delayedCall(900, () => showStory(this, this.layout, chapterOf(this.levelNumber), present))
@@ -1052,8 +1057,13 @@ export class GameScene extends Phaser.Scene {
     if (!this.ticket || !this.rec) return Promise.resolve(null)
     const ticket = this.ticket
     this.ticket = null
-    return net.finishRun(ticket, this.rec)
+    const sent = net.finishRun(ticket, this.rec)
+    this.lastSent = { runId: ticket.runId, sent }
+    return sent
   }
+
+  /** The last run sent to the server (a won one can become a duel link). */
+  private lastSent: { runId: string; sent: Promise<net.FinishResult | null> } | null = null
 
   /** "TEKRAR OYNA" on the level-end panel. */
   private async playAgain(): Promise<void> {

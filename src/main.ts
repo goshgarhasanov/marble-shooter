@@ -15,6 +15,7 @@ import { NameScene } from './game/NameScene'
 import { ProfileScene } from './game/ProfileScene'
 import { SettingsScene } from './game/SettingsScene'
 import { ShopScene } from './game/ShopScene'
+import { DuelScene, TombScene } from './game/TombScene'
 import { RS } from './game/dpr'
 import { initLocale } from './i18n'
 import { loadSettings } from './settings'
@@ -80,6 +81,8 @@ async function boot(): Promise<void> {
       SettingsScene,
       AboutScene,
       AccountScene,
+      TombScene,
+      DuelScene,
     ],
   })
 

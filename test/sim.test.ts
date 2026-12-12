@@ -191,3 +191,14 @@ test('simulation code uses only deterministic operations', () => {
   const chain = readFileSync('src/core/Chain.ts', 'utf8')
   assert.ok(!/Math\.(sin|cos|tan|atan2?|hypot|pow|exp|log)\b|[\w)\]]\s*\*\*\s*[\w(]/.test(chain))
 })
+
+test('the recorder keeps the same per-second score curve the server replay derives', () => {
+  for (const [level, skill] of [[3, HUMAN], [50, HUMAN]] as const) {
+    const params = defaultParams(level, 4242 + level)
+    params.hero = 'lion'
+    const { rec } = playLevel(params, skill, 1, 60 * 600)
+    const r = replay(params, rec.log())
+    assert.deepEqual(rec.timeline, r.timeline)
+    assert.ok(r.timeline.length > 3)
+  }
+})

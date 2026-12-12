@@ -18,6 +18,9 @@ export class Recorder {
   readonly records: LogRecord[] = []
   readonly checkpoints: number[] = []
   readonly aim: TraceSample[] = []
+  /** Level score each second of the current attempt (same rule as replay()). */
+  readonly timeline: number[] = []
+  private attempt = 0
   pausedMs = 0
   pauses = 0
   private lastAim: TraceSample | null = null
@@ -34,6 +37,11 @@ export class Recorder {
 
   step(): void {
     this.sim.step()
+    if (this.sim.attempt !== this.attempt) {
+      this.attempt = this.sim.attempt
+      this.timeline.length = 0
+    }
+    if ((this.sim.tick - this.sim.attemptStart) % 60 === 0) this.timeline.push(this.sim.levelScore)
     if (this.sim.tick % CHECKPOINT_EVERY === 0) this.checkpoints.push(this.sim.hash())
   }
 

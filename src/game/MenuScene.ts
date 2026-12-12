@@ -3,6 +3,8 @@ import { Audio } from '../audio'
 import { LEVEL_COUNT } from '../core'
 import { LOCALES, getLocale, setLocale, t } from '../i18n'
 import { claimableCount, dailyAvailable } from '../missions'
+import { tt } from '../i18n/tomb'
+import { takeDuelLink } from './TombScene'
 import { getBestScore, getGems, getLevelReached, getProfile, isGuest } from '../profile'
 import { coins } from '../wallet'
 import { layoutOf, onResize, type Layout } from './layout'
@@ -23,6 +25,8 @@ import {
 interface MenuEntry {
   label: string
   action: () => void
+  /** Drawn with the gilded main-action plaque (the Daily Tomb). */
+  premium?: boolean
 }
 
 export class MenuScene extends Phaser.Scene {
@@ -31,6 +35,12 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create(): void {
+    // A friend's duel link opens the duel intro first.
+    const duel = takeDuelLink()
+    if (duel) {
+      this.scene.start('duel', { id: duel })
+      return
+    }
     const l = layoutOf(this)
 
     createAllTextures(this)
@@ -59,6 +69,8 @@ export class MenuScene extends Phaser.Scene {
       })
     }
     entries.push({ label: t('play'), action: () => this.startGame() })
+    // Daily Tomb: the premium entry, right under the main action.
+    entries.push({ label: tt('tombTitle'), action: () => transitionTo(this, 'daily'), premium: true })
     entries.push({ label: t('levels'), action: () => transitionTo(this, 'levels') })
     // Badge: daily reward or finished missions waiting to be claimed.
     const pending = claimableCount() + (dailyAvailable() ? 1 : 0)
@@ -204,7 +216,7 @@ export class MenuScene extends Phaser.Scene {
       row.forEach((entry, c) => {
         const h = Math.min((r === 0 ? 70 : 54) * l.ui, gap * 0.86)
         const btn = plaqueButton(this, x0 + c * (w + colGap), y, w, h, entry.label, entry.action, {
-          hero: r === 0,
+          hero: r === 0 || entry.premium === true,
           fontSize: Math.round((r === 0 ? 30 : 19) * l.ui),
         })
         // Derinlik 10: süzülen mermerler (derinlik 1) düğmelerin ÜSTÜNE

@@ -138,6 +138,8 @@ export class Hud {
   private readonly starGlyphs: Phaser.GameObjects.Text[]
   /** Bölüm başı "reklam izle, bombayla başla" teklifi. */
   private readonly boosterButton: ButtonHandle
+  /** Ranked modes pin `adBomb: false`: no rewarded-bomb offer there. */
+  adBombAllowed = true
 
   /** Puan satırının sonundaki coin simgesi — metin genişliğine göre kayar. */
   private readonly overlayCoinIcon: Phaser.GameObjects.Image
@@ -720,7 +722,7 @@ export class Hud {
    * GameScene `hideBoosterOffer` ile kapatabilir.
    */
   showBoosterOffer(): void {
-    if (this.overlay.visible) return
+    if (this.overlay.visible || !this.adBombAllowed) return
     const c = this.boosterButton.container
     if (c.visible) return
 

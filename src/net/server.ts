@@ -267,7 +267,7 @@ export interface RunRequest {
   level: number
   /** Booster ids consumed locally for this run. */
   boosters: string[]
-  mode: { kind: string }
+  mode: { kind: 'campaign' } | { kind: 'daily'; ranked: boolean } | { kind: 'duel'; duelId: string; practice?: boolean }
   squash32: number
   lives: number
   scoreBefore: number
@@ -286,9 +286,61 @@ export interface RunTicket {
 
 export interface FinishResult {
   accepted: boolean
+  verified?: boolean
+  desync?: boolean
+  result?: { cleared: boolean; levelScore: number; shots: number; hash: number }
   stars?: number
   coinsEarned?: number
+  /** Ranked tomb: the day's rank and the reward-row step paid. */
+  tomb?: { day: string; score: number; cleared: boolean; rank: number; reward: { coins: number; gems: number } }
+  /** Duel: both scores. */
+  duel?: { duelId: string; you: number; them: number; won: boolean } | null
   [k: string]: unknown
+}
+
+// ------------------------------------------------------------ Daily Tomb & duels
+
+export interface TombInfo {
+  day: string
+  number: number
+  level: number
+  hero: string
+  heroLevel: number
+  seed: number
+  reward: { coins: number; gems: number }
+  me: { status: 'open' | 'done' | 'void'; score: number; cleared: boolean; timeline: number[]; rank: number | null } | null
+  players: number
+  top: Array<{ name: string; score: number; cleared: boolean; badge: string | null }>
+  row: { steps: number; rewards: Array<{ coins: number; gems: number }> }
+  tomorrow: { day: string; number: number; level: number; reward: { coins: number; gems: number } }
+}
+
+/** Today's tomb from the server (null offline or on failure). */
+export function getTomb(): Promise<TombInfo | null> {
+  return call<TombInfo>('GET', '/tomb', undefined, { sync: false })
+}
+
+export interface DuelInfo {
+  duelId: string
+  level: number
+  own: boolean
+  challenger: { name: string; score: number; cleared: boolean; timeline: number[] }
+  ghost: { params: SimParams; log: string }
+  me: { status: string; score: number; cleared: boolean } | null
+}
+
+/** A duel by id: the info, or why not ('gone' when missing or expired, 'offline'). */
+export async function getDuel(id: string): Promise<DuelInfo | 'gone' | 'offline'> {
+  if (!SERVER_MODE) return 'offline'
+  const r = await call<DuelInfo>('GET', `/duels/${encodeURIComponent(id)}`, undefined, { sync: false })
+  return r && typeof r.duelId === 'string' ? r : 'gone'
+}
+
+/** Turns a finished campaign run into a duel link id. */
+export async function createDuel(runId: string): Promise<string | null> {
+  if (!SERVER_MODE) return null
+  const r = await call<{ duelId: string }>('POST', '/duels', { runId }, { sync: false })
+  return typeof r?.duelId === 'string' ? r.duelId : null
 }
 
 /**
@@ -298,17 +350,27 @@ export interface FinishResult {
  */
 export async function openRun(req: RunRequest): Promise<RunTicket | null> {
   if (!SERVER_MODE) return null
-  const r = await call<{ runId: string; seed: number; simVersion: number; params: SimParams }>('POST', '/runs', {
-    level: req.level,
-    boosters: req.boosters,
-    squash32: req.squash32,
-    lives: req.lives,
-    scoreBefore: req.scoreBefore,
-    nextLifeAt: req.nextLifeAt,
-  })
+  const mode = req.mode
+  // Practice runs (tomb practice, a duel replayed for fun) are never sent.
+  if ((mode.kind === 'daily' && !mode.ranked) || (mode.kind === 'duel' && mode.practice)) return null
+  const body =
+    mode.kind === 'daily'
+      ? { level: req.level, mode: 'tomb', squash32: req.squash32 }
+      : mode.kind === 'duel'
+        ? { level: req.level, mode: 'duel', duelId: mode.duelId, squash32: req.squash32 }
+        : {
+            level: req.level,
+            boosters: req.boosters,
+            squash32: req.squash32,
+            lives: req.lives,
+            scoreBefore: req.scoreBefore,
+            nextLifeAt: req.nextLifeAt,
+          }
+  const r = await call<{ runId: string; seed: number; simVersion: number; params: SimParams }>('POST', '/runs', body)
   if (!r || typeof r.runId !== 'string' || !r.params || typeof r.params !== 'object') return null
   // A server on another simulation build could not replay this client's run.
-  if (r.simVersion !== SIM_VERSION || r.params.level !== req.level) return null
+  if (r.simVersion !== SIM_VERSION) return null
+  if (mode.kind === 'campaign' && r.params.level !== req.level) return null
   return { runId: r.runId, params: r.params, openedAt: performance.now() }
 }
 
