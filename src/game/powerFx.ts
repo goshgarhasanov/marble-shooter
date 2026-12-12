@@ -268,7 +268,7 @@ export class PowerFx {
   }
 
   /** A soft full-screen wash of colour through the juice layer. */
-  private flash(color: number, _ms = 180, peak = 0.3): void {
+  private flash(color: number, _ms = 180, peak = 0.14): void {
     if (this.layer) return
     emitJuice(this.scene, { type: 'power', color, trauma: 0, flash: peak })
   }
