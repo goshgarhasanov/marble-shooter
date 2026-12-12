@@ -1508,7 +1508,9 @@ export class GameScene extends Phaser.Scene {
   private syncHud(): void {
     const sim = this.sim
     const v = { score: sim.score, meter: sim.meter, lives: sim.lives, balls: sim.chain.ballCount }
-    if (v.score !== this.shown.score) this.hud.setScore(v.score)
+    // A fresh HUD (a rebuild after rotation) shows the score as it is: no
+    // count-up from 0 that the end panel's frozen tweens would leave halfway.
+    if (v.score !== this.shown.score) this.hud.setScore(v.score, this.shown.score < 0 && this.keepReason === 'resize')
     if (v.meter !== this.shown.meter) this.hud.setMeter(v.meter)
     if (v.lives !== this.shown.lives) this.hud.setLives(v.lives)
     if (v.balls !== this.shown.balls) this.hud.setBallsLeft(v.balls)

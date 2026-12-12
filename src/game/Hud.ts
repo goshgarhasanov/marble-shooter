@@ -825,7 +825,7 @@ export class Hud {
    * kazancın büyüklüğünü hissettiren şey bu. Büyük artışta sayı daha sert
    * "pop" yapar: kaç puan geldiği rakamı okumadan önce hissedilir.
    */
-  setScore(value: number): void {
+  setScore(value: number, instant = false): void {
     const gain = value - this.targetScore
     this.targetScore = value
 
@@ -838,7 +838,7 @@ export class Hud {
       this.scoreValue.setText(n.toLocaleString(getLocale()))
     }
 
-    if (this.reduced) {
+    if (this.reduced || instant) {
       write(value)
     } else {
       this.scoreTween = this.scene.tweens.addCounter({
