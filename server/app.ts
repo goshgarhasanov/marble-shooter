@@ -23,7 +23,11 @@ import { BALANCE, CATALOG, CHAPTER_COUNT, FULL_CATALOG, LEVEL_COUNT, chapterComp
 import { ALL_DONE_BONUS, advance, dailyReward, missionsFor, type MissionDef } from '../src/core/missions'
 import { newlyUnlocked, type Achievement } from '../src/core/achievements'
 import type { Db, Queryable } from './db'
-import { validateRun } from './validate'
+import type { SimParams } from '../src/core/sim'
+import { SIM_VERSION, LOG_LIMITS, fromBase64 } from '../src/core/sim'
+import { campaignParams, SESSION_WINDOW_MS, type PastRun } from './runParams'
+import { ReplayPool, type Replayer } from './replay/pool'
+import { judge, submissionOf } from './verify'
 import { heroCoinReward, heroPower } from '../src/core/powers'
 
 export interface Config {
@@ -42,6 +46,10 @@ export interface Config {
   now?: () => Date
   /** Mystery-chest dice override for tests; crypto-backed by default. */
   random?: () => number
+  /** Run seed override for tests (reproducible bot runs); CSPRNG by default. */
+  seed?: () => number
+  /** Run replayer (worker pool by default; tests may inject one). */
+  replayer?: Replayer
 }
 
 const COOKIE = 'ms_sid'
@@ -140,22 +148,29 @@ const dayOf = (d: Date): string => d.toISOString().slice(0, 10)
 
 const levelSchema = z.number().int().min(1).max(LEVEL_COUNT)
 const runStartSchema = z
-  .object({ level: levelSchema, boosters: z.array(z.enum(BOOSTER_IDS as [string, ...string[]])).max(3).default([]) })
+  .object({
+    level: levelSchema,
+    boosters: z.array(z.enum(BOOSTER_IDS as [string, ...string[]])).max(3).default([]),
+    // Session values the client carries between levels (bounded by the server).
+    squash32: z.number().int().min(16).max(61).optional(),
+    lives: z.number().int().min(0).max(99).optional(),
+    scoreBefore: z.number().int().min(0).max(100_000_000).optional(),
+    nextLifeAt: z.number().int().min(0).max(100_000_000).optional(),
+  })
   .strict()
-const count = z.number().int().min(0).max(1_000_000)
+/** base64 of at most `bytes` bytes. */
+const b64 = (bytes: number) =>
+  z
+    .string()
+    .max(Math.ceil(bytes / 3) * 4)
+    .regex(/^[A-Za-z0-9+/]*={0,2}$/)
 const runFinishSchema = z
   .object({
-    cleared: z.boolean(),
-    levelScore: z.number().int().min(0).max(100_000_000),
-    shots: count,
-    ballsPopped: count,
-    longestCombo: count,
-    longestStreak: count,
-    powerUpsUsed: count,
-    coinsCollected: count,
-    gapShots: count,
-    heroPowers: count.optional(),
-    durationMs: z.number().int().min(0).max(RUN_MAX_HOURS * 3_600_000),
+    simVersion: z.number().int().min(1).max(1000),
+    log: b64(LOG_LIMITS.maxBytes),
+    trace: b64(LOG_LIMITS.maxTraceBytes).optional(),
+    /** Wall-clock ms the client spent paused or hidden (slow-motion check; claimed). */
+    pausedMs: z.number().int().min(0).max(RUN_MAX_HOURS * 3_600_000).default(0),
   })
   .strict()
 const loginSchema = z.object({ id: z.string().max(20), code: z.string().max(32) }).strict()
@@ -203,6 +218,7 @@ const limit = (max: number, timeWindow: string, keyGenerator = accountKey) => ({
 export async function buildApp(db: Db, config: Config): Promise<FastifyInstance> {
   const now = config.now ?? (() => new Date())
   const random = config.random ?? cryptoRandom
+  const replayer = config.replayer ?? new ReplayPool()
   const app = Fastify({
     logger: config.logger
       ? { redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'] }
@@ -455,6 +471,25 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     return { profile: await profile(db, user.id) }
   })
 
+  /** This session's finished campaign runs, newest first (assist, win streak). */
+  async function recentRuns(q: Queryable, userId: string): Promise<PastRun[]> {
+    const { rows } = await q.query<{ level: number; result: { cleared?: boolean; lives?: number; attempts?: number } | null }>(
+      `SELECT level, result FROM runs
+       WHERE user_id = $1 AND status = 'done' AND finished_at > $2 AND params IS NOT NULL
+       ORDER BY finished_at DESC LIMIT 40`,
+      [userId, new Date(now().getTime() - SESSION_WINDOW_MS)],
+    )
+    return rows.map((r) => ({
+      level: r.level,
+      cleared: r.result?.cleared === true,
+      fails: Math.max(0, (r.result?.attempts ?? 1) - (r.result?.cleared ? 1 : 0)),
+    }))
+  }
+
+  /**
+   * Opens a run: the server picks the seed and the full simulation input
+   * and keeps them. The client plays exactly this and sends its inputs back.
+   */
   app.post('/api/runs', limit(40, '1 minute'), async (req) => {
     const session = await requireUser(req)
     const body = runStartSchema.parse(req.body ?? {})
@@ -476,50 +511,113 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
         )
         if (rows.length) granted.push(id)
       }
-      const seed = randomInt(0, 2 ** 31 - 1)
+      const seed = config.seed ? config.seed() >>> 0 : randomInt(0, 2 ** 31 - 1)
+      const params = campaignParams({
+        level: body.level,
+        seed,
+        userId: user.id,
+        boosters: granted,
+        equipped: user.equipped_skin,
+        session: body,
+        recent: await recentRuns(q, user.id),
+      })
       const { rows } = await q.query<{ id: string }>(
-        'INSERT INTO runs (user_id, level, seed, boosters, started_at, hero) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
-        [user.id, body.level, seed, granted, now(), user.equipped_skin?.startsWith('char_') ? user.equipped_skin : null],
+        `INSERT INTO runs (user_id, level, seed, boosters, started_at, sim_version, params, hero)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [user.id, body.level, seed, granted, now(), SIM_VERSION, JSON.stringify(params), params.hero],
       )
-      return { runId: rows[0].id, seed, boosters: granted }
+      return { runId: rows[0].id, seed, simVersion: SIM_VERSION, params, boosters: granted }
     })
   })
 
-  app.post('/api/runs/:id/finish', limit(40, '1 minute'), async (req) => {
+  /**
+   * Closes a run by REPLAYING its input log. The reward is computed from
+   * the server's own simulation; nothing the client claims is paid.
+   */
+  app.post('/api/runs/:id/finish', { ...limit(40, '1 minute'), bodyLimit: 160 * 1024 }, async (req) => {
     const session = await requireUser(req)
     const { id } = uuidParam.parse(req.params)
-    const sub = runFinishSchema.parse(req.body)
+    const sub0 = runFinishSchema.parse(req.body)
+    const arrived = now()
+
+    const found = await db.query<{ level: number; started_at: Date; sim_version: number | null; params: SimParams | null }>(
+      "SELECT level, started_at, sim_version, params FROM runs WHERE id = $1 AND user_id = $2 AND status = 'open'",
+      [id, session.id],
+    )
+    const ticket = found.rows[0]
+    if (!ticket) throw new HttpError(409, 'run_not_open')
+    const wallMs = arrived.getTime() - new Date(ticket.started_at).getTime()
+    if (wallMs > RUN_MAX_HOURS * 3600_000) throw new HttpError(409, 'run_expired')
+    // Tickets from before the replay protocol, or for another simulation build.
+    if (!ticket.params || ticket.sim_version !== SIM_VERSION || sub0.simVersion !== ticket.sim_version) {
+      await db.query("UPDATE runs SET status = 'rejected', flags = $2 WHERE id = $1 AND status = 'open'", [id, ['sim_version']])
+      throw new HttpError(409, 'update_required')
+    }
+
+    let log: Uint8Array
+    let trace: Uint8Array | undefined
+    try {
+      log = fromBase64(sub0.log)
+      trace = sub0.trace ? fromBase64(sub0.trace) : undefined
+    } catch {
+      throw new HttpError(400, 'bad_request')
+    }
+    const outcome = await replayer.run({
+      params: ticket.params,
+      simVersion: ticket.sim_version,
+      log,
+      trace,
+      maxTicks: Math.min(LOG_LIMITS.maxTicks, Math.ceil((wallMs / 1000) * 60 * 1.1) + 600),
+    })
+    const verdict = judge(ticket.level, outcome, wallMs, sub0.pausedMs, ticket.params.hero ?? null)
 
     return db.tx(async (q) => {
       const user = await lockUser(q, session.id)
-      // Single use: only an OPEN ticket of THIS user can be closed, exactly once.
-      const { rows } = await q.query<{ level: number; started_at: Date; hero: string | null }>(
-        `UPDATE runs SET status = 'done', finished_at = $3, result = $4
-         WHERE id = $1 AND user_id = $2 AND status = 'open' RETURNING level, started_at, hero`,
-        [id, user.id, now(), JSON.stringify(sub)],
+      const summary = verdict.summary
+      const result = summary ? { ...submissionOf(summary), attempts: summary.attempts, lives: summary.lives, ticks: summary.ticks } : null
+      // Single use: only an OPEN ticket of THIS user can be closed, exactly once
+      // (two parallel finishes may both replay; only one gets here first).
+      const { rows } = await q.query<{ level: number; started_at: Date }>(
+        `UPDATE runs SET status = $5, finished_at = $3, result = $4, flags = $6
+         WHERE id = $1 AND user_id = $2 AND status = 'open' RETURNING level, started_at`,
+        [id, user.id, arrived, JSON.stringify(result), verdict.status === 'paid' ? 'done' : 'rejected', verdict.flags],
       )
       const run = rows[0]
       if (!run) throw new HttpError(409, 'run_not_open')
+      await q.query(
+        `INSERT INTO replays (run_id, sim_version, log, trace, server_hash, client_hash, desync, sim_ticks, wall_ms)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          id,
+          ticket.sim_version,
+          Buffer.from(log),
+          trace ? Buffer.from(trace) : null,
+          summary?.hash ?? 0,
+          outcome.ok ? outcome.claimedHash : 0,
+          verdict.desync,
+          outcome.ok ? outcome.endTick : 0,
+          Math.min(wallMs, 2 ** 31 - 1),
+        ],
+      )
+      if (verdict.desync) req.log.warn({ user: user.id, run: id }, 'replay desync (paid from the server result)')
+      if (verdict.flags.length) req.log.info({ user: user.id, run: id, flags: verdict.flags }, 'run flags')
 
-      const seconds = (now().getTime() - new Date(run.started_at).getTime()) / 1000
-      if (seconds > RUN_MAX_HOURS * 3600) throw new HttpError(409, 'run_expired')
-
-      const power = heroPower(run.hero)
-      const verdict = validateRun(run.level, sub, seconds, power)
-      if (!verdict.ok) {
-        await q.query("UPDATE runs SET status = 'rejected', flags = $2 WHERE id = $1", [id, verdict.reasons])
-        await q.query('UPDATE users SET suspicion = suspicion + 1 WHERE id = $1', [user.id])
-        req.log.warn({ user: user.id, run: id, reasons: verdict.reasons }, 'run rejected')
+      if (verdict.status === 'rejected' || !summary) {
+        if (verdict.suspicious) await q.query('UPDATE users SET suspicion = suspicion + 1 WHERE id = $1', [user.id])
+        req.log.warn({ user: user.id, run: id, flags: verdict.flags }, 'run rejected')
         return { accepted: false, profile: await profile(q, user.id) }
       }
+      const sub = submissionOf(summary)
+      const seconds = summary.ticks / 60
 
       // --- Rewards, computed here from the validated counters.
       const level = run.level
       const stars = starsFor(level, sub.shots, sub.cleared)
       const { coinPerPickup, clearBase, clearPerLevel } = BALANCE.economy
+      // Pickpocket: +25% level coins when the power was used (replayed casts).
       const rawCoins = heroCoinReward(
         sub.coinsCollected * coinPerPickup + (sub.cleared ? clearBase + clearPerLevel * level : 0),
-        power,
+        heroPower(ticket.params?.hero ?? null),
         sub.heroPowers ?? 0,
       )
       const today = await q.query<{ sum: string | null }>(
@@ -607,6 +705,9 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
 
       return {
         accepted: true,
+        verified: true,
+        desync: verdict.desync,
+        result: { cleared: sub.cleared, levelScore: sub.levelScore, shots: sub.shots, hash: summary.hash },
         stars,
         coinsEarned,
         gemsEarned: gemTotal,
@@ -855,6 +956,9 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
   })
 
   app.get('/api/health', async () => ({ ok: true }))
+
+  // A pool we created is ours to stop; an injected one belongs to the caller.
+  if (!config.replayer) app.addHook('onClose', async () => replayer.close())
 
   return app
 }

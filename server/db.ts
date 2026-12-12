@@ -85,6 +85,9 @@ CREATE TABLE IF NOT EXISTS runs (
   doubled     boolean NOT NULL DEFAULT false,
   flags       text[] NOT NULL DEFAULT '{}'
 );
+-- v0.12: deterministic replay. The ticket stores the exact simulation input.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS sim_version integer;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS params jsonb;
 CREATE INDEX IF NOT EXISTS runs_user_status ON runs(user_id, status);
 -- At most one live ticket per account, enforced by the database itself.
 CREATE UNIQUE INDEX IF NOT EXISTS runs_one_open ON runs(user_id) WHERE status = 'open';
@@ -154,6 +157,22 @@ CREATE TABLE IF NOT EXISTS admin_log (
   user_id    uuid REFERENCES users(id) ON DELETE SET NULL,
   action     text NOT NULL,
   detail     jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+
+-- Input logs of finished runs, replayed by the server (ghosts, audits, heuristics).
+CREATE TABLE IF NOT EXISTS replays (
+  run_id       uuid PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  sim_version  integer NOT NULL,
+  log          bytea NOT NULL,
+  trace        bytea,
+  server_hash  bigint NOT NULL,
+  client_hash  bigint NOT NULL,
+  desync       boolean NOT NULL DEFAULT false,
+  sim_ticks    integer NOT NULL,
+  wall_ms      integer NOT NULL,
+  suspicion    integer NOT NULL DEFAULT 0,
+  signals      jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at   timestamptz NOT NULL DEFAULT now()
 );
 
 -- Daily caps for actions the server cannot verify (rewarded ads).

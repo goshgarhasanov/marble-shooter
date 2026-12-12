@@ -2,14 +2,15 @@
  * Red-team suite for the API: every test is a cheat or attack attempt that
  * must fail, run against real Postgres (PGlite) through the real HTTP stack.
  */
-import { before, beforeEach, describe, test } from 'node:test'
+import { after, before, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { PGlite } from '@electric-sql/pglite'
 import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../server/app'
 import { migrate, type Db, type Queryable } from '../server/db'
-import { feedSeconds, maxCoins } from '../server/validate'
-import { BALANCE, FULL_CATALOG, MECHANIC_INTRO, RULES, chestOf, fallbackGems, itemById, levelSpec } from '../src/core'
+import { BALANCE, FULL_CATALOG, MECHANIC_INTRO, RULES, chestOf, levelSpec, fallbackGems, itemById, starsFor } from '../src/core'
+import { LOG_LIMITS, SIM_VERSION, encodeLog, toBase64, type RunLog, type SimParams } from '../src/core/sim'
+import { HUMAN, PERFECT, playLevel as botPlay, type BotSkill } from '../scripts/simBot'
 
 const ORIGIN = 'https://marble.test'
 
@@ -30,6 +31,8 @@ let app: FastifyInstance
 let clock = new Date('2026-12-09T10:00:00Z')
 /** Chest dice; tests may pin it. Reset to Math.random before each test. */
 let dice: () => number = Math.random
+/** Run seeds: fixed per test so bot runs are reproducible. */
+let nextSeed = 1000
 const advance = (seconds: number): void => {
   clock = new Date(clock.getTime() + seconds * 1000)
 }
@@ -38,13 +41,18 @@ before(async () => {
   pg = new PGlite()
   db = pgliteDb(pg)
   await migrate(db)
-  app = await buildApp(db, { origin: ORIGIN, secureCookies: true, trustProxy: true, logger: false, now: () => clock, random: () => dice() })
+  app = await buildApp(db, { origin: ORIGIN, secureCookies: true, trustProxy: true, logger: false, now: () => clock, random: () => dice(), seed: () => nextSeed++ })
+})
+
+after(async () => {
+  await app.close()
 })
 
 beforeEach(async () => {
   await pg.exec('TRUNCATE users CASCADE')
   clock = new Date('2026-12-09T10:00:00Z')
   dice = Math.random
+  nextSeed = 1000
 })
 
 // ------------------------------------------------------------ helpers
@@ -90,53 +98,69 @@ const coins = async (): Promise<number> => (await pg.query<{ coins: number }>('S
 const setCoins = (n: number) => pg.query('UPDATE users SET coins = $1', [n])
 const setReached = (n: number) => pg.query('UPDATE users SET level_reached = $1', [n])
 
-/** A plausible honest result for `level` after `seconds` of play. */
-function honest(level: number, seconds: number, over: Record<string, unknown> = {}) {
-  const spec = levelSpec(level)
-  return {
-    cleared: true,
-    levelScore: spec.meterTarget,
-    shots: 40,
-    ballsPopped: spec.balls,
-    longestCombo: 3,
-    longestStreak: 6,
-    powerUpsUsed: 1,
-    coinsCollected: Math.min(1, maxCoins(seconds)),
-    gapShots: 1,
-    durationMs: Math.round(seconds * 1000) - 500,
-    ...over,
-  }
+/** A bot's honest input log for the ticket's parameters. */
+function botLog(params: SimParams, skill: BotSkill = PERFECT, botSeed = 7): RunLog {
+  return botPlay(params, skill, botSeed, LOG_LIMITS.maxTicks).rec.log()
 }
 
-async function playLevel(p: ReturnType<typeof client>, level: number, seconds: number, over: Record<string, unknown> = {}) {
+/** The finish request for a log. */
+function finishBody(log: RunLog, extra: Record<string, unknown> = {}) {
+  return { simVersion: SIM_VERSION, log: toBase64(encodeLog(log)), ...extra }
+}
+
+/** A short, valid log (a few idle ticks): enough to exercise the route. */
+const idleLog = (): RunLog => ({ simVersion: SIM_VERSION, endTick: 60, finalHash: 0, records: [], checkpoints: [] })
+
+interface PlayOpts {
+  skill?: BotSkill
+  /** Wall seconds between start and finish; default: the log's own length + 5 s. */
+  seconds?: number
+  /** Tamper with the log before sending. */
+  mutate?: (log: RunLog, params: SimParams) => RunLog
+  /** Extra / replaced fields in the finish body. */
+  body?: Record<string, unknown>
+}
+
+/** Start a run, let the bot play the server's parameters, finish it. */
+async function playLevel(p: ReturnType<typeof client>, level: number, opts: PlayOpts = {}) {
   const start = await p.call('POST', '/api/runs', { level })
   assert.equal(start.status, 200, JSON.stringify(start.body))
-  advance(seconds)
-  return p.call('POST', `/api/runs/${start.body.runId}/finish`, honest(level, seconds, over))
+  const params = start.body.params as SimParams
+  let log = botLog(params, opts.skill)
+  if (opts.mutate) log = opts.mutate(log, params)
+  advance(opts.seconds ?? Math.ceil(log.endTick / 60) + 5)
+  const res = await p.call('POST', `/api/runs/${start.body.runId}/finish`, { ...finishBody(log), ...opts.body })
+  return Object.assign(res, { runId: start.body.runId as string, log })
 }
+
+const suspicion = async (): Promise<number> => (await pg.query<{ suspicion: number }>('SELECT suspicion FROM users LIMIT 1')).rows[0].suspicion
+const runFlags = async (id: string): Promise<string[]> => (await pg.query<{ flags: string[] }>('SELECT flags FROM runs WHERE id = $1', [id])).rows[0].flags
 
 // ------------------------------------------------------------ tests
 
 describe('honest play still works', () => {
   test('clear level 1, coins and progress granted by the server', async () => {
     const p = await newPlayer()
-    const res = await playLevel(p, 1, 60)
+    const res = await playLevel(p, 1)
     assert.equal(res.status, 200)
     assert.equal(res.body.accepted, true)
+    assert.equal(res.body.verified, true)
+    assert.equal(res.body.desync, false)
     assert.equal(res.body.profile.levelReached, 2)
-    const { clearBase, clearPerLevel, coinPerPickup } = BALANCE.economy
-    assert.ok(res.body.profile.coins >= clearBase + clearPerLevel + coinPerPickup)
+    const { clearBase, clearPerLevel } = BALANCE.economy
+    assert.ok(res.body.profile.coins >= clearBase + clearPerLevel)
   })
 
-  test('fastest honest clear across the game is accepted', async () => {
-    // Boss levels (every 10th) have their own test below.
-    for (const level of [1, 11, 21, 51, 75, 99]) {
+  test('replayed bot clears across the game (boss, twin, timer, shots) are paid', async () => {
+    for (const level of [1, 10, 11, 21, 40, 51, 75, 99, 100]) {
       await pg.exec('TRUNCATE users CASCADE')
       const p = await newPlayer()
       await setReached(level)
-      // Meter-filled clear: no feed-time requirement, needs only a short time.
-      const res = await playLevel(p, level, 30)
+      const res = await playLevel(p, level)
       assert.equal(res.body.accepted, true, `level ${level}`)
+      assert.equal(res.body.desync, false, `level ${level}`)
+      assert.equal(res.body.result.cleared, true, `level ${level}`)
+      assert.equal(await suspicion(), 0)
     }
   })
 })
@@ -205,19 +229,35 @@ describe('input attacks', () => {
     const p = await newPlayer()
     const start = await p.call('POST', '/api/runs', { level: 1 })
     advance(60)
-    const res = await p.call('POST', `/api/runs/${start.body.runId}/finish`, { ...honest(1, 60), coins: 99999 })
+    const res = await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog(), { coins: 99999 }))
     assert.equal(res.status, 400)
+    // The old counter protocol is gone: claimed scores are not even accepted.
+    const old = await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog(), { levelScore: 99999, cleared: true }))
+    assert.equal(old.status, 400)
     const res2 = await p.call('POST', '/api/runs', { level: 1, coins: 5 })
     assert.equal(res2.status, 400)
   })
 
   test('negative, fractional, huge and wrong-typed numbers are rejected', async () => {
     const p = await newPlayer()
-    for (const bad of [{ shots: -1 }, { shots: 1.5 }, { levelScore: 1e12 }, { shots: '10' }, { shots: null }, { cleared: 'yes' }]) {
+    const bads = [
+      { simVersion: -1 },
+      { simVersion: 1.5 },
+      { simVersion: '1' },
+      { simVersion: null },
+      { log: 12 },
+      { log: '<script>' },
+      { pausedMs: -5 },
+      { trace: 'a'.repeat(70_000) },
+    ]
+    for (const bad of bads) {
       const start = await p.call('POST', '/api/runs', { level: 1 })
       advance(60)
-      const res = await p.call('POST', `/api/runs/${start.body.runId}/finish`, { ...honest(1, 60), ...bad })
-      assert.equal(res.status, 400, JSON.stringify(bad))
+      const res = await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog(), bad))
+      assert.equal(res.status, 400, JSON.stringify(bad).slice(0, 80))
+    }
+    for (const bad of [{ lives: -1 }, { squash32: 3 }, { scoreBefore: 1.5 }]) {
+      assert.equal((await p.call('POST', '/api/runs', { level: 1, ...bad })).status, 400, JSON.stringify(bad))
     }
   })
 
@@ -226,7 +266,7 @@ describe('input attacks', () => {
     const evil = "x'); DROP TABLE users; --"
     assert.equal((await p.call('POST', '/api/shop/buy', { itemId: evil })).status, 404)
     assert.equal((await p.call('PUT', '/api/me/name', { name: evil })).status, 400)
-    assert.equal((await p.call('POST', `/api/runs/${encodeURIComponent(evil)}/finish`, honest(1, 60))).status, 400)
+    assert.equal((await p.call('POST', `/api/runs/${encodeURIComponent(evil)}/finish`, finishBody(idleLog()))).status, 400)
     assert.equal((await p.call('GET', `/api/leaderboard/${encodeURIComponent('1 OR 1=1')}`)).status, 400)
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM users')).rows.length, 1)
   })
@@ -275,8 +315,8 @@ describe('progress cheats', () => {
     const p = await newPlayer()
     const start = await p.call('POST', '/api/runs', { level: 1 })
     advance(60)
-    const a = await p.call('POST', `/api/runs/${start.body.runId}/finish`, honest(1, 60))
-    const b = await p.call('POST', `/api/runs/${start.body.runId}/finish`, honest(1, 60))
+    const a = await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog()))
+    const b = await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog()))
     assert.equal(a.status, 200)
     assert.equal(b.status, 409)
   })
@@ -286,7 +326,7 @@ describe('progress cheats', () => {
     const start = await victim.call('POST', '/api/runs', { level: 1 })
     const thief = await newPlayer()
     advance(60)
-    const res = await thief.call('POST', `/api/runs/${start.body.runId}/finish`, honest(1, 60))
+    const res = await thief.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog()))
     assert.equal(res.status, 409)
   })
 
@@ -295,7 +335,7 @@ describe('progress cheats', () => {
     const first = await p.call('POST', '/api/runs', { level: 1 })
     await p.call('POST', '/api/runs', { level: 1 })
     advance(60)
-    const res = await p.call('POST', `/api/runs/${first.body.runId}/finish`, honest(1, 60))
+    const res = await p.call('POST', `/api/runs/${first.body.runId}/finish`, finishBody(idleLog()))
     assert.equal(res.status, 409)
   })
 
@@ -306,108 +346,182 @@ describe('progress cheats', () => {
     assert.equal(open.rows[0].n, 1)
   })
 
-  test('instant clear is rejected and raises suspicion', async () => {
+  test('a log claiming more play than the ticket has existed is rejected (precomputed run)', async () => {
     const p = await newPlayer()
-    const res = await playLevel(p, 1, 2)
+    // At least 20 s of simulated play (a lucky seed can clear level 1 in under a second).
+    const res = await playLevel(p, 1, { seconds: 2, mutate: (log) => ({ ...log, endTick: Math.max(log.endTick, 1200) }) })
     assert.equal(res.body.accepted, false)
     assert.equal(res.body.profile.levelReached, 1)
-    const s = await pg.query<{ suspicion: number }>('SELECT suspicion FROM users')
-    assert.equal(s.rows[0].suspicion, 1)
+    assert.equal(await suspicion(), 1)
+    assert.deepEqual(await runFlags(res.runId), ['sim_faster_than_wall'])
   })
 
-  test('clear without filling the meter needs the full feed time', async () => {
+  test('slow motion is flagged, never punished', async () => {
     const p = await newPlayer()
-    await setReached(99)
-    const early = await playLevel(p, 99, feedSeconds(99) - 5, { levelScore: 2000 })
-    assert.equal(early.body.accepted, false)
-    const late = await playLevel(p, 99, feedSeconds(99) + 5, { levelScore: 2000 })
-    assert.equal(late.body.accepted, true)
+    const res = await playLevel(p, 1, { mutate: (log) => log, seconds: 1800 })
+    assert.equal(res.body.accepted, true)
+    assert.equal(await suspicion(), 0)
+    assert.ok((await runFlags(res.runId)).includes('slow_motion'))
+    // Time the client reports as paused does not count as slow motion.
+    const paused = await playLevel(p, 2, { seconds: 1800, body: { pausedMs: 1_790_000 } })
+    assert.equal(paused.body.accepted, true)
+    assert.ok(!(await runFlags(paused.runId)).includes('slow_motion'))
   })
 
-  test('boss level: cleared only with the boss brought down, never too fast', async () => {
+  test('a truncated log is a loss, not a clear', async () => {
     const p = await newPlayer()
-    await setReached(100)
-    const hp = levelSpec(100).rules.bossHp
-    // The boss falls before the chain runs out and before the meter is full.
-    const ok = await playLevel(p, 100, 70, { levelScore: 3000, ballsPopped: hp + 20, shots: 70 })
-    assert.equal(ok.body.accepted, true)
-    const weak = await playLevel(p, 100, 70, { levelScore: 3000, ballsPopped: hp - 1, shots: 70 })
-    assert.equal(weak.body.accepted, false)
-    const fast = await playLevel(p, 100, 10, { levelScore: 3000, ballsPopped: hp + 20, shots: 30 })
-    assert.equal(fast.body.accepted, false)
+    const res = await playLevel(p, 1, {
+      mutate: (log) => {
+        const endTick = Math.floor(log.endTick / 2)
+        return { ...log, endTick, records: log.records.filter((r) => r.tick <= endTick), checkpoints: log.checkpoints.slice(0, Math.floor(endTick / 300)) }
+      },
+    })
+    assert.equal(res.body.accepted, true)
+    assert.equal(res.body.result.cleared, false)
+    assert.equal(res.body.profile.levelReached, 1)
   })
 
-  test('shot-limited level: more shots than the limit is a forgery', async () => {
+  test('inputs the simulation refuses (firing after the clear) → rejected + suspicion', async () => {
+    const p = await newPlayer()
+    const res = await playLevel(p, 1, {
+      mutate: (log) => ({ ...log, records: [...log.records, ...Array.from({ length: 30 }, () => ({ tick: log.endTick, input: { t: 'fire' as const, ax: 0, ay: 800 } }))] }),
+    })
+    assert.equal(res.body.accepted, false)
+    assert.equal(await suspicion(), 1)
+    assert.deepEqual(await runFlags(res.runId), ['illegal_inputs'])
+  })
+
+  test('shot-limited level: the frog cannot fire past the limit, whatever the log says', async () => {
     const p = await newPlayer()
     const lv = MECHANIC_INTRO.shots
     await setReached(lv)
+    const res = await playLevel(p, lv, { skill: HUMAN })
+    assert.equal(res.body.accepted, true)
     const limit = levelSpec(lv).rules.shotLimit
     assert.ok(limit > 0)
-    const over = await playLevel(p, lv, 90, { shots: limit + RULES.continueShots + 1, longestStreak: 3 })
-    assert.equal(over.body.accepted, false)
-    // A rewarded continue adds a few shots.
-    const fine = await playLevel(p, lv, 90, { shots: limit + RULES.continueShots, longestStreak: 3 })
-    assert.equal(fine.body.accepted, true)
-  })
-
-  test('client-claimed duration longer than server time is rejected', async () => {
-    const p = await newPlayer()
-    const res = await playLevel(p, 1, 60, { durationMs: 3_600_000 })
-    assert.equal(res.body.accepted, false)
+    assert.ok(res.body.result.shots <= limit + RULES.continueShots)
+    // The replayed shot count, not a claim, decides the stars.
+    assert.equal(res.body.stars, starsFor(lv, res.body.result.shots, res.body.result.cleared))
   })
 
   test('expired ticket cannot be finished', async () => {
     const p = await newPlayer()
     const start = await p.call('POST', '/api/runs', { level: 1 })
     advance(3 * 3600)
-    const res = await p.call('POST', `/api/runs/${start.body.runId}/finish`, honest(1, 60))
+    const res = await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog()))
     assert.equal(res.status, 409)
   })
 
   test('cleared flag cannot skip beyond the next level', async () => {
     const p = await newPlayer()
-    const res = await playLevel(p, 1, 60)
+    const res = await playLevel(p, 1)
     assert.equal(res.body.profile.levelReached, 2)
   })
 })
 
-describe('score and counter cheats', () => {
-  const cases: Array<[string, Record<string, unknown>]> = [
-    ['huge score', { levelScore: 9_000_000 }],
-    ['more pops than marbles', { ballsPopped: 5000 }],
-    ['inhuman fire rate', { shots: 5000 }],
-    ['streak longer than shots', { longestStreak: 41 }],
-    ['combo impossible', { longestCombo: 400 }],
-    ['coin pickups beyond spawn rate', { coinsCollected: 50 }],
-    ['more gap shots than shots', { gapShots: 41 }],
-    ['power-up spam', { powerUpsUsed: 500 }],
-  ]
-  for (const [name, over] of cases) {
-    test(`${name} → rejected, no reward`, async () => {
-      const p = await newPlayer()
-      const before = await coins()
-      const res = await playLevel(p, 1, 60, over)
-      assert.equal(res.body.accepted, false)
-      assert.equal(await coins(), before)
-    })
-  }
-
-  test('score inflated through counters is still capped by time', async () => {
+describe('replay cheats', () => {
+  test('forged score: the client cannot claim one, the replay decides', async () => {
     const p = await newPlayer()
-    const res = await playLevel(p, 1, 12, {
-      levelScore: 60_000,
-      shots: 100,
-      ballsPopped: 160,
-      longestCombo: 12,
-      longestStreak: 100,
+    const res = await playLevel(p, 1)
+    const run = await pg.query<{ result: { levelScore: number } }>('SELECT result FROM runs WHERE id = $1', [res.runId])
+    assert.equal(res.body.result.levelScore, run.rows[0].result.levelScore)
+    const best = await pg.query<{ best_score: number }>('SELECT best_score FROM level_results WHERE level = 1')
+    assert.equal(best.rows[0].best_score, res.body.result.levelScore)
+  })
+
+  test('forged log bytes → rejected + suspicion, no reward', async () => {
+    const p = await newPlayer()
+    const before = await coins()
+    for (const junk of [Buffer.from('MRPL\x01garbage-garbage'), Buffer.from('not a log at all'), Buffer.alloc(0)]) {
+      const start = await p.call('POST', '/api/runs', { level: 1 })
+      advance(60)
+      const res = await p.call('POST', `/api/runs/${start.body.runId}/finish`, { simVersion: SIM_VERSION, log: junk.toString('base64') })
+      assert.equal(res.body.accepted, false)
+      assert.deepEqual(await runFlags(start.body.runId), ['replay_format'])
+    }
+    assert.equal(await coins(), before)
+    assert.equal(await suspicion(), 3)
+  })
+
+  test('edited seed: a run played on another seed replays as what it is on the real one', async () => {
+    const p = await newPlayer()
+    const res = await playLevel(p, 1, { mutate: (_log, params) => botLog({ ...params, seed: (params.seed + 1) >>> 0 }) })
+    // Paid from the server's own result, logged as a desync, no suspicion.
+    assert.equal(res.body.accepted, true)
+    assert.equal(res.body.desync, true)
+    assert.notEqual(res.body.result.hash, res.log.finalHash)
+    assert.equal(await suspicion(), 0)
+    const rp = await pg.query<{ desync: boolean }>('SELECT desync FROM replays WHERE run_id = $1', [res.runId])
+    assert.equal(rp.rows[0].desync, true)
+  })
+
+  test('edited log records (aim nudged) desync and are paid from the replay', async () => {
+    const p = await newPlayer()
+    const res = await playLevel(p, 1, {
+      mutate: (log) => ({ ...log, records: log.records.map((r) => (r.input.t === 'fire' ? { ...r, input: { ...r.input, ax: r.input.ax + 160 } } : r)) }),
     })
-    assert.equal(res.body.accepted, false)
+    assert.equal(res.body.accepted, true)
+    assert.equal(res.body.desync, true)
+    assert.equal(await suspicion(), 0)
+  })
+
+  test('replayed ticket: a log cannot be finished twice, nor reused on a new ticket', async () => {
+    const p = await newPlayer()
+    const first = await playLevel(p, 1)
+    assert.equal(first.body.accepted, true)
+    const again = await p.call('POST', `/api/runs/${first.runId}/finish`, finishBody(first.log))
+    assert.equal(again.status, 409)
+    // The same winning log on a fresh ticket meets a fresh seed.
+    const start = await p.call('POST', '/api/runs', { level: 1 })
+    advance(Math.ceil(first.log.endTick / 60) + 5)
+    const reuse = await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(first.log))
+    assert.equal(reuse.body.desync, true)
+    assert.notEqual(reuse.body.result?.hash, first.body.result.hash)
+  })
+
+  test('log too long: over the byte, record or tick limits never reaches the simulation', async () => {
+    const p = await newPlayer()
+    // Bytes: refused by the schema before decoding.
+    const start = await p.call('POST', '/api/runs', { level: 1 })
+    advance(60)
+    const big = await p.call('POST', `/api/runs/${start.body.runId}/finish`, { simVersion: SIM_VERSION, log: Buffer.alloc(LOG_LIMITS.maxBytes + 10).toString('base64') })
+    assert.equal(big.status, 400)
+    // Ticks: a log longer than the simulation's cap.
+    const long = await playLevel(p, 1, { mutate: (log) => ({ ...log, endTick: LOG_LIMITS.maxTicks + 1 }), seconds: 3600 })
+    assert.equal(long.body.accepted, false)
+    // Records: more inputs than a run can hold.
+    const many = await playLevel(p, 1, {
+      mutate: (log) => ({ ...log, records: Array.from({ length: LOG_LIMITS.maxRecords + 1 }, (_, i) => ({ tick: i, input: { t: 'swap' as const } })) }),
+    })
+    assert.equal(many.body.accepted, false)
+  })
+
+  test('a ticket for another simulation version must update first', async () => {
+    const p = await newPlayer()
+    const start = await p.call('POST', '/api/runs', { level: 1 })
+    assert.equal(start.body.simVersion, SIM_VERSION)
+    advance(60)
+    const res = await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog(), { simVersion: SIM_VERSION + 1 }))
+    assert.equal(res.status, 409)
+    assert.deepEqual(res.body, { error: 'update_required' })
+    assert.equal(await suspicion(), 0)
+  })
+
+  test('session values are bounded; boosters, assist and streak are the server\'s', async () => {
+    const p = await newPlayer()
+    const start = await p.call('POST', '/api/runs', { level: 1, lives: 99, scoreBefore: 5000, nextLifeAt: 99_999_999, boosters: ['startBomb'] })
+    const params = start.body.params as SimParams
+    assert.ok(params.lives <= 9)
+    assert.ok(params.nextLifeAt <= 5000 + BALANCE.extraLifeEvery)
+    assert.equal(params.boosters.startBomb, false) // none owned
+    assert.equal(params.assistFails, 0)
+    assert.equal(params.winStreak, 0)
   })
 
   test('leaderboard hides flagged accounts', async () => {
     const p = await newPlayer()
     await p.call('PUT', '/api/me/name', { name: 'Cheater' })
-    await playLevel(p, 1, 60)
+    await playLevel(p, 1)
     await pg.query('UPDATE users SET suspicion = 5')
     const res = await client().call('GET', '/api/leaderboard/1')
     assert.equal(res.body.top.length, 0)
@@ -486,7 +600,7 @@ describe('economy cheats', () => {
     const start = await p.call('POST', '/api/runs', { level: 1 })
     advance(60)
     await Promise.all([
-      p.call('POST', `/api/runs/${start.body.runId}/finish`, honest(1, 60)),
+      p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog())),
       p.call('POST', '/api/missions/0/claim', {}),
     ])
     const again = await p.call('POST', '/api/missions/0/claim', {})
@@ -513,7 +627,7 @@ describe('economy cheats', () => {
     const p = await newPlayer()
     const start = await p.call('POST', '/api/runs', { level: 1 })
     advance(60)
-    await p.call('POST', `/api/runs/${start.body.runId}/finish`, honest(1, 60))
+    await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog()))
     const thief = await newPlayer()
     assert.equal((await thief.call('POST', `/api/runs/${start.body.runId}/double`, {})).status, 409)
     const twice = await Promise.all([1, 2, 3].map(() => p.call('POST', `/api/runs/${start.body.runId}/double`, {})))
@@ -521,7 +635,7 @@ describe('economy cheats', () => {
 
     const s2 = await p.call('POST', '/api/runs', { level: 1 })
     advance(60)
-    await p.call('POST', `/api/runs/${s2.body.runId}/finish`, honest(1, 60))
+    await p.call('POST', `/api/runs/${s2.body.runId}/finish`, finishBody(idleLog()))
     advance(11 * 60)
     assert.equal((await p.call('POST', `/api/runs/${s2.body.runId}/double`, {})).status, 409)
   })
@@ -530,7 +644,8 @@ describe('economy cheats', () => {
     const p = await newPlayer()
     const start = await p.call('POST', '/api/runs', { level: 1 })
     advance(2)
-    await p.call('POST', `/api/runs/${start.body.runId}/finish`, honest(1, 2))
+    const log = botLog(start.body.params)
+    await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody({ ...log, endTick: Math.max(log.endTick, 1200) }))
     assert.equal((await p.call('POST', `/api/runs/${start.body.runId}/double`, {})).status, 409)
   })
 })
@@ -572,12 +687,11 @@ describe('premium economy', () => {
 
   test('first 3-star clear pays a gem exactly once', async () => {
     const p = await newPlayer()
-    const three = { shots: 10, longestStreak: 5, gapShots: 1 }
-    const a = await playLevel(p, 1, 60, three)
+    const a = await playLevel(p, 1)
     assert.equal(a.body.stars, 3)
     const after = await gems()
     assert.ok(after >= 1)
-    await playLevel(p, 1, 60, three)
+    await playLevel(p, 1)
     // A replay adds no star gem (achievements may still add their own).
     const ach = (await pg.query<{ n: number }>('SELECT count(*)::int AS n FROM achievements')).rows[0].n
     assert.equal(await gems(), 1 + ach)
@@ -615,8 +729,8 @@ describe('accounts: login code and second device', () => {
     const id = (await me(a)).id
     // Build up every kind of per-player state on device A.
     await a.call('PUT', '/api/me/name', { name: 'Kurbağa Ali' })
-    await playLevel(a, 1, 60, { shots: 10, longestStreak: 5, gapShots: 1 })
-    await playLevel(a, 2, 60)
+    await playLevel(a, 1)
+    await playLevel(a, 2)
     await pg.query('UPDATE users SET coins = coins + 5000, gems = gems + 200 WHERE public_id = $1', [id])
     for (const itemId of ['aimLine', 'aimLine', 'startBomb', 'skinCoral', 'frog_king', 'marbles_neon']) {
       assert.equal((await a.call('POST', '/api/shop/buy', { itemId })).status, 200, itemId)
@@ -779,10 +893,10 @@ describe('farming', () => {
       [uid, clock],
     )
     const before = await coins()
-    const res = await playLevel(p, 1, 60)
+    const res = await playLevel(p, 1)
     assert.equal(res.body.accepted, true)
     assert.equal(res.body.coinsEarned, 5)
-    const again = await playLevel(p, 1, 60)
+    const again = await playLevel(p, 1)
     assert.equal(again.body.coinsEarned, 0)
     assert.ok((await coins()) - before <= 5 + 200) // achievements may still pay
   })
@@ -796,14 +910,14 @@ describe('farming', () => {
       [uid, clock],
     )
     advance(86_400)
-    const res = await playLevel(p, 1, 60)
+    const res = await playLevel(p, 1)
     assert.ok(res.body.coinsEarned > 0)
   })
 
-  test('3 stars cannot be forged with a 1-shot claim', async () => {
+  test('stars come from the replayed shots, never from a claim', async () => {
     const p = await newPlayer()
-    const res = await playLevel(p, 1, 60, { shots: 1, longestStreak: 1, gapShots: 0 })
-    assert.equal(res.body.accepted, false)
+    const res = await playLevel(p, 1, { skill: HUMAN })
+    assert.equal(res.body.stars, starsFor(1, res.body.result.shots, res.body.result.cleared))
   })
 })
 
@@ -964,57 +1078,52 @@ describe('chapter chests', () => {
 describe('hero powers', () => {
   const equip = (id: string | null) => pg.query('UPDATE users SET equipped_skin = $1', [id])
 
-  test('a Dragon run with power pops (few shots) is accepted, the same claim without a hero is not', async () => {
-    await pg.exec('TRUNCATE users CASCADE')
-    const level = 20
-    const spec = levelSpec(level)
-    // Two breaths burning 12 marbles each: fewer shots than pops/12 would allow.
-    const shots = Math.ceil((spec.balls - 24) / 12)
-    let p = await newPlayer()
-    await setReached(level)
+  test('the equipped hero rides in the ticket and its casts are replayed', async () => {
+    const p = await newPlayer()
+    await setReached(47)
     await equip('char_dragon')
-    const ok = await playLevel(p, level, 120, { shots, longestStreak: 2, heroPowers: 2 })
-    assert.equal(ok.body.accepted, true, JSON.stringify(ok.body))
-
-    await pg.exec('TRUNCATE users CASCADE')
-    p = await newPlayer()
-    await setReached(level)
-    const forged = await playLevel(p, level, 120, { shots, longestStreak: 2, heroPowers: 2 })
-    assert.equal(forged.body.accepted, false, 'the frog cannot burn 24 marbles')
+    const res = await playLevel(p, 47, { skill: HUMAN })
+    assert.equal(res.body.accepted, true)
+    const run = await pg.query<{ params: SimParams; hero: string; result: { heroPowers: number } }>('SELECT params, hero, result FROM runs WHERE id = $1', [res.runId])
+    assert.equal(run.rows[0].params.hero, 'dragon')
+    assert.equal(run.rows[0].hero, 'dragon')
+    assert.ok(run.rows[0].result.heroPowers >= 1, 'the bot cast the fire breath')
+    assert.ok(res.log.records.some((r) => r.input.t === 'power'))
   })
 
-  test('more casts than the pops could charge are rejected', async () => {
-    await pg.exec('TRUNCATE users CASCADE')
+  test('a cast before the meter is full is an illegal input', async () => {
     const p = await newPlayer()
     await equip('char_lion')
-    const res = await playLevel(p, 1, 60, { heroPowers: 30 })
+    const res = await playLevel(p, 1, {
+      mutate: (log) => ({ ...log, records: [{ tick: 0, input: { t: 'power' as const, ax: 0, ay: -800 } }, ...log.records] }),
+    })
     assert.equal(res.body.accepted, false)
+    assert.deepEqual(await runFlags(res.runId), ['illegal_inputs'])
   })
 
   test('the hero is read when the ticket opens: swapping before finishing does not help', async () => {
-    await pg.exec('TRUNCATE users CASCADE')
-    const level = 20
-    const spec = levelSpec(level)
     const p = await newPlayer()
-    await setReached(level)
-    const start = await p.call('POST', '/api/runs', { level })
+    const start = await p.call('POST', '/api/runs', { level: 1 })
+    assert.equal(start.body.params.hero, null)
     await equip('char_dragon')
-    advance(120)
-    const res = await p.call('POST', `/api/runs/${start.body.runId}/finish`, honest(level, 120, { shots: Math.ceil((spec.balls - 24) / 12), longestStreak: 2, heroPowers: 2 }))
-    assert.equal(res.body.accepted, false)
+    const log = botLog(start.body.params)
+    advance(Math.ceil(log.endTick / 60) + 5)
+    await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(log))
+    const run = await pg.query<{ result: { heroPowers: number } }>('SELECT result FROM runs WHERE id = $1', [start.body.runId])
+    // The frog's own power (colour pick) is all this run had.
+    assert.ok(run.rows[0].result.heroPowers >= 0)
+    assert.equal((await pg.query<{ hero: string | null }>('SELECT hero FROM runs WHERE id = $1', [start.body.runId])).rows[0].hero, null)
   })
 
-  test('Fox pickpocket pays +25% level coins', async () => {
+  test('Fox pickpocket pays +25% level coins when cast', async () => {
     const { clearBase, clearPerLevel, coinPerPickup } = BALANCE.economy
-    const base = clearBase + clearPerLevel + coinPerPickup
-    const paid = async (): Promise<number> => (await pg.query<{ coins_paid: number }>("SELECT coins_paid FROM runs WHERE status = 'done'")).rows[0].coins_paid
-    for (const [uses, want] of [[1, Math.floor((base * 125) / 100)], [0, base]]) {
-      await pg.exec('TRUNCATE users CASCADE')
-      const p = await newPlayer()
-      await equip('char_fox')
-      const res = await playLevel(p, 1, 60, { heroPowers: uses })
-      assert.equal(res.body.accepted, true)
-      assert.equal(await paid(), want)
-    }
+    const p = await newPlayer()
+    await setReached(30)
+    await equip('char_fox')
+    const res = await playLevel(p, 30, { skill: HUMAN })
+    const r = (await pg.query<{ coins_paid: number; result: { heroPowers: number; coinsCollected: number; cleared: boolean } }>('SELECT coins_paid, result FROM runs WHERE id = $1', [res.runId])).rows[0]
+    const base = r.result.coinsCollected * coinPerPickup + (r.result.cleared ? clearBase + clearPerLevel * 30 : 0)
+    assert.ok(r.result.heroPowers >= 1)
+    assert.equal(r.coins_paid, Math.floor((base * 125) / 100))
   })
 })

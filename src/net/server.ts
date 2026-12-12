@@ -20,7 +20,7 @@
 import { replaceAchievements, unlockedIds } from '../achievements'
 import { dailyInfo, dailyMissions, replaceMissions, type ServerMissions } from '../missions'
 import { GUEST_NAME, loadProfile, replaceProfile, type Profile } from '../profile'
-import { defaultParams, type Recorder, type SimParams } from '../core/sim'
+import { SIM_VERSION, encodeLog, encodeTrace, toBase64, type Recorder, type SimParams } from '../core/sim'
 
 // `?.`: tests import this module outside Vite, where `import.meta.env` is absent.
 export let SERVER_MODE = import.meta.env?.VITE_SERVER === '1'
@@ -298,40 +298,34 @@ export interface FinishResult {
  */
 export async function openRun(req: RunRequest): Promise<RunTicket | null> {
   if (!SERVER_MODE) return null
-  const r = await call<{ runId: string; seed: number; boosters: string[] }>('POST', '/runs', {
+  const r = await call<{ runId: string; seed: number; simVersion: number; params: SimParams }>('POST', '/runs', {
     level: req.level,
     boosters: req.boosters,
+    squash32: req.squash32,
+    lives: req.lives,
+    scoreBefore: req.scoreBefore,
+    nextLifeAt: req.nextLifeAt,
   })
-  if (!r || typeof r.runId !== 'string' || !Number.isInteger(r.seed)) return null
-  const params = defaultParams(req.level, r.seed, req.squash32)
-  params.lives = req.lives
-  params.scoreBefore = req.scoreBefore
-  params.nextLifeAt = req.nextLifeAt
-  params.assistFails = req.assistFails
-  params.winStreak = req.winStreak
-  const granted = new Set(r.boosters ?? [])
-  params.boosters = { startBomb: granted.has('startBomb'), extraLife: granted.has('extraLife'), aimLine: granted.has('aimLine') }
-  return { runId: r.runId, params, openedAt: performance.now() }
+  if (!r || typeof r.runId !== 'string' || !r.params || typeof r.params !== 'object') return null
+  // A server on another simulation build could not replay this client's run.
+  if (r.simVersion !== SIM_VERSION || r.params.level !== req.level) return null
+  return { runId: r.runId, params: r.params, openedAt: performance.now() }
 }
 
-/** Sends a finished run. */
+/**
+ * Sends a finished run: only the input log (and the aim telemetry). The
+ * server replays it and pays from its own result.
+ */
 export async function finishRun(ticket: RunTicket, rec: Recorder): Promise<FinishResult | null> {
   if (!SERVER_MODE) return null
   lastRunId = ticket.runId
-  const s = rec.sim.summary()
-  const report = {
-    cleared: s.cleared,
-    levelScore: s.levelScore,
-    shots: s.shots,
-    ballsPopped: s.ballsPopped,
-    longestCombo: s.longestCombo,
-    longestStreak: s.longestStreak,
-    powerUpsUsed: s.powerUpsUsed,
-    coinsCollected: s.coinsCollected,
-    gapShots: s.gapShots,
-    durationMs: Math.round(Math.min((s.attemptTicks * 1000) / 60, performance.now() - ticket.openedAt)),
-  }
-  return call<FinishResult>('POST', `/runs/${ticket.runId}/finish`, report)
+  const trace = rec.trace()
+  return call<FinishResult>('POST', `/runs/${ticket.runId}/finish`, {
+    simVersion: SIM_VERSION,
+    log: toBase64(encodeLog(rec.log())),
+    trace: toBase64(encodeTrace(trace)),
+    pausedMs: trace.pausedMs,
+  })
 }
 
 export function doubleLastRun(): void {

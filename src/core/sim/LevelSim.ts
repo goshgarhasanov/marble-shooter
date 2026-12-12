@@ -1081,12 +1081,12 @@ export class LevelSim {
 
   // ------------------------------------------------------------ hashing
 
-  /** FNV-1a of the whole decision-relevant state. */
+  /** FNV-1a of the whole decision-relevant state (refused inputs change nothing, so they are not in it). */
   hash(): number {
     const h = new Fnv()
     h.int(this.tick).int(this.attempt).int(['play', 'between', 'won', 'over'].indexOf(this.phase))
     h.int(this.score).int(this.levelScore).int(this.lives).int(this.shots).int(this.streak)
-    h.int(this.currentColor).int(this.nextColor).int(this.illegalInputs).int(this.boss?.hp ?? -1)
+    h.int(this.currentColor).int(this.nextColor).int(this.boss?.hp ?? -1)
     for (const c of this.chain.chains) {
       h.int(c.segments.length)
       for (const s of c.segments) {

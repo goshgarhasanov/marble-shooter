@@ -15,7 +15,7 @@
     "test": "tsx --test test/*.test.ts",
     "size": "du -sh dist && du -ah dist | sort -rh | head -20",
     "api:dev": "tsx server/dev.ts",
-    "build:server": "esbuild server/index.ts server/admin.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=dist-server --out-extension:.js=.mjs",
+    "build:server": "esbuild server/index.ts server/admin.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=dist-server --out-extension:.js=.mjs && esbuild server/replay/worker.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=dist-server/replayWorker.mjs",
     "build:online": "VITE_SERVER=1 npm run build && npm run build:server",
     "admin": "tsx server/admin.ts",
     "test:engines": "tsx scripts/engines.ts"
