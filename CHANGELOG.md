@@ -2,6 +2,16 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.17.0 — 2026-12-12
+
+Security audit fixes (docs/SECURITY.md, test/security.test.ts):
+- Daily Tomb practice now uses its own public marbles; the ranked board is revealed only when your ranked attempt starts, and ranked needs an account a day old with 3 cleared levels.
+- Taking a new login code signs out your other devices; the Account screen can switch this device to a new guest.
+- Long late-level runs are no longer lost to a 413 from nginx; a busy server answers "retry" (503) and the game resends, so a tomb attempt is never voided by our overload. Each ticket is replayed once; the replay queue is bounded.
+- Tighter abuse limits: IPv6 is limited per /64, scrypt logins are capped, invented cookies no longer get their own rate-limit bucket.
+- Names are cleaned of invisible and lookalike characters, and boards show a player tag; rejected duel entries are closed.
+- Server hardening: sandboxed backups with a working restore runbook, mktemp deploy staging, append-only audit log for the app role, dev tooling CVEs fixed, dev server binds localhost unless VITE_LAN=1.
+
 ## 0.16.0 — 2026-12-12
 
 - New seasonal worlds: Istanbul at dusk, Baku's Flame Towers and a snowy winter city, each with its own music (ney and oud, tar and kamancha, balalaika and bells).
