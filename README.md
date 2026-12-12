@@ -114,9 +114,28 @@ dictionaries that turn a missing translation into a compile error.
 ## Quick start
 
 ```bash
-npm install
-npm run dev        # http://localhost:5173
+./run.sh           # installs dependencies on first run, then starts the API + game: http://localhost:5173
+./run.sh stop      # stop both
 ```
+
+`run.sh` wraps the everyday tasks (`./run.sh help` lists them):
+
+| Command | Description |
+|---|---|
+| `./run.sh online` | Local API (embedded Postgres, data in `.data/`) and the game in server mode, in the background |
+| `./run.sh dev` | Offline game only, hot reload, no server |
+| `./run.sh stop` / `status` / `logs [api\|web]` | Manage the background processes |
+| `./run.sh test` | Type check and tests |
+| `./run.sh check` | Everything CI runs: tsc, tests, engines, builds, smoke |
+| `./run.sh build [web\|online\|yandex\|crazygames\|poki\|telegram]` | Production build for a target |
+| `./run.sh admin <args>` | Operator CLI against the local dev database |
+| `./run.sh reset-db` | Delete the local dev database |
+
+Options: `PORT=…` (game, default 5173), `API_PORT=…` (default 8787), `LAN=1`
+(serve on the LAN to test on a phone), `FG=1` (run `online` in the foreground).
+See [docs/DEVELOPING.md](docs/DEVELOPING.md) for the full developer guide.
+
+The underlying npm scripts:
 
 | Command | Description |
 |---|---|
