@@ -89,6 +89,8 @@ const chrome = spawn(
 )
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+/** Multiplier for every `until` timeout (env SMOKE_TIMEOUT_SCALE, default 1). */
+const TIMEOUT_SCALE = Math.max(1, Number(process.env.SMOKE_TIMEOUT_SCALE) || 1)
 
 async function devtoolsPort(): Promise<number> {
   const file = join(profile, 'DevToolsActivePort')
@@ -149,7 +151,9 @@ class Cdp {
   }
 
   async until(what: string, expression: string, timeoutMs = 30_000): Promise<void> {
-    const end = Date.now() + timeoutMs
+    // CI runners have no GPU (software WebGL), so everything is several times
+    // slower there: SMOKE_TIMEOUT_SCALE stretches every wait (CI sets 4).
+    const end = Date.now() + timeoutMs * TIMEOUT_SCALE
     while (Date.now() < end) {
       if (await this.eval<boolean>(expression).catch(() => false)) return
       await wait(100)

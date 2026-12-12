@@ -42,6 +42,18 @@ jobs:
       # Boot, menu, level 1, shop, map, tomb in headless Chrome; no page
       # errors, service worker registered.
       - name: Browser smoke test
+        env:
+          SMOKE_TIMEOUT_SCALE: '4'
+          SMOKE_SHOTS: smoke-shots
         run: |
           npm run assets
           npm run test:smoke
+
+      # Screenshots of each smoke step, to see where a failed run got stuck.
+      - name: Upload smoke screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screenshots
+          path: smoke-shots/
+          if-no-files-found: ignore
