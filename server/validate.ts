@@ -47,8 +47,14 @@ const MIN_SECONDS_PER_BALL = 0.1
 const COIN_INTERVAL = 9
 /** The first coin appears 6.5 s into a level. */
 const FIRST_COIN_AT = 6.5
-/** Longest chain reaction the scoring bound accepts (observed max is far lower). */
-const MAX_COMBO = 12
+/** Longest chain reaction the scoring bound accepts (sim bots with hero powers reach 15). */
+const MAX_COMBO = 20
+/**
+ * Points one lucky opening chain reaction can score at once (sim bots: 5500
+ * in 2.5 s on level 11, 8200 in 4.2 s on level 45). Both time bounds below
+ * allow one such burst on top of the steady rate.
+ */
+const OPENING_BURST = 9000
 /** Most gaps a single shot can cross in practice. */
 const MAX_GAPS_PER_SHOT = 4
 /** Track length in marbles is ~90; the distance bonus is 25 per marble of room left. */
@@ -94,6 +100,7 @@ export function feedSeconds(level: number): number {
 export function maxScoreForTime(r: RunSubmission, seconds: number, powerPops = 0): number {
   return Math.ceil(
     seconds * SCORE_PER_SECOND +
+      OPENING_BURST +
       // Hero power pops land in a burst (scored like a bomb, x2).
       powerPops * BALANCE.scorePerBall * 2 +
       r.coinsCollected * BALANCE.coinValue +
@@ -125,7 +132,7 @@ export function minDurationSeconds(level: number): number {
 /** Seconds needed to fill the score meter from pops alone (coins and gap shots count as instant). */
 export function meterSeconds(level: number, r: RunSubmission, powerPops = 0): number {
   const instant =
-    r.coinsCollected * BALANCE.coinValue + r.gapShots * BALANCE.gapBonus * MAX_GAPS_PER_SHOT + powerPops * BALANCE.scorePerBall * 2
+    r.coinsCollected * BALANCE.coinValue + r.gapShots * BALANCE.gapBonus * MAX_GAPS_PER_SHOT + powerPops * BALANCE.scorePerBall * 2 + OPENING_BURST
   return Math.max(0, levelSpec(level).meterTarget - instant) / SCORE_PER_SECOND
 }
 
