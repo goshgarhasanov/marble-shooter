@@ -32,6 +32,17 @@ import { ReplayPool, type Replayer } from './replay/pool'
 import { judge, submissionOf } from './verify'
 import { suspicionOf } from './heuristics'
 import { heroCoinReward, heroPower } from '../src/core/powers'
+import {
+  OWNED_ITEM_FALLBACK_COINS,
+  activeEvent,
+  eventById,
+  eventParams,
+  isClaimable,
+  isOpen,
+  runTokens,
+  stageUnlocked,
+  tokenMultiplier,
+} from '../src/core/events'
 import type { RunSubmission } from './validate'
 
 export interface Config {
@@ -158,8 +169,11 @@ const runStartSchema = z
   .object({
     level: levelSchema,
     /** campaign (default), the ranked Daily Tomb attempt, or a friend duel. */
-    mode: z.enum(['campaign', 'tomb', 'duel']).default('campaign'),
+    mode: z.enum(['campaign', 'tomb', 'duel', 'event']).default('campaign'),
     duelId: z.uuid().optional(),
+    /** Event runs: which event (an id the calendar makes) and stage. */
+    eventId: z.string().max(40).regex(/^[a-z0-9-]+$/).optional(),
+    stage: z.number().int().min(1).max(12).optional(),
     boosters: z.array(z.enum(BOOSTER_IDS as [string, ...string[]])).max(3).default([]),
     // Session values the client carries between levels (bounded by the server).
     squash32: z.number().int().min(16).max(61).optional(),
@@ -200,6 +214,9 @@ const OWNABLE = new Set(['frogSkin', 'character', 'marbleSet', 'trail', 'aimStyl
 const uuidParam = z.object({ id: z.uuid() }).strict()
 const indexParam = z.object({ index: z.coerce.number().int().min(0).max(9) }).strict()
 const levelParam = z.object({ level: z.coerce.number().int().min(1).max(LEVEL_COUNT) }).strict()
+const eventClaimParam = z
+  .object({ id: z.string().max(40).regex(/^[a-z0-9-]+$/), tier: z.coerce.number().int().min(0).max(7) })
+  .strict()
 const chapterParam = z.object({ chapter: z.coerce.number().int().min(1).max(CHAPTER_COUNT) }).strict()
 
 class HttpError extends Error {
@@ -525,6 +542,128 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     })
   }
 
+  // ------------------------------------------------------------ live-ops events
+
+  /**
+   * An event stage: only while the event runs by THIS clock, only the next
+   * stage or one already cleared. Campaign rules of the stage's level, the
+   * equipped hero, no boosters.
+   */
+  async function startEvent(userId: string, eventId: string | undefined, stage: number | undefined, squash32: number) {
+    const ev = eventId ? eventById(eventId) : null
+    if (!ev || stage === undefined) throw new HttpError(400, 'bad_request')
+    const at = now()
+    if (!isOpen(ev, at.getTime())) throw new HttpError(409, 'event_closed')
+    return db.tx(async (q) => {
+      const user = await lockUser(q, userId)
+      const prog = await q.query<{ stages: number }>('SELECT stages FROM event_progress WHERE user_id = $1 AND event_id = $2', [user.id, ev.id])
+      if (!stageUnlocked(stage, prog.rows[0]?.stages ?? 0)) throw new HttpError(403, 'stage_locked')
+      await q.query("UPDATE runs SET status = 'abandoned' WHERE user_id = $1 AND status = 'open'", [user.id])
+      const seed = config.seed ? config.seed() >>> 0 : randomInt(0, 2 ** 31 - 1)
+      const hero = user.equipped_skin?.startsWith('char_') ? user.equipped_skin.slice(5) : null
+      const params = eventParams(ev, stage, seed, Math.max(16, Math.min(61, squash32)), hero)
+      if (!params) throw new HttpError(400, 'bad_request')
+      const run = await q.query<{ id: string }>(
+        `INSERT INTO runs (user_id, level, seed, boosters, started_at, sim_version, params, mode, hero, event_id, event_stage)
+         VALUES ($1, $2, $3, '{}', $4, $5, $6, 'event', $7, $8, $9) RETURNING id`,
+        [user.id, params.level, seed, at, SIM_VERSION, JSON.stringify(params), params.hero, ev.id, stage],
+      )
+      return { runId: run.rows[0].id, seed, simVersion: SIM_VERSION, params, boosters: [], eventId: ev.id, stage }
+    })
+  }
+
+  async function eventProgress(q: Queryable, userId: string, eventId: string) {
+    const p = await q.query<{ tokens: number; stages: number }>('SELECT tokens, stages FROM event_progress WHERE user_id = $1 AND event_id = $2', [userId, eventId])
+    const c = await q.query<{ tier: number }>('SELECT tier FROM event_claims WHERE user_id = $1 AND event_id = $2 ORDER BY tier', [userId, eventId])
+    return { tokens: p.rows[0]?.tokens ?? 0, stages: p.rows[0]?.stages ?? 0, claimed: c.rows.map((r) => r.tier) }
+  }
+
+  /** A replayed event run: tokens from the server's own result, stage progress in order. */
+  async function finishEvent(q: Queryable, userId: string, runId: string, sub: RunSubmission, verified: Record<string, unknown>) {
+    const { rows } = await q.query<{ event_id: string | null; event_stage: number | null; level: number; started_at: Date }>(
+      'SELECT event_id, event_stage, level, started_at FROM runs WHERE id = $1',
+      [runId],
+    )
+    const run = rows[0]
+    const ev = run?.event_id ? eventById(run.event_id) : null
+    if (!run || !ev || !run.event_stage) return { ...verified, profile: await profile(q, userId) }
+    const stars = starsFor(run.level, sub.shots, sub.cleared)
+    // The multiplier is the one in force when the stage STARTED (a run may end after midnight).
+    const tokens = runTokens(stars, sub.cleared, tokenMultiplier(ev, new Date(run.started_at).getTime()))
+    const stageDone = sub.cleared ? run.event_stage : 0
+    await q.query(
+      `INSERT INTO event_progress (user_id, event_id, tokens, updated_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, event_id) DO UPDATE SET tokens = event_progress.tokens + EXCLUDED.tokens, updated_at = EXCLUDED.updated_at`,
+      [userId, ev.id, tokens, now()],
+    )
+    // Stages open in order: clearing stage n counts only right after n - 1.
+    if (stageDone > 0) {
+      await q.query('UPDATE event_progress SET stages = $3 WHERE user_id = $1 AND event_id = $2 AND stages = $3 - 1', [userId, ev.id, stageDone])
+    }
+    return {
+      ...verified,
+      stars,
+      event: { eventId: ev.id, tokens, stars, progress: await eventProgress(q, userId, ev.id) },
+      profile: await profile(q, userId),
+    }
+  }
+
+  /** The server's clock and my progress on the events that still matter. */
+  app.get('/api/events', async (req) => {
+    const user = await requireUser(req)
+    const at = now().getTime()
+    const ids = new Set<string>()
+    const live = activeEvent(at)
+    if (live) ids.add(live.id)
+    // Finished events whose claim window is still open.
+    const recent = await db.query<{ event_id: string }>('SELECT event_id FROM event_progress WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 6', [user.id])
+    for (const r of recent.rows) {
+      const ev = eventById(r.event_id)
+      if (ev && isClaimable(ev, at)) ids.add(ev.id)
+    }
+    const events = []
+    for (const id of ids) events.push({ id, progress: await eventProgress(db, user.id, id) })
+    return { serverNow: at, events }
+  })
+
+  /**
+   * Claims a reached tier. Idempotent: the first call pays (coins, or the
+   * event item; coins if it is already owned), every repeat answers what
+   * was paid without paying again. Only inside the claim window.
+   */
+  app.post('/api/events/:id/claim/:tier', limit(30, '1 minute'), async (req) => {
+    const session = await requireUser(req)
+    const { id, tier } = eventClaimParam.parse(req.params)
+    const ev = eventById(id)
+    if (!ev || !ev.tiers[tier]) throw new HttpError(404, 'not_found')
+    if (!isClaimable(ev, now().getTime())) throw new HttpError(409, 'event_closed')
+    return db.tx(async (q) => {
+      const user = await lockUser(q, session.id)
+      const prev = await q.query<{ coins: number; item: string | null }>(
+        'SELECT coins, item FROM event_claims WHERE user_id = $1 AND event_id = $2 AND tier = $3',
+        [user.id, ev.id, tier],
+      )
+      if (prev.rows[0]) {
+        return { already: true, coins: prev.rows[0].coins, item: prev.rows[0].item ?? undefined, progress: await eventProgress(q, user.id, ev.id), profile: await profile(q, user.id) }
+      }
+      const prog = await eventProgress(q, user.id, ev.id)
+      const def = ev.tiers[tier]
+      if (prog.tokens < def.points) throw new HttpError(409, 'tier_not_reached')
+      let coins = def.reward.coins ?? 0
+      let item: string | null = null
+      if (def.reward.item) {
+        if (user.owned.includes(def.reward.item)) coins += OWNED_ITEM_FALLBACK_COINS
+        else {
+          item = def.reward.item
+          await q.query('UPDATE users SET owned = array_append(owned, $2) WHERE id = $1 AND NOT ($2 = ANY(owned))', [user.id, item])
+        }
+      }
+      await q.query('INSERT INTO event_claims (user_id, event_id, tier, coins, item) VALUES ($1, $2, $3, $4, $5)', [user.id, ev.id, tier, coins, item])
+      if (coins > 0) await addCoins(q, user.id, coins)
+      return { coins, item: item ?? undefined, progress: await eventProgress(q, user.id, ev.id), profile: await profile(q, user.id) }
+    })
+  })
+
   // ------------------------------------------------------------ friend duels
 
   /**
@@ -644,6 +783,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
 
     if (body.mode === 'tomb') return startTomb(session.id, body.squash32 ?? 43)
     if (body.mode === 'duel') return startDuel(session.id, body.duelId, body.squash32 ?? 43)
+    if (body.mode === 'event') return startEvent(session.id, body.eventId, body.stage, body.squash32 ?? 43)
 
     return db.tx(async (q) => {
       const user = await lockUser(q, session.id)
@@ -783,6 +923,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
         }
       }
       if (ticket.mode === 'duel') return finishDuel(q, user.id, id, sub, verified)
+      if (ticket.mode === 'event') return finishEvent(q, user.id, id, sub, verified)
       const seconds = summary.ticks / 60
 
       // --- Rewards, computed here from the validated counters.
@@ -926,7 +1067,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     const session = await requireUser(req)
     const { itemId } = itemSchema.parse(req.body)
     const item = itemById(itemId)
-    if (!item) throw new HttpError(404, 'no_item')
+    // Event items are earned on the event track only, never sold.
+    if (!item || item.eventOnly) throw new HttpError(404, 'no_item')
     return db.tx(async (q) => {
       const user = await lockUser(q, session.id)
       if (item.kind === 'mystery') {

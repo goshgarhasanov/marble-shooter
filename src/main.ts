@@ -2,7 +2,12 @@ import Phaser from 'phaser'
 import '@fontsource/cinzel-decorative/latin-700.css'
 import '@fontsource/cinzel-decorative/latin-900.css'
 import '@fontsource/noto-sans-egyptian-hieroglyphs/egyptian-hieroglyphs-400.css'
-import { createAdProvider, setAdProvider } from './ads'
+import { setAdProvider } from './ads'
+import { buildPlatform, setPlatform } from './platform'
+import { startCloudSync } from './platform/cloudSync'
+import { setServerTime } from './liveEvents'
+import { GEM_IN_COINS, useSingleCurrency } from './core/shop'
+import { setGemsAsCoins } from './profile'
 import * as net from './net/server'
 import { AboutScene } from './game/AboutScene'
 import { AccountScene } from './game/AccountScene'
@@ -17,17 +22,27 @@ import { ProfileScene } from './game/ProfileScene'
 import { SettingsScene } from './game/SettingsScene'
 import { ShopScene } from './game/ShopScene'
 import { DuelScene, TombScene } from './game/TombScene'
+import { EventScene } from './game/EventScene'
 import { RS } from './game/dpr'
 import { initLocale } from './i18n'
 import { loadSettings } from './settings'
 
 async function boot(): Promise<void> {
-  initLocale()
+  // The platform first: its SDK knows the player's language and the clock.
+  const plat = await buildPlatform()
+  await plat.init()
+  setPlatform(plat)
+  // A fresh device takes the cloud save before anything reads the profile.
+  await startCloudSync(plat)
   loadSettings()
-
-  const ads = await createAdProvider()
-  await ads.init()
-  setAdProvider(ads)
+  setAdProvider(plat.ads)
+  initLocale(plat.language())
+  const clock = plat.serverTime()
+  if (clock) setServerTime(clock)
+  if (plat.caps.singleCurrency) {
+    useSingleCurrency()
+    setGemsAsCoins(GEM_IN_COINS)
+  }
   net.boot()
 
   // Canvas text does not wait for web fonts: load the menu's ancient fonts
@@ -85,6 +100,7 @@ async function boot(): Promise<void> {
       TombScene,
       DuelScene,
       MomentsScene,
+      EventScene,
     ],
   })
 
@@ -116,7 +132,7 @@ async function boot(): Promise<void> {
   // Portal SDK'ları için: yükleme bitti, ama oynanış HENÜZ başlamadı.
   // Oynanış olayı oyuncunun ilk atışında GameScene'den gidiyor — açılışta
   // göndermek Poki'nin olay sözleşmesini ihlal ediyordu.
-  ads.loadingFinished()
+  plat.loadingFinished()
 
   // Açılış göstergesi ancak motor ilk kareyi çizdikten sonra kalkmalı; hemen
   // kaldırmak bir anlık siyah ekran gösteriyordu.

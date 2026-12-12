@@ -306,6 +306,109 @@ const SPR = {
         c.fill()
       }
     }),
+  /** A Bosphorus ferry seen side-on: white hull, a dark band, a funnel, lit windows. */
+  ferry: (s: Phaser.Scene) =>
+    sprite(s, 'scn_ferry', 256, 96, (c) => {
+      c.fillStyle = '#f2f0ea'
+      c.beginPath()
+      c.moveTo(8, 60)
+      c.lineTo(248, 60)
+      c.lineTo(236, 84)
+      c.lineTo(22, 84)
+      c.closePath()
+      c.fill()
+      c.fillStyle = '#1e2a3a'
+      c.fillRect(14, 70, 228, 6)
+      c.fillStyle = '#e8e6de'
+      c.fillRect(40, 36, 176, 24)
+      c.fillRect(70, 20, 110, 16)
+      c.fillStyle = '#1a1a1a'
+      c.fillRect(118, 2, 16, 20)
+      c.fillStyle = '#c8282a'
+      c.fillRect(118, 6, 16, 4)
+      c.fillStyle = '#ffd890'
+      for (let x = 48; x < 210; x += 14) c.fillRect(x, 42, 8, 10)
+      for (let x = 78; x < 172; x += 14) c.fillRect(x, 24, 7, 8)
+    }),
+  /** A troika: three horses and a sleigh with a lantern, as one silhouette. */
+  troika: (s: Phaser.Scene) =>
+    sprite(s, 'scn_troika', 256, 96, (c) => {
+      c.fillStyle = '#fff'
+      // Sleigh.
+      c.beginPath()
+      c.moveTo(150, 40)
+      c.lineTo(230, 40)
+      c.quadraticCurveTo(246, 40, 244, 58)
+      c.lineTo(160, 70)
+      c.closePath()
+      c.fill()
+      c.lineWidth = 4
+      c.strokeStyle = '#fff'
+      c.beginPath()
+      c.moveTo(140, 80)
+      c.lineTo(240, 80)
+      c.quadraticCurveTo(252, 80, 250, 68)
+      c.moveTo(170, 70)
+      c.lineTo(170, 80)
+      c.moveTo(225, 62)
+      c.lineTo(225, 80)
+      c.stroke()
+      // Driver.
+      c.beginPath()
+      c.arc(205, 24, 8, 0, Math.PI * 2)
+      c.fill()
+      c.fillRect(198, 30, 16, 14)
+      // Three horses, staggered.
+      for (const [hx, hy] of [
+        [10, 44],
+        [44, 38],
+        [78, 44],
+      ]) {
+        c.beginPath()
+        c.ellipse(hx + 30, hy + 14, 22, 9, 0, 0, Math.PI * 2)
+        c.fill()
+        c.beginPath()
+        c.moveTo(hx + 10, hy + 10)
+        c.lineTo(hx + 2, hy - 8)
+        c.lineTo(hx - 6, hy - 6)
+        c.lineTo(hx + 2, hy + 14)
+        c.fill()
+        c.lineWidth = 4
+        for (const lx of [hx + 14, hx + 22, hx + 40, hx + 48]) {
+          c.beginPath()
+          c.moveTo(lx, hy + 18)
+          c.lineTo(lx + (lx % 3) - 1, hy + 38)
+          c.stroke()
+        }
+      }
+      // Shaft arch (duga) over the middle horse.
+      c.lineWidth = 3
+      c.beginPath()
+      c.arc(56, 44, 14, Math.PI, 0)
+      c.stroke()
+      c.lineWidth = 2
+      c.beginPath()
+      c.moveTo(110, 56)
+      c.lineTo(160, 58)
+      c.stroke()
+    }),
+  /** An LED flame facade: stacked flame tongues, white, tinted live. */
+  flame: (s: Phaser.Scene) =>
+    sprite(s, 'scn_flamefx', 64, 160, (c) => {
+      for (let i = 0; i < 3; i++) {
+        const g = c.createLinearGradient(0, 160, 0, 0)
+        g.addColorStop(0, 'rgba(255,255,255,0.9)')
+        g.addColorStop(1, 'rgba(255,255,255,0)')
+        c.fillStyle = g
+        const x = 14 + i * 18
+        c.beginPath()
+        c.moveTo(x - 12, 160)
+        c.bezierCurveTo(x - 16, 100, x + 10, 70, x + 2, 10 + i * 18)
+        c.bezierCurveTo(x + 18, 60, x + 16, 110, x + 14, 160)
+        c.closePath()
+        c.fill()
+      }
+    }),
 }
 
 // ---------------------------------------------------------------- helpers
@@ -433,6 +536,60 @@ function anchorFx(c: LifeContext, a: Anchor, index: number): void {
         maxAliveParticles: 16,
       })
       place(c, a, mist)
+      return
+    }
+    case 'ferry': {
+      // A lane: ferries cross now and then, in either direction.
+      if (reduced) return
+      const key = SPR.ferry(scene)
+      const fw = s * 3
+      const cross = (): void => {
+        const dir = Math.random() < 0.5 ? 1 : -1
+        const f = scene.add.image(dir > 0 ? -fw : c.w + fw, a.y, key).setDisplaySize(fw, fw * 0.375).setOrigin(0.5, 0.85).setFlipX(dir < 0).setTint(mix(0xffffff, c.mood.light, 0.25)).setDepth(0.5)
+        place(c, a, f)
+        const wake = scene.add.image(f.x, a.y, TEX.glow).setDisplaySize(fw * 1.2, s * 0.25).setTint(0xffffff).setAlpha(0.18).setDepth(0.45)
+        scene.tweens.add({ targets: [f, wake], x: dir > 0 ? c.w + fw : -fw, duration: rand(38000, 60000), onComplete: () => (f.destroy(), wake.destroy()) })
+        scene.tweens.add({ targets: f, y: a.y + s * 0.04, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
+      }
+      cross()
+      every(c, 16000, 30000, cross, rand(4000, 12000))
+      return
+    }
+    case 'troika': {
+      if (reduced) return
+      const key = SPR.troika(scene)
+      const tw = s * 3
+      const ride = (): void => {
+        const dir = Math.random() < 0.5 ? 1 : -1
+        const t = scene.add.image(dir > 0 ? -tw : c.w + tw, a.y, key).setDisplaySize(tw, tw * 0.375).setOrigin(0.5, 1).setFlipX(dir < 0).setTint(shade(c.mood.ground, 0.8)).setDepth(0.5)
+        // The lantern on the sleigh, and a little snow kicked up.
+        const lamp = scene.add.image(t.x, a.y - tw * 0.2, TEX.glow).setDisplaySize(s * 1.4, s * 1.4).setTint(0xffc870).setBlendMode(ADD).setAlpha(0.8).setDepth(0.55)
+        const off = dir > 0 ? tw * 0.38 : -tw * 0.38
+        scene.tweens.add({
+          targets: t,
+          x: dir > 0 ? c.w + tw : -tw,
+          duration: rand(18000, 26000),
+          onUpdate: () => lamp.setPosition(t.x + off, a.y - tw * 0.22),
+          onComplete: () => (t.destroy(), lamp.destroy()),
+        })
+        scene.tweens.add({ targets: t, y: a.y - s * 0.05, duration: 220, yoyo: true, repeat: -1 })
+      }
+      ride()
+      every(c, 14000, 24000, ride, rand(6000, 10000))
+      return
+    }
+    case 'flame': {
+      // LED facade: flame tongues rise through the tower, colours cycle.
+      const key = SPR.flame(scene)
+      const tints = c.mood.accents && c.mood.accents.length ? c.mood.accents : [a.color ?? 0xff8a2a]
+      for (let i = 0; i < 2; i++) {
+        const f = scene.add.image(a.x, a.y + s * 0.4, key).setOrigin(0.5, 1).setDisplaySize(s * 0.28, s * 0.8).setTint(tints[i % tints.length]).setBlendMode(ADD).setAlpha(0.35).setDepth(0.5)
+        place(c, a, f)
+        if (reduced) continue
+        scene.tweens.add({ targets: f, scaleY: { from: f.scaleY * 0.6, to: f.scaleY * 1.05 }, alpha: { from: 0.45, to: 0.05 }, duration: rand(1400, 2000), repeat: -1, delay: i * 800, ease: 'Sine.easeOut' })
+        let k = i
+        scene.time.addEvent({ delay: 2200, loop: true, callback: () => f.setTint(tints[++k % tints.length]) })
+      }
       return
     }
     case 'lava': {
@@ -701,6 +858,53 @@ function ambient(c: LifeContext, life: Life): void {
         })
         .setDepth(D_FRONT_FX)
       return
+    case 'seagulls': {
+      // Slow gliders over the water: white, a lazy flap now and then.
+      const key = SPR.bird(scene)
+      const glide = (): void => {
+        const n = Phaser.Math.Between(1, 3)
+        for (let i = 0; i < n; i++) {
+          const size = u * rand(0.03, 0.05)
+          const dir = Math.random() < 0.5 ? 1 : -1
+          const y0 = h * rand(0.12, 0.5)
+          const b = scene.add.image(dir > 0 ? -size * 2 : w + size * 2, y0, key).setDisplaySize(size, size * 0.45).setTint(mix(0xffffff, m.light, 0.2)).setAlpha(0.9).setDepth(D_SKY).setFlipX(dir < 0)
+          scene.tweens.add({ targets: b, x: dir > 0 ? w + size * 3 : -size * 3, duration: rand(16000, 26000), delay: i * 700, onComplete: () => b.destroy() })
+          scene.tweens.add({ targets: b, y: y0 + rand(-0.06, 0.06) * h, duration: rand(2500, 4000), yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
+          scene.tweens.add({ targets: b, scaleY: b.scaleY * 0.5, duration: 300, yoyo: true, repeat: -1, repeatDelay: rand(900, 2200) })
+        }
+      }
+      glide()
+      every(c, 4000, 9000, glide, 1200)
+      return
+    }
+    case 'fireworks': {
+      const colors = tints(m, [0xffd24a, 0xff5a7a, 0x5ad0ff])
+      const burst = (): void => {
+        const x = w * rand(0.12, 0.88)
+        const y = h * rand(0.1, 0.32)
+        const col = pick(colors)
+        const e = scene.add
+          .particles(x, y, TEX.spark, {
+            speed: { min: u * 0.06, max: u * 0.18 },
+            angle: { min: 0, max: 360 },
+            gravityY: u * 0.06,
+            scale: { start: u / 1500, end: 0 },
+            alpha: { start: 1, end: 0 },
+            tint: [col, mix(col, 0xffffff, 0.5)],
+            lifespan: { min: 900, max: 1500 },
+            quantity: 40,
+            frequency: -1,
+            blendMode: ADD,
+          })
+          .setDepth(D_SKY)
+        e.explode(40)
+        const flash = scene.add.image(x, y, TEX.glow).setDisplaySize(u * 0.2, u * 0.2).setTint(col).setBlendMode(ADD).setAlpha(0.5).setDepth(D_SKY)
+        scene.tweens.add({ targets: flash, alpha: 0, duration: 600, onComplete: () => flash.destroy() })
+        scene.time.delayedCall(1800, () => e.destroy())
+      }
+      every(c, 1400, 3600, burst, 800)
+      return
+    }
     // ------------------------------------------------------- weather
     case 'rain':
       scene.add

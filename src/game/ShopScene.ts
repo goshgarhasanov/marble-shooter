@@ -2,7 +2,8 @@ import Phaser from 'phaser'
 import { Audio } from '../audio'
 import { BALANCE } from '../core'
 import { FROG_POWER, mysteryOdds, rollMystery, RARITY_COLOR, type Rarity } from '../core/catalog'
-import { CATALOG, FULL_CATALOG, isPremium, itemById, type ShopItem } from '../core/shop'
+import { CATALOG, FULL_CATALOG, GEM_IN_COINS, isPremium, itemById, type ShopItem } from '../core/shop'
+import { singleCurrency } from '../platform'
 import { getLocale, t } from '../i18n'
 import { shopT } from '../i18n/shop'
 import * as net from '../net/server'
@@ -66,7 +67,6 @@ type Sort = 'featured' | 'up' | 'down'
 const TAB_ORDER: readonly Tab[] = ['booster', 'character', 'frogSkin', 'marbleSet', 'effects', 'mystery']
 const SORTS: readonly Sort[] = ['featured', 'up', 'down']
 /** Gem → coin rate used only to sort mixed-currency shelves by price. */
-const GEM_IN_COINS = 60
 const CARD_GAP = 12
 const GEM_TINT = 0xb56cff
 const LIVING_FRAME_MS = 90
@@ -222,6 +222,7 @@ export class ShopScene extends Phaser.Scene {
     gildTitle(title)
     const balance = this.badge(right, headY, TEX.coin, coins(), PALETTE.goldInt, PALETTE.gold, (x) => (this.coinText = x))
     const gemBadge = this.badge(right - balance.getBounds().width - 10 * l.ui, headY, TEX.gem, getGems(), GEM_TINT, '#d8f2ff', (x) => (this.gemText = x))
+    if (singleCurrency()) gemBadge.setVisible(false)
     const off = onCoinsChanged((value) => {
       this.coinText?.setText(value.toLocaleString(getLocale()))
       this.gemText?.setText(getGems().toLocaleString(getLocale()))

@@ -885,9 +885,12 @@ const STRINGS: Record<Locale, Dict> = {
 
 const STORAGE_KEY = 'ms.locale'
 
-function detect(): Locale {
+function detect(platformLang?: string | null): Locale {
   const saved = storage.getItem(STORAGE_KEY)
   if (saved && (LOCALES as readonly string[]).includes(saved)) return saved as Locale
+  // The portal's own language (Yandex, CrazyGames, Telegram) beats the browser's.
+  const fromPlatform = platformLang?.slice(0, 2).toLowerCase()
+  if (fromPlatform && (LOCALES as readonly string[]).includes(fromPlatform)) return fromPlatform as Locale
 
   const nav = navigator.language.slice(0, 2).toLowerCase()
   return (LOCALES as readonly string[]).includes(nav) ? (nav as Locale) : 'en'
@@ -895,8 +898,8 @@ function detect(): Locale {
 
 let current: Locale = 'en'
 
-export function initLocale(): Locale {
-  current = detect()
+export function initLocale(platformLang?: string | null): Locale {
+  current = detect(platformLang)
   return current
 }
 

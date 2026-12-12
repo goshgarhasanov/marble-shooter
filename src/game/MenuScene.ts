@@ -10,6 +10,8 @@ import { coins } from '../wallet'
 import { layoutOf, onResize, type Layout } from './layout'
 import { buildLogo, egyptBackdrop, introSlam, plaqueButton, type LogoParts } from './egyptMenu'
 import { addSessionHook } from './sessionHook'
+import { addEventBanner } from './eventBanner'
+import { singleCurrency } from '../platform'
 import { createAllTextures, TEX, frogCursorCss } from './textures'
 import {
   appear,
@@ -96,6 +98,9 @@ export class MenuScene extends Phaser.Scene {
     // düğmeler arasına sıkıştırılınca yatay telefonda alt yazının üstüne
     // biniyorlardı — köşeler her en-boy oranında güvenli.
     const badges = this.buildStatusRow(l, reached)
+    // Live-ops: the running (or next) event, with its countdown.
+    const banner = addEventBanner(this, l, this.sideWidth)
+    if (banner) badges.push(banner)
 
     // Başlık önce, düğmeler sırayla arkasından: ekran tek hamlede
     // "yapıştırılmak" yerine kurulurken izleniyor.
@@ -250,8 +255,16 @@ export class MenuScene extends Phaser.Scene {
     coinBadge.container.setPosition(l.w - l.safeRight - pad - coinBadge.width / 2, y)
     gemBadge.container.setPosition(coinBadge.container.x - coinBadge.width / 2 - 10 * l.ui - gemBadge.width / 2, y)
 
+    this.sideWidth = pad + coinBadge.width + 10 * l.ui + gemBadge.width
+    if (singleCurrency()) {
+      gemBadge.container.setVisible(false)
+      this.sideWidth = pad + coinBadge.width
+    }
     return [levelBadge.container, gemBadge.container, coinBadge.container]
   }
+
+  /** Width the right-hand badges take (the event banner sits between the corners). */
+  private sideWidth = 0
 
   private statusBadge(
     value: string,

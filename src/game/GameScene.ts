@@ -75,6 +75,8 @@ import { RunExtras, type RunMode } from './runModes'
 import { tombLevel } from '../core/tomb'
 import { EPIC_SCORE, HighlightTracker, makeMoment, type Moment } from '../core/clips'
 import { rememberMoment } from './clips/share'
+import { eventById, stageLevel } from '../core/events'
+import { worldName } from '../i18n/events'
 
 /**
  * Hidden assist after repeated failures on the same level (dynamic
@@ -236,6 +238,10 @@ export class GameScene extends Phaser.Scene {
     if (data?.level !== undefined) this.levelNumber = Phaser.Math.Clamp(data.level, 1, LEVEL_COUNT)
     // The tomb's chamber is the day's, whatever the caller passed.
     if (this.mode.kind === 'daily') this.levelNumber = tombLevel(this.mode.day)
+    if (this.mode.kind === 'event') {
+      const ev = eventById(this.mode.eventId)
+      this.levelNumber = (ev && stageLevel(ev, this.mode.stage)) || this.levelNumber
+    }
     this.spec = levelSpec(this.levelNumber)
   }
 
@@ -273,7 +279,7 @@ export class GameScene extends Phaser.Scene {
     this.audio.menuMusic.stop(1.8)
     if (!this.audio.music.isPlaying) this.audio.music.start()
     this.audio.music.setIntensity(0)
-    this.audio.music.setLevel(this.levelNumber)
+    this.audio.music.setLevel(this.levelNumber, this.world())
     this.events.once('shutdown', () => {
       // A restart or the next level starts this scene again right away;
       // only a real exit hands the music back to the ambient piece.
@@ -283,9 +289,9 @@ export class GameScene extends Phaser.Scene {
     })
 
     // The track palette follows the scene (graveyard, reef, volcano...).
-    this.theme = levelTheme(sceneryTrack(this.levelNumber), this.levelNumber)
+    this.theme = levelTheme(sceneryTrack(this.levelNumber, this.world()), this.levelNumber)
     createAllTextures(this, { ...this.theme, frog: this.frogColor() })
-    buildScenery(this, l, this.levelNumber)
+    buildScenery(this, l, this.levelNumber, this.world())
 
     // Menü, ESC, can kaybı sonrası yeniden başlatma — hepsi sahneyi kapatır.
     this.events.once('shutdown', () => gameplay().stop())
@@ -312,6 +318,18 @@ export class GameScene extends Phaser.Scene {
   }
 
   private hiddenAt = 0
+
+  /** Ranked runs (the tomb's one try, a duel) carry no ads of any kind. */
+  private rankedRun(): boolean {
+    return (this.mode.kind === 'daily' && this.mode.ranked) || (this.mode.kind === 'duel' && !this.mode.practice)
+  }
+
+  /** Event stages play in their regional world (scenery and music). */
+  private world(): { id: import('../core/events').WorldId; variant: number } | undefined {
+    if (this.mode.kind !== 'event') return undefined
+    const ev = eventById(this.mode.eventId)
+    return ev ? { id: ev.world, variant: ev.variant } : undefined
+  }
 
   // ------------------------------------------------------------ run start
 
@@ -367,7 +385,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Ranked / special modes pin the parameters (see runModes.ts). */
   private modeParams(base: SimParams): SimParams {
-    return RunExtras.paramsFor(this.mode, base)
+    return RunExtras.paramsFor(this.mode, base, equippedHero())
   }
 
   private pendingBoosters = { startBomb: false, extraLife: false, aimLine: false }
@@ -457,6 +475,7 @@ export class GameScene extends Phaser.Scene {
     for (const c of sim.coins) this.addCoinSprite(c.id, c.x, c.y)
 
     this.hud = new Hud(this, l, {
+      rewardedAllowed: () => interstitials.rewardedAllowed('user', this.rankedRun()),
       onRetry: () => void this.playAgain(),
       // Oyun sürerken ☰ menüye ATMAZ, duraklatır.
       onMenu: () => (this.finished ? this.leaveToMenu() : this.openPause()),
@@ -555,7 +574,7 @@ export class GameScene extends Phaser.Scene {
         l,
         {
           number: this.levelNumber,
-          title: sceneName(levelScene(this.levelNumber).archetype),
+          title: this.world() ? worldName(this.world()!.id) : sceneName(levelScene(this.levelNumber).archetype),
           note: notes.length ? notes.join('  ·  ') : undefined,
         },
         () => {
@@ -957,7 +976,7 @@ export class GameScene extends Phaser.Scene {
     if (this.mode.kind !== 'campaign') {
       // Daily Tomb / duel: their own result panel, no campaign rewards.
       this.recorded = true
-      const offer = kind === 'lose' && this.sim.canContinue && ads().rewardedAvailable()
+      const offer = kind === 'lose' && this.sim.canContinue && ads().rewardedAvailable() && interstitials.rewardedAllowed('user', this.rankedRun())
       if (offer) {
         this.recorded = false
         this.hud.showOverlay(kind, this.sim.levelScore, false, true, 0, 0)
@@ -1006,7 +1025,8 @@ export class GameScene extends Phaser.Scene {
         log: this.rec.log(),
         aim: this.rec.trace().aim,
         highlight: best,
-        mode: this.mode.kind,
+        // Event stages are campaign levels with campaign rules: the clip replays as one.
+        mode: this.mode.kind === 'event' ? 'campaign' : this.mode.kind,
         day: this.mode.kind === 'daily' ? this.mode.day : undefined,
         score: sim.levelScore,
         cleared,
@@ -1110,8 +1130,8 @@ export class GameScene extends Phaser.Scene {
   private async playAgain(): Promise<void> {
     if (this.finished) this.recordRun(this.lastResult === 'win')
 
-    if (this.lastResult === 'win' && interstitials.shouldShow(Date.now())) {
-      interstitials.markShown(Date.now())
+    if (interstitials.interstitialAllowed(Date.now(), { won: this.lastResult === 'win', ranked: this.rankedRun() })) {
+      interstitials.interstitialShown(Date.now())
       this.audio.duck(true)
       await ads().interstitial('level-end')
       this.audio.duck(false)
@@ -1157,7 +1177,7 @@ export class GameScene extends Phaser.Scene {
       this.extras?.finish(this.lastResult === 'win', this.ticket, () => undefined, () => undefined, true)
     }
     this.audio.voice.stop()
-    this.scene.start(this.mode.kind === 'daily' ? 'daily' : 'menu')
+    this.scene.start(this.mode.kind === 'daily' ? 'daily' : this.mode.kind === 'event' ? 'event' : 'menu')
   }
 
   /** Rewarded continue: the simulation revives the run (logged input). */
@@ -1168,6 +1188,7 @@ export class GameScene extends Phaser.Scene {
     let watched = false
     try {
       watched = await ads().rewarded('continue')
+      if (watched) interstitials.rewardedShown(Date.now())
     } finally {
       this.audio.duck(false)
       this.continueRequested = false
@@ -1192,6 +1213,7 @@ export class GameScene extends Phaser.Scene {
     let watched = false
     try {
       watched = await ads().rewarded('double-coins')
+      if (watched) interstitials.rewardedShown(Date.now())
     } finally {
       this.audio.duck(false)
       this.doubleRequested = false
@@ -1210,11 +1232,13 @@ export class GameScene extends Phaser.Scene {
   /** Bölüm başı: reklam izleyip zincire bir bomba iliştirme (logged input). */
   private async watchAdForBomb(): Promise<void> {
     if (this.adBombRequested || this.finished || !this.rec || !this.sim.params.adBomb) return
+    if (!interstitials.rewardedAllowed('user', this.rankedRun())) return
     this.adBombRequested = true
     this.audio.duck(true)
     let watched = false
     try {
       watched = await ads().rewarded('level-booster')
+      if (watched) interstitials.rewardedShown(Date.now())
     } finally {
       this.audio.duck(false)
     }

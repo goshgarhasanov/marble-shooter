@@ -22,6 +22,8 @@ import { reducedMotion } from '../Fx'
 import type { Layout } from '../layout'
 import { ARCHETYPES_A } from './archetypesA'
 import { ARCHETYPES_B } from './archetypesB'
+import { REGIONAL } from './regional'
+import type { WorldId } from '../../core/events'
 import { type Archetype, type Mood, type Painter, ch, paintOrb, paintSky, paintStars, rng } from './kit'
 import { type Anchor, addLife } from './life'
 
@@ -89,15 +91,21 @@ function evict(scene: Phaser.Scene, keep: string[]): void {
   }
 }
 
-/** Track/frog palette that suits the level's scene. */
-export function sceneryTrack(level: number): Archetype['track'] {
-  return SCENERY[levelScene(level).archetype].track
+/** A regional bonus world (events) instead of the level's own scene. */
+export interface WorldRef {
+  id: WorldId
+  variant: number
+}
+
+/** Track/frog palette that suits the level's scene (or the event world). */
+export function sceneryTrack(level: number, world?: WorldRef): Archetype['track'] {
+  return world ? REGIONAL[world.id].track : SCENERY[levelScene(level).archetype].track
 }
 
 /** Paints (or reuses) the level's scenery and adds its living effects. */
-export function buildScenery(scene: Phaser.Scene, l: Layout, level: number): void {
-  const { archetype, variant } = levelScene(level)
-  const def = SCENERY[archetype]
+export function buildScenery(scene: Phaser.Scene, l: Layout, level: number, world?: WorldRef): void {
+  const { archetype, variant } = world ? { archetype: world.id, variant: world.variant } : levelScene(level)
+  const def = world ? REGIONAL[world.id] : SCENERY[archetype as ArchetypeId]
   const mood = def.moods[variant % def.moods.length]
   const w = Math.round(l.w)
   const h = Math.round(l.h)

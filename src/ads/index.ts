@@ -1,6 +1,7 @@
 import { BALANCE } from '../core/balance'
 import { NullAdProvider, PLACEMENT, type AdProvider, type Placement } from './AdProvider'
 import { InterstitialGate } from './gate'
+import { AdPolicy } from '../platform/adPolicy'
 import { GameplaySession } from './session'
 
 export type { AdProvider, Placement }
@@ -10,9 +11,10 @@ export { NullAdProvider, GameplaySession, InterstitialGate, PLACEMENT }
  * Geçiş reklamı sıklığı oturum boyunca hatırlanmalı: sahne her bölümde
  * yeniden kuruluyor, sayaç orada tutulsa her bölümde sıfırlanırdı.
  */
-export const interstitials = new InterstitialGate({
+export const interstitials = new AdPolicy({
   skipLevels: BALANCE.ads.interstitialSkipLevels,
-  minGap: BALANCE.ads.interstitialMinGap,
+  minLevelsBetween: 2,
+  minGapSec: BALANCE.ads.interstitialMinGap,
   maxPerSession: BALANCE.ads.interstitialMaxPerSession,
 })
 

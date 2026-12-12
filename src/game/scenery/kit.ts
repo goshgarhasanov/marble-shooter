@@ -61,8 +61,8 @@ export interface Mood {
   orb?: { kind: 'moon' | 'sun' | 'planet'; x: number; y: number; r: number; color?: number }
   /** Star density 0..1. */
   stars?: number
-  /** Extra living weather for this variant. */
-  weather?: Weather[]
+  /** Extra living weather (or other life) for this variant. */
+  weather?: Life[]
   /** Seed tweak so variants of one archetype lay out differently. */
   seed: number
   /** Colour that far layers fade into; defaults to the horizon colour. */
@@ -89,9 +89,11 @@ export interface Painter {
  * Where a living effect sits on the painting:
  * fire (flame + flicker), glow (slow pulse), blink (beacon), smoke (plume),
  * gear (turning wheel), kelp (swaying frond), beam (sweeping light),
- * fall (waterfall spray), lava (bubbling pool).
+ * fall (waterfall spray), lava (bubbling pool), ferry (a lane where ferries
+ * cross), troika (a road where a lit sleigh passes), flame (an LED flame
+ * facade, `size` = tower height).
  */
-export type AnchorKind = 'fire' | 'glow' | 'blink' | 'smoke' | 'gear' | 'kelp' | 'beam' | 'fall' | 'lava'
+export type AnchorKind = 'fire' | 'glow' | 'blink' | 'smoke' | 'gear' | 'kelp' | 'beam' | 'fall' | 'lava' | 'ferry' | 'troika' | 'flame'
 
 /** Animated life that does not need an anchor. */
 export type Life =
@@ -111,6 +113,8 @@ export type Life =
   | 'shooting'
   | 'glints'
   | 'steam'
+  | 'seagulls'
+  | 'fireworks'
   | Weather
 
 export interface Archetype {

@@ -11,6 +11,7 @@ import { migrate, type Db, type Queryable } from '../server/db'
 import { BALANCE, FULL_CATALOG, MECHANIC_INTRO, RULES, chestOf, levelSpec, fallbackGems, itemById, starsFor } from '../src/core'
 import { TOMB_ROW, shiftDay, tombDayOf, tombHero, tombLevel, tombParams } from '../src/core'
 import { tombSeed } from '../server/tomb'
+import { EVENT_ITEM_IDS, eventById, runTokens, tokenMultiplier } from '../src/core/events'
 import { LOG_LIMITS, SIM_VERSION, decodeLog, fromBase64, replay, encodeLog, toBase64, type RunLog, type SimParams } from '../src/core/sim'
 import { HUMAN, PERFECT, playLevel as botPlay, type BotSkill } from '../scripts/simBot'
 
@@ -1325,5 +1326,133 @@ describe('automation heuristics', () => {
     assert.ok(rep.signals.shots >= 15)
     assert.equal(await suspicion(), 0, "the account's counter is untouched")
     assert.deepEqual(await runFlags(res.runId), [])
+  })
+})
+
+describe('live-ops events', () => {
+  // Saturday 12 Dec 2026, 13:00 in Istanbul/Baku/Moscow: the weekend fair runs.
+  const SAT = '2026-12-12T10:00:00Z'
+  const WEEKEND = 'weekend-2026-12-12'
+
+  async function eventRun(p: ReturnType<typeof client>, eventId: string, stage: number, opts: { skill?: BotSkill } = {}) {
+    const start = await p.call('POST', '/api/runs', { level: 1, mode: 'event', eventId, stage })
+    if (start.status !== 200) return { start, finish: null }
+    const log = botLog(start.body.params, opts.skill ?? PERFECT)
+    advance(Math.ceil(log.endTick / 60) + 5)
+    const finish = await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(log))
+    return { start, finish }
+  }
+
+  test('the server says which event runs, by its own clock', async () => {
+    clock = new Date(SAT)
+    const p = await newPlayer()
+    const r = await p.call('GET', '/api/events')
+    assert.equal(r.status, 200)
+    assert.equal(r.body.serverNow, clock.getTime())
+    assert.deepEqual(r.body.events, [{ id: WEEKEND, progress: { tokens: 0, stages: 0, claimed: [] } }])
+  })
+
+  test('a stage plays its level, pays tokens from the replay, opens the next stage', async () => {
+    clock = new Date(SAT)
+    const p = await newPlayer()
+    const { start, finish } = await eventRun(p, WEEKEND, 1)
+    assert.equal(start.status, 200, JSON.stringify(start.body))
+    const ev = eventById(WEEKEND)!
+    assert.equal(start.body.params.level, ev.stages[0])
+    assert.equal(finish!.status, 200, JSON.stringify(finish!.body))
+    const e = finish!.body.event
+    assert.equal(e.eventId, WEEKEND)
+    assert.equal(e.tokens, runTokens(e.stars, true, 1))
+    assert.deepEqual(e.progress, { tokens: e.tokens, stages: 1, claimed: [] })
+    // Campaign progress is untouched by an event stage.
+    assert.equal(finish!.body.profile.levelReached, 1)
+  })
+
+  test('stages open in order; a closed or unknown event never starts', async () => {
+    clock = new Date(SAT)
+    const p = await newPlayer()
+    assert.equal((await p.call('POST', '/api/runs', { level: 1, mode: 'event', eventId: WEEKEND, stage: 2 })).status, 403)
+    assert.equal((await p.call('POST', '/api/runs', { level: 1, mode: 'event', eventId: 'weekend-2026-12-19', stage: 1 })).status, 409)
+    assert.equal((await p.call('POST', '/api/runs', { level: 1, mode: 'event', eventId: 'ramadan-2027', stage: 1 })).status, 409)
+    assert.equal((await p.call('POST', '/api/runs', { level: 1, mode: 'event', eventId: 'gold-2026', stage: 1 })).status, 400)
+    assert.equal((await p.call('POST', '/api/runs', { level: 1, mode: 'event', eventId: WEEKEND, stage: 99 })).status, 400)
+  })
+
+  test('a lost stage pays nothing and opens nothing', async () => {
+    clock = new Date(SAT)
+    const p = await newPlayer()
+    const start = await p.call('POST', '/api/runs', { level: 1, mode: 'event', eventId: WEEKEND, stage: 1 })
+    advance(5)
+    const finish = await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog()))
+    if (finish.status === 200) {
+      assert.equal(finish.body.event?.tokens ?? 0, 0)
+      assert.equal(finish.body.event?.progress.stages ?? 0, 0)
+    }
+  })
+
+  test('claims are validated and idempotent', async () => {
+    clock = new Date(SAT)
+    const p = await newPlayer()
+    await setCoins(0)
+    assert.equal((await p.call('POST', `/api/events/${WEEKEND}/claim/0`)).status, 409) // nothing earned yet
+    const { finish } = await eventRun(p, WEEKEND, 1)
+    const tokens = finish!.body.event.progress.tokens as number
+    const ev = eventById(WEEKEND)!
+    assert.ok(tokens >= ev.tiers[0].points, `bot earned ${tokens}`)
+    const before = await coins()
+    const first = await p.call('POST', `/api/events/${WEEKEND}/claim/0`)
+    assert.equal(first.status, 200, JSON.stringify(first.body))
+    assert.equal(first.body.coins, ev.tiers[0].reward.coins)
+    assert.equal(await coins(), before + ev.tiers[0].reward.coins!)
+    const again = await p.call('POST', `/api/events/${WEEKEND}/claim/0`)
+    assert.equal(again.status, 200)
+    assert.equal(again.body.already, true)
+    assert.equal(await coins(), before + ev.tiers[0].reward.coins!, 'a repeat claim never pays twice')
+    // Concurrent repeats: still one payment.
+    await Promise.all([1, 2, 3].map(() => p.call('POST', `/api/events/${WEEKEND}/claim/0`)))
+    assert.equal(await coins(), before + ev.tiers[0].reward.coins!)
+    // Out of range and unreached tiers.
+    assert.ok([400, 404].includes((await p.call('POST', `/api/events/${WEEKEND}/claim/9`)).status))
+    assert.equal((await p.call('POST', `/api/events/gold-2026/claim/0`)).status, 404)
+    if (tokens < ev.tiers[2].points) assert.equal((await p.call('POST', `/api/events/${WEEKEND}/claim/2`)).status, 409)
+  })
+
+  test('rewards stay claimable for a few days, then the window closes', async () => {
+    clock = new Date(SAT)
+    const p = await newPlayer()
+    await eventRun(p, WEEKEND, 1)
+    clock = new Date('2026-12-15T10:00:00Z') // Tuesday: event over, grace running
+    assert.equal((await p.call('POST', '/api/runs', { level: 1, mode: 'event', eventId: WEEKEND, stage: 2 })).status, 409)
+    const list = await p.call('GET', '/api/events')
+    assert.ok(list.body.events.some((e: { id: string }) => e.id === WEEKEND))
+    assert.equal((await p.call('POST', `/api/events/${WEEKEND}/claim/0`)).status, 200)
+    clock = new Date('2026-12-20T10:00:00Z')
+    assert.equal((await p.call('POST', `/api/events/${WEEKEND}/claim/1`)).status, 409)
+  })
+
+  test('event-only items cannot be bought, only earned', async () => {
+    const p = await newPlayer()
+    await setCoins(1_000_000)
+    for (const id of EVENT_ITEM_IDS) {
+      const r = await p.call('POST', '/api/shop/buy', { itemId: id })
+      assert.notEqual(r.status, 200, id)
+    }
+  })
+
+  test('the festival item tier grants the item once, coins if already owned', async () => {
+    clock = new Date('2026-12-26T10:00:00Z') // New Year festival (Saturday: double tokens)
+    const p = await newPlayer()
+    const ev = eventById('newyear-2026')!
+    const top = ev.tiers.length - 1
+    await pg.query(
+      `INSERT INTO event_progress (user_id, event_id, tokens, stages, updated_at) SELECT id, $1, $2, 0, now() FROM users`,
+      [ev.id, ev.tiers[top].points],
+    )
+    const r = await p.call('POST', `/api/events/${ev.id}/claim/${top}`)
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    assert.equal(r.body.item, ev.tiers[top].reward.item)
+    const owned = (await pg.query<{ owned: string[] }>('SELECT owned FROM users LIMIT 1')).rows[0].owned
+    assert.ok(owned.includes(ev.tiers[top].reward.item!))
+    assert.equal(tokenMultiplier(ev, clock.getTime()), 2)
   })
 })

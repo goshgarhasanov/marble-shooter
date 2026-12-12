@@ -721,6 +721,133 @@ const SETS: Record<string, SetDef> = {
       }
     },
   },
+  // ------------------------------------------------- event-only (live-ops)
+  /** Ramadan evenings: warm glass with a lantern's pierced gold cage and a living flame. */
+  lantern: {
+    symbol: 'gold',
+    living: true,
+    spec: 0.8,
+    body(ctx, R, r, c, t) {
+      sphere(ctx, R, r, c, 0.5, -0.55)
+      const flick = 0.75 + 0.25 * Math.sin(t * TAU * 3) * Math.sin(t * TAU)
+      ctx.globalCompositeOperation = 'lighter'
+      glow(ctx, R, R * 1.1, r * 0.75 * flick, 'rgba(255,214,140,0.55)', 'rgba(255,160,60,0)')
+      ctx.globalCompositeOperation = 'source-over'
+      // Pierced cage: gold ribs and a row of small star cut-outs.
+      ctx.strokeStyle = '#f2c23a'
+      ctx.lineWidth = r * 0.05
+      for (const k of [-0.55, 0, 0.55]) {
+        ctx.beginPath()
+        ctx.ellipse(R + k * r * 0.9, R, r * (1 - Math.abs(k) * 0.6) * 0.35, r * 0.98, 0, 0, TAU)
+        ctx.stroke()
+      }
+      ctx.beginPath()
+      ctx.ellipse(R, R, r * 0.98, r * 0.3, 0, 0, TAU)
+      ctx.stroke()
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * TAU
+        star(ctx, R + Math.cos(a) * r * 0.62, R + Math.sin(a) * r * 0.62 * 0.5, r * 0.07, 0.75 * flick)
+      }
+    },
+  },
+  /** Novruz: deep lacquer with gold buta (paisley) flames. */
+  buta: {
+    symbol: 'white',
+    spec: 0.9,
+    body(ctx, R, r, c) {
+      sphere(ctx, R, r, c, 0.4, -0.6)
+      ctx.fillStyle = 'rgba(242,194,58,0.9)'
+      for (let i = 0; i < 5; i++) {
+        ctx.save()
+        ctx.translate(R, R)
+        ctx.rotate((i / 5) * TAU + 0.3)
+        ctx.translate(0, -r * 0.64)
+        const s = r * 0.17
+        ctx.beginPath()
+        ctx.moveTo(0, s)
+        ctx.bezierCurveTo(-s * 1.1, s * 0.9, -s * 0.9, -s * 0.6, s * 0.3, -s)
+        ctx.bezierCurveTo(-s * 0.1, -s * 0.4, s * 1.1, -s * 0.1, 0, s)
+        ctx.fill()
+        ctx.restore()
+      }
+      ctx.strokeStyle = 'rgba(242,194,58,0.7)'
+      ctx.lineWidth = r * 0.03
+      ctx.beginPath()
+      ctx.arc(R, R, r * 0.42, 0, TAU)
+      ctx.stroke()
+    },
+  },
+  /** Kurban Bayramı: white-glazed tile glass with tulip line work. */
+  tulip: {
+    symbol: 'engrave',
+    spec: 1,
+    body(ctx, R, r, c) {
+      sphere(ctx, R, r, c, 0.55, -0.45)
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'
+      ctx.lineWidth = r * 0.04
+      for (let i = 0; i < 3; i++) {
+        ctx.save()
+        ctx.translate(R, R)
+        ctx.rotate((i / 3) * TAU)
+        ctx.translate(0, -r * 0.55)
+        const s = r * 0.22
+        ctx.beginPath()
+        ctx.moveTo(0, s)
+        ctx.quadraticCurveTo(-s * 0.9, s * 0.2, -s * 0.5, -s)
+        ctx.lineTo(-s * 0.15, -s * 0.3)
+        ctx.lineTo(0, -s * 1.1)
+        ctx.lineTo(s * 0.15, -s * 0.3)
+        ctx.lineTo(s * 0.5, -s)
+        ctx.quadraticCurveTo(s * 0.9, s * 0.2, 0, s)
+        ctx.fill()
+        ctx.stroke()
+        ctx.restore()
+      }
+    },
+  },
+  /** Victory Day: a living flame rising inside the glass. */
+  flame: {
+    symbol: 'glow',
+    living: true,
+    spec: 0.7,
+    rim: 0.35,
+    body(ctx, R, r, c, t) {
+      sphere(ctx, R, r, c, 0.35, -0.65)
+      ctx.globalCompositeOperation = 'lighter'
+      for (let i = 0; i < 3; i++) {
+        const ph = (t + i / 3) % 1
+        const y = R + r * 0.7 - ph * r * 1.3
+        const s = r * (0.45 - ph * 0.3)
+        glow(ctx, R + Math.sin((ph + i) * TAU) * r * 0.12, y, s, shade(c, 0.85, 0.6 * (1 - ph)), 'rgba(0,0,0,0)')
+      }
+      ctx.globalCompositeOperation = 'source-over'
+    },
+  },
+  /** New Year: a snow globe, flakes drifting down inside. */
+  snowglobe: {
+    symbol: 'frost',
+    living: true,
+    spec: 1.1,
+    body(ctx, R, r, c, t) {
+      sphere(ctx, R, r, c, 0.55, -0.5)
+      const rand = rng(c ^ 0x5157)
+      ctx.fillStyle = 'rgba(255,255,255,0.9)'
+      for (let i = 0; i < 14; i++) {
+        const x0 = R + (rand() - 0.5) * r * 1.5
+        const y = R - r + (((rand() + t) % 1) * r * 2)
+        const x = x0 + Math.sin((t + rand()) * TAU) * r * 0.06
+        ctx.beginPath()
+        ctx.arc(x, y, r * (0.025 + rand() * 0.03), 0, TAU)
+        ctx.fill()
+      }
+      // A snow bank at the bottom of the globe.
+      ctx.fillStyle = 'rgba(245,250,255,0.85)'
+      ctx.beginPath()
+      ctx.ellipse(R, R + r * 0.95, r * 0.9, r * 0.32, 0, Math.PI, 0)
+      ctx.fill()
+    },
+  },
 }
 
 // ------------------------------------------------------------ finishing

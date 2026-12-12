@@ -62,6 +62,12 @@ const ROWS: Record<string, Row> = {
   marbles_vortex: ['Girdap', 'Burulğan', 'Вихрь', 'Vortex'],
   marbles_plasma: ['Plazma', 'Plazma', 'Плазма', 'Plasma'],
   marbles_diamond: ['Pırlanta', 'Brilyant', 'Бриллиант', 'Diamond'],
+  // --- event-only marble sets
+  marbles_ev_lantern: ['Akşam Feneri', 'Axşam Fənəri', 'Вечерний фонарь', 'Evening Lantern'],
+  marbles_ev_buta: ['Buta', 'Buta', 'Бута', 'Buta'],
+  marbles_ev_tulip: ['Lale Çini', 'Lalə Kaşı', 'Тюльпан-изразец', 'Tulip Tile'],
+  marbles_ev_flame: ['Zafer Alevi', 'Zəfər Alovu', 'Пламя Победы', 'Victory Flame'],
+  marbles_ev_snowglobe: ['Kar Küresi', 'Qar Kürəsi', 'Снежный шар', 'Snow Globe'],
   // --- trails
   trail_sparkle: ['Parıltı', 'Parıltı', 'Искры', 'Sparkle'],
   trail_bubbles: ['Baloncuk', 'Köpük', 'Пузыри', 'Bubbles'],

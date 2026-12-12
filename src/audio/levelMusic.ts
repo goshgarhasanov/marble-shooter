@@ -12,6 +12,10 @@
  * All material is generated here; nothing imitates an existing tune.
  */
 import { ARCHETYPES, type ArchetypeId, levelScene } from '../core/scenes'
+import { WORLDS, type WorldId } from '../core/events'
+
+/** A campaign scene or a regional event world. */
+export type MusicScene = ArchetypeId | WorldId
 
 // ------------------------------------------------------------------ types
 
@@ -29,10 +33,16 @@ export type Voice =
   | 'epiano'
   | 'steel'
   | 'harpsi'
+  // Regional voices (event worlds).
+  | 'ney'
+  | 'oud'
+  | 'tar'
+  | 'kamancha'
+  | 'balalaika'
 
 export type PadVoice = 'organPad' | 'warm' | 'glass' | 'strings' | 'dark' | 'none'
 export type BassVoice = 'sub' | 'pluckBass' | 'synthBass'
-export type Drum = 'kick' | 'snare' | 'hat' | 'tom' | 'shaker' | 'block' | 'taiko' | 'frame'
+export type Drum = 'kick' | 'snare' | 'hat' | 'tom' | 'shaker' | 'block' | 'taiko' | 'frame' | 'doum' | 'tek' | 'nagara' | 'sleigh'
 
 export interface Style {
   /** Scale intervals (semitones from the root). */
@@ -72,6 +82,13 @@ const IN_SCALE = [0, 1, 5, 7, 8]
 const YO_SCALE = [0, 2, 5, 7, 9]
 const PENTA = [0, 2, 4, 7, 9]
 const MINOR_PENTA = [0, 3, 5, 7, 10]
+// Makam / mugham colours: the half-flat second (and sixth) are real
+// microtones; the synth plays fractional MIDI notes as they are.
+const USSAK = [0, 1.5, 3, 5, 7, 8, 10]
+const RAST = [0, 2, 3.5, 5, 7, 9, 10.5]
+const SHUR = [0, 1.5, 3, 5, 7, 8, 10]
+const SEGAH = [0, 1.5, 3.5, 5, 7, 8.5, 10]
+const BAYATI_SHIRAZ = [0, 1, 4, 5, 7, 8, 11]
 
 /** One style per archetype. */
 export const STYLES: Record<ArchetypeId, Style> = {
@@ -197,8 +214,44 @@ export const STYLES: Record<ArchetypeId, Style> = {
   },
 }
 
+/**
+ * Regional event worlds. Each is a flavour, not a quotation: the modes,
+ * instruments and rhythms point at the tradition, the material is generated.
+ * - Istanbul: makam colours (Hicaz, Uşşak, Rast), ney and oud over a
+ *   darbuka maqsum (düm-tek-tek düm-tek).
+ * - Baku: mugham colours (Shur, Segah, Bayati-Shiraz) in a lilting 6/8,
+ *   tar tremolo and a bowed kamancha voice over the nagara.
+ * - Russian winter: folk minor and major, balalaika tremolo and bells,
+ *   an oom-pah bass and sleigh bells.
+ */
+export const WORLD_STYLES: Record<WorldId, Style> = {
+  istanbul: {
+    modes: [HIJAZ, USSAK, RAST], bpm: [84, 100], stepsPerBar: 8, swing: 0,
+    lead: ['ney', 'oud'], counter: 'oud', pad: 'warm', bass: 'pluckBass', bassStyle: 'hold',
+    drums: { doum: 'x...x...', tek: '.x.x..x.' }, hot: { tek: 'oooooooo', frame: 'x.....x.' },
+    progressions: [[0, 1, 0, 6], [0, 3, 1, 0], [0, 6, 5, 1]], density: 0.55,
+  },
+  baku: {
+    modes: [SHUR, SEGAH, BAYATI_SHIRAZ], bpm: [104, 122], stepsPerBar: 6, swing: 0,
+    lead: ['tar', 'kamancha'], counter: 'tar', pad: 'dark', bass: 'pluckBass', bassStyle: 'oompah',
+    drums: { nagara: 'x..x.o', tek: '.o..o.' }, hot: { nagara: 'x.xx.x', doum: '...x..' },
+    progressions: [[0, 3, 1, 0], [0, 6, 3, 0], [0, 1, 6, 0]], density: 0.6,
+  },
+  moscow: {
+    modes: [MINOR, DORIAN, MAJOR], bpm: [96, 112], stepsPerBar: 8, swing: 0,
+    lead: ['balalaika', 'bell'], counter: 'bell', pad: 'strings', bass: 'pluckBass', bassStyle: 'oompah',
+    drums: { sleigh: 'oooooooo', block: 'x...x...' }, hot: { sleigh: 'xoxoxoxo', kick: 'x...x...' },
+    progressions: [[0, 3, 4, 0], [0, 5, 3, 4], [0, 6, 3, 4]], density: 0.55,
+  },
+}
+
+/** Style of a campaign scene or an event world. */
+export function styleOf(scene: MusicScene): Style {
+  return (STYLES as Record<string, Style>)[scene] ?? WORLD_STYLES[scene as WorldId]
+}
+
 export interface MusicParams {
-  archetype: ArchetypeId
+  archetype: MusicScene
   variant: number
   /** MIDI note of the tonic (around C3..B3). */
   root: number
@@ -228,9 +281,10 @@ function rng(seed: number): () => number {
 /** Keys spread over the octave; variant and archetype both shift them. */
 const KEY_STEPS = [0, 7, 3, 10, 5]
 
-export function musicParams(archetype: ArchetypeId, variant: number): MusicParams {
-  const style = STYLES[archetype]
-  const a = ARCHETYPES.indexOf(archetype)
+export function musicParams(archetype: MusicScene, variant: number): MusicParams {
+  const style = styleOf(archetype)
+  const world = (WORLDS as readonly string[]).indexOf(archetype)
+  const a = world >= 0 ? ARCHETYPES.length + world : ARCHETYPES.indexOf(archetype as ArchetypeId)
   const v = ((variant % 5) + 5) % 5
   const seed = (a + 1) * 7919 + (v + 1) * 104729
   const r = rng(seed)
@@ -252,7 +306,8 @@ export function musicParams(archetype: ArchetypeId, variant: number): MusicParam
     variant: v,
     root,
     bpm,
-    mode: style.modes[v < 3 ? 0 : 1],
+    // Campaign: two modes over five variants; event worlds: one mode per mood.
+    mode: world >= 0 ? style.modes[v % style.modes.length] : style.modes[v < 3 ? 0 : 1],
     lead: style.lead[v % 2 === 0 ? 0 : 1],
     progressionA: progA,
     progressionB: progB === progA ? [...progA].reverse() : progB,
@@ -345,7 +400,7 @@ function vary(m: Motif, r: () => number, amount: number): Motif {
 
 /** Builds the full loop for these parameters. Deterministic. */
 export function compose(p: MusicParams): Score {
-  const style = STYLES[p.archetype]
+  const style = styleOf(p.archetype)
   const spb = style.stepsPerBar
   const r = rng(p.seed ^ 0x5bd1e995)
   const events: NoteEvent[] = []

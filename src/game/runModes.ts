@@ -10,6 +10,11 @@
 import Phaser from 'phaser'
 import { publicTombSeed, scoreGrid, shareCard, tombNumber, tombParams, tombRowReward } from '../core/tomb'
 import type { Recorder, SimParams } from '../core/sim'
+import { eventById, eventParams, type GameEvent } from '../core/events'
+import { starsFor } from '../core/levels'
+import { applyServerProgress, progressOf, recordStageLocal } from '../liveEvents'
+import { et, eventName, tokenName } from '../i18n/events'
+import { platform } from '../platform'
 import { t } from '../i18n'
 import { tt } from '../i18n/tomb'
 import * as net from '../net/server'
@@ -26,6 +31,8 @@ export type RunMode =
   | { kind: 'daily'; day: string; ranked: boolean }
   /** Friend ghost duel: same seed as the challenger, their ghost alongside. */
   | { kind: 'duel'; duelId: string; practice?: boolean }
+  /** Live-ops event stage (src/core/events.ts): its world, campaign rules of the stage's level. */
+  | { kind: 'event'; eventId: string; stage: number }
 
 // ------------------------------------------------------------ caches
 
@@ -107,7 +114,12 @@ export class RunExtras {
   }
 
   /** Parameters a mode pins (ranked: no boosters, no continue, no assist). */
-  static paramsFor(mode: RunMode, base: SimParams): SimParams {
+  static paramsFor(mode: RunMode, base: SimParams, hero: string | null = null): SimParams {
+    if (mode.kind === 'event') {
+      const ev = eventById(mode.eventId)
+      const p = ev ? eventParams(ev, mode.stage, base.seed, base.squash32, hero) : null
+      if (p) return p
+    }
     if (mode.kind === 'daily') return tombParams(mode.day, tombSeeds.get(mode.day) ?? publicTombSeed(mode.day), base.squash32)
     if (mode.kind === 'duel') {
       const d = duels.get(mode.duelId)
@@ -119,6 +131,10 @@ export class RunExtras {
   static title(mode: RunMode): string {
     if (mode.kind === 'daily') return `${tt('tombNumber', { n: tombNumber(mode.day) })} · ${mode.ranked ? tt('rankedAttempt') : tt('practice')}`
     if (mode.kind === 'duel') return mode.practice ? `${tt('duelTitle')} · ${tt('practice')}` : tt('duelTitle')
+    if (mode.kind === 'event') {
+      const ev = eventById(mode.eventId)
+      return ev ? `${eventName(ev.theme)} · ${et('stage', { n: mode.stage })}` : ''
+    }
     return ''
   }
 
@@ -194,13 +210,8 @@ export class RunExtras {
             return
           }
           const url = `${location.origin}${location.pathname}?duel=${id}`
-          const shared =
-            typeof navigator.share === 'function'
-              ? await navigator.share({ title: tt('duelTitle'), url }).then(
-                  () => true,
-                  () => false,
-                )
-              : false
+          // The platform shares the way its portal wants (t.me sheet, Poki link...).
+          const shared = await platform().share(url, tt('duelTitle'))
           if (!shared) await copyText(url)
           btn.setLabel(tt('linkCopied'))
         })()
@@ -254,6 +265,11 @@ export class RunExtras {
           steps,
         })
       })
+    }
+    if (mode.kind === 'event') {
+      const ev = eventById(mode.eventId)
+      // Recorded here, not in the card: leaving without the card still counts.
+      this.eventEarned = ev ? sent.then((res) => this.eventTokens(ev, mode.stage, won, res)) : Promise.resolve(0)
     }
     if (silent) return
     void this.card(won, score, timeline, sent, onMenu, onAgain)
@@ -315,6 +331,17 @@ export class RunExtras {
         if (r.coins || r.gems) lines.push([`+${r.coins} ${t('coins')}${r.gems ? `  +${r.gems} 💎` : ''}`, PALETTE.gold])
       } else if (mode.ranked && !net.SERVER_MODE) lines.push([tt('offlineRanked'), PALETTE.dim])
       lines.push([scoreGrid(timeline), PALETTE.text])
+    } else if (mode.kind === 'event') {
+      const ev = eventById(mode.eventId)
+      if (!ev) return
+      const tokens = await this.eventEarned
+      if (!scene.sys.isActive()) return
+      heading = won ? `${et('stage', { n: mode.stage })} ✓` : et('stage', { n: mode.stage })
+      headColor = won ? '#7fe0a8' : PALETTE.gold
+      lines.push([eventName(ev.theme), PALETTE.text])
+      lines.push([tokens > 0 ? et('earned', { n: tokens, token: tokenName(ev.token) }) : et('noTokens', { token: tokenName(ev.token) }), tokens > 0 ? PALETTE.gold : PALETTE.dim])
+      const top = ev.tiers[ev.tiers.length - 1].points
+      lines.push([et('reached', { n: Math.min(progressOf(ev.id).tokens, top), max: top }) + ` ${tokenName(ev.token)}`, '#9fd0ff'])
     } else return
 
     let y = top + 46 * l.ui
@@ -329,8 +356,9 @@ export class RunExtras {
     const bh = 50 * l.ui
     const by = top + ph - 44 * l.ui
     const fs = Math.round(17 * l.ui)
-    const again = makeButton(scene, cx - bw / 2 - 8 * l.ui, by, bw, bh, tt('again'), onAgain, { fontSize: fs })
-    const back = makeButton(scene, cx + bw / 2 + 8 * l.ui, by, bw, bh, mode.kind === 'daily' ? tt('toTomb') : t('menu'), onMenu, { fontSize: fs })
+    const again = makeButton(scene, cx - bw / 2 - 8 * l.ui, by, bw, bh, mode.kind === 'event' ? t('retry') : tt('again'), onAgain, { fontSize: fs })
+    const backLabel = mode.kind === 'daily' ? tt('toTomb') : mode.kind === 'event' ? et('toEvent') : t('menu')
+    const back = makeButton(scene, cx + bw / 2 + 8 * l.ui, by, bw, bh, backLabel, onMenu, { fontSize: fs })
     this.objs.push(again.container.setDepth(DEPTH + 2), back.container.setDepth(DEPTH + 2))
     // Share row: the spoiler-free result text (tomb) and the clip, side by side.
     const shareY = by - bh - 12 * l.ui
@@ -365,6 +393,22 @@ export class RunExtras {
       )
       this.objs.push(share.container.setDepth(DEPTH + 2))
     }
+  }
+
+  private eventEarned: Promise<number> = Promise.resolve(0)
+
+  /**
+   * Tokens of a finished event stage: the server's count when it replayed
+   * the run, else counted on the device by the same rules. Called once.
+   */
+  private eventTokens(ev: GameEvent, stage: number, won: boolean, res: net.FinishResult | null): number {
+    if (res?.event) {
+      applyServerProgress(res.event.eventId, res.event.progress)
+      return res.event.tokens
+    }
+    if (net.SERVER_MODE) return 0
+    const s = this.rec.sim.summary()
+    return recordStageLocal(ev, stage, starsFor(this.rec.sim.params.level, s.shots, won), won)
   }
 
   destroy(): void {

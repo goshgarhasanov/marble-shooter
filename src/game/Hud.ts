@@ -57,6 +57,8 @@ function vignetteTexture(scene: Phaser.Scene): void {
 }
 
 export interface HudCallbacks {
+  /** False in ranked runs: no ad offers there (see src/platform/adPolicy.ts). */
+  rewardedAllowed?: () => boolean
   onRetry(): void
   onMenu(): void
   /** Ödüllü reklamı izleyip bölüme devam etme isteği. */
@@ -712,7 +714,7 @@ export class Hud {
 
     // Teklif bölüm duyurusu geçtikten sonra çıkar ve kendiliğinden kaybolur;
     // oyuncu bir şey yapmak zorunda kalmıyor.
-    if (ads().rewardedAvailable()) {
+    if (ads().rewardedAvailable() && callbacks.rewardedAllowed?.() !== false) {
       scene.time.delayedCall(1500, () => this.showBoosterOffer())
     }
   }

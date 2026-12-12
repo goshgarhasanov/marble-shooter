@@ -11,3 +11,4 @@ public/og.jpg
 *.zip
 .data/
 dist-server/
+dist-*/

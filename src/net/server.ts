@@ -267,7 +267,11 @@ export interface RunRequest {
   level: number
   /** Booster ids consumed locally for this run. */
   boosters: string[]
-  mode: { kind: 'campaign' } | { kind: 'daily'; ranked: boolean } | { kind: 'duel'; duelId: string; practice?: boolean }
+  mode:
+    | { kind: 'campaign' }
+    | { kind: 'daily'; ranked: boolean }
+    | { kind: 'duel'; duelId: string; practice?: boolean }
+    | { kind: 'event'; eventId: string; stage: number }
   squash32: number
   lives: number
   scoreBefore: number
@@ -295,7 +299,29 @@ export interface FinishResult {
   tomb?: { day: string; score: number; cleared: boolean; rank: number; reward: { coins: number; gems: number } }
   /** Duel: both scores. */
   duel?: { duelId: string; you: number; them: number; won: boolean } | null
+  /** Event stage: tokens paid and the event's progress after it. */
+  event?: { eventId: string; tokens: number; stars: number; progress: { tokens: number; stages: number; claimed: number[] } }
   [k: string]: unknown
+}
+
+// ------------------------------------------------------------ live-ops events
+
+export interface EventsInfo {
+  serverNow: number
+  events: Array<{ id: string; progress: { tokens: number; stages: number; claimed: number[] } }>
+}
+
+/** The server's clock and my progress on the running / claimable events. */
+export function getEvents(): Promise<EventsInfo | null> {
+  return call<EventsInfo>('GET', '/events', undefined, { sync: false })
+}
+
+/** Claims a reached tier (idempotent on the server). */
+export function claimEventTier(
+  eventId: string,
+  tier: number,
+): Promise<{ coins: number; item?: string; already?: boolean; progress: { tokens: number; stages: number; claimed: number[] } } | null> {
+  return call('POST', `/events/${encodeURIComponent(eventId)}/claim/${tier}`)
 }
 
 // ------------------------------------------------------------ Daily Tomb & duels
@@ -358,7 +384,9 @@ export async function openRun(req: RunRequest): Promise<RunTicket | null> {
       ? { level: req.level, mode: 'tomb', squash32: req.squash32 }
       : mode.kind === 'duel'
         ? { level: req.level, mode: 'duel', duelId: mode.duelId, squash32: req.squash32 }
-        : {
+        : mode.kind === 'event'
+          ? { level: req.level, mode: 'event', eventId: mode.eventId, stage: mode.stage, squash32: req.squash32 }
+          : {
             level: req.level,
             boosters: req.boosters,
             squash32: req.squash32,

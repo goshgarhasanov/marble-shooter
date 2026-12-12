@@ -69,6 +69,8 @@ export interface ShopItem {
   bundle?: Record<string, number>
   /** Mystery chest rules (src/core/catalog.ts). */
   mystery?: MysteryBox
+  /** Earned only on a live-ops event track: never sold, never in a chest. */
+  eventOnly?: boolean
 }
 
 const { prices } = BALANCE.economy
@@ -207,7 +209,40 @@ export const EXTRA: readonly ShopItem[] = [
 
 export const FULL_CATALOG: readonly ShopItem[] = [...CATALOG, ...PREMIUM, ...EXTRA]
 
-const BY_ID = new Map(FULL_CATALOG.map((item) => [item.id, item]))
+/**
+ * Event-only cosmetics (src/core/events.ts tracks). Not part of the shop
+ * shelf or the mystery chests; the shop shows them once owned.
+ */
+const eventMarbles = (id: string): ShopItem => ({
+  id: `marbles_ev_${id}`,
+  kind: 'marbleSet',
+  price: 0,
+  rarity: 'epic',
+  nameKey: `marbles_ev_${id}`,
+  marbleStyle: id,
+  eventOnly: true,
+})
+
+export const EVENT_ITEMS: readonly ShopItem[] = ['lantern', 'buta', 'tulip', 'flame', 'snowglobe'].map(eventMarbles)
+
+const BY_ID = new Map([...FULL_CATALOG, ...EVENT_ITEMS].map((item) => [item.id, item]))
+
+/** Coins per gem when a build has a single currency (the shop's own rate). */
+export const GEM_IN_COINS = 60
+
+/**
+ * Single-currency builds (Poki): every gem price becomes a coin price at
+ * GEM_IN_COINS. Called once at boot; the catalog objects are rewritten in
+ * place so every screen reads the same prices.
+ */
+export function useSingleCurrency(): void {
+  for (const item of BY_ID.values()) {
+    if (item.currency !== 'gems') continue
+    const m = item as { currency?: Currency; price: number }
+    m.price = item.price * GEM_IN_COINS
+    m.currency = 'coins'
+  }
+}
 
 export function isPremium(item: ShopItem): boolean {
   return item.currency === 'gems'

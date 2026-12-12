@@ -279,7 +279,7 @@ export function recordGame(run: {
   const stars = starsFor(level, run.shotsFired, run.cleared)
   const firstThree = stars === 3 && getLevelStars(level) < 3
   setLevelStars(level, stars)
-  if (firstThree) p.gems += BALANCE.economy.gems.firstThreeStars
+  if (firstThree) payGems(p, BALANCE.economy.gems.firstThreeStars)
   // Bölüm geçildiyse bir sonrakinin kilidi açılır; kaybedildiyse bu bölüme
   // "ulaşılmış" sayılır — oyuncu geri döndüğünde aynı yerden devam etsin.
   setLevelReached(run.cleared ? level + 1 : level)
@@ -360,7 +360,7 @@ export function openChapterChest(chapter: number): (ChapterChest & { itemGranted
     }
   }
   p.chests = [...p.chests, chapter].sort((a, b) => a - b)
-  p.gems += gems
+  payGems(p, gems)
   persist()
   creditCoins(chest.coins)
   return { ...chest, gems, itemGranted }
@@ -488,9 +488,24 @@ export function getGems(): number {
   return loadProfile()?.gems ?? 0
 }
 
+/**
+ * Single-currency builds (Poki): gems are never shown, every gem the game
+ * would pay arrives as this many coins instead. 0 = gems are a currency.
+ */
+let gemsAsCoins = 0
+
+export function setGemsAsCoins(rate: number): void {
+  gemsAsCoins = Math.max(0, Math.floor(rate))
+}
+
+function payGems(p: { gems: number; coins: number }, amount: number): void {
+  if (gemsAsCoins > 0) p.coins += safeInt(amount) * gemsAsCoins
+  else p.gems += safeInt(amount)
+}
+
 export function creditGems(amount: number): number {
   const p = getProfile()
-  p.gems += safeInt(amount)
+  payGems(p, amount)
   persist()
   notifyCoins(p.coins)
   return p.gems

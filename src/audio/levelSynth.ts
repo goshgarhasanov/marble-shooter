@@ -22,6 +22,12 @@ const WAVES: Record<string, number[]> = {
   koto: [0, 1, 0.7, 0.45, 0.3, 0.2, 0.12, 0.08],
   warmPad: [0, 1, 0.5, 0.25, 0.12, 0.06],
   glassPad: [0, 1, 0, 0.3, 0, 0.15, 0, 0.08],
+  // Regional voices.
+  ney: [0, 1, 0.3, 0.12, 0.05, 0.02],
+  oud: [0, 1, 0.8, 0.5, 0.35, 0.25, 0.15, 0.1, 0.06],
+  tar: [0, 1, 0.55, 0.65, 0.3, 0.4, 0.2, 0.25, 0.1, 0.12],
+  kamancha: [0, 1, 0.7, 0.55, 0.42, 0.33, 0.26, 0.2, 0.15, 0.12, 0.09],
+  balalaika: [0, 1, 0.6, 0.45, 0.4, 0.2, 0.22, 0.1, 0.08],
 }
 
 interface VoiceShape {
@@ -33,6 +39,12 @@ interface VoiceShape {
   pluck: boolean
   level: number
   vibrato?: number
+  /** Plucked tremolo: long notes are re-struck this many times a second. */
+  tremolo?: number
+  /** Breath noise at the attack (ney). */
+  breath?: boolean
+  /** Pitch slides up into the note from this many cents below (oud). */
+  slide?: number
 }
 
 const SHAPES: Record<Voice, VoiceShape> = {
@@ -48,6 +60,11 @@ const SHAPES: Record<Voice, VoiceShape> = {
   epiano: { wave: 'epiano', attack: 0.005, release: 1.2, pluck: true, level: 0.26 },
   steel: { wave: 'steel', attack: 0.004, release: 0.7, pluck: true, level: 0.2 },
   harpsi: { wave: 'sawtooth', attack: 0.002, release: 0.45, pluck: true, level: 0.08 },
+  ney: { wave: 'ney', attack: 0.09, release: 0.3, pluck: false, level: 0.2, vibrato: 7, breath: true },
+  oud: { wave: 'oud', attack: 0.004, release: 0.7, pluck: true, level: 0.17, slide: 60 },
+  tar: { wave: 'tar', attack: 0.003, release: 0.5, pluck: true, level: 0.13, tremolo: 11 },
+  kamancha: { wave: 'kamancha', attack: 0.12, release: 0.3, pluck: false, level: 0.08, vibrato: 9 },
+  balalaika: { wave: 'balalaika', attack: 0.003, release: 0.4, pluck: true, level: 0.15, tremolo: 9 },
 }
 
 /** Low-pass cutoff of each part's shared filter. */
@@ -200,9 +217,49 @@ export class LevelSynth {
 
   private note(voice: Voice, freq: number, t: number, dur: number, vel: number, dest: AudioNode): void {
     const sh = SHAPES[voice]
+    if (sh.tremolo && dur > 0.3) {
+      // Tremolo picking: quick repeated strikes, the last one rings out.
+      const gap = 1 / sh.tremolo
+      const n = Math.min(12, Math.floor(dur / gap))
+      for (let i = 0; i < n; i++) this.strike(sh, freq, t + i * gap, gap, vel * (i === 0 ? 1 : 0.7), dest, i === n - 1)
+      return
+    }
+    if (sh.breath) this.breath(freq, t, vel, dest)
+    this.strike(sh, freq, t, dur, vel, dest, true)
+    if (voice === 'bell') this.bellPartial(freq, t, sh.level * vel, sh.release, dest)
+  }
+
+  /** Breathy chiff at the start of a ney note: band-passed noise. */
+  private breath(freq: number, t: number, vel: number, dest: AudioNode): void {
+    const n = this.engine.noiseSource()
+    const bp = this.ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.value = Math.min(9000, freq * 3)
+    bp.Q.value = 1.2
+    const g = this.ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.linearRampToValueAtTime(0.05 * vel, t + 0.03)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22)
+    n.connect(bp).connect(g).connect(dest)
+    n.start(t)
+    n.stop(t + 0.25)
+  }
+
+  private bellPartial(freq: number, t: number, peak: number, release: number, dest: AudioNode): void {
+    // Inharmonic partial: what makes it a bell rather than a sine.
+    const p = this.osc('sine', freq * 2.76, t)
+    const pg = this.ctx.createGain()
+    pg.gain.setValueAtTime(peak * 0.25, t)
+    pg.gain.exponentialRampToValueAtTime(0.0001, t + release * 0.4)
+    p.connect(pg).connect(dest)
+    p.start(t)
+    p.stop(t + release * 0.4 + 0.05)
+  }
+
+  private strike(sh: VoiceShape, freq: number, t: number, dur: number, vel: number, dest: AudioNode, ring: boolean): void {
     const g = this.ctx.createGain()
     const peak = sh.level * vel
-    const end = sh.pluck ? t + sh.release + dur * 0.5 : t + dur + sh.release
+    const end = sh.pluck ? t + (ring ? sh.release : Math.min(sh.release, dur * 1.5)) + dur * 0.5 : t + dur + sh.release
     g.gain.setValueAtTime(0.0001, t)
     g.gain.linearRampToValueAtTime(peak, t + sh.attack)
     if (sh.pluck) g.gain.exponentialRampToValueAtTime(0.0001, end)
@@ -212,6 +269,10 @@ export class LevelSynth {
     }
     g.connect(dest)
     const o = this.osc(sh.wave, freq, t)
+    if (sh.slide) {
+      o.frequency.setValueAtTime(freq * Math.pow(2, -sh.slide / 1200), t)
+      o.frequency.exponentialRampToValueAtTime(freq, t + 0.05)
+    }
     if (sh.vibrato && dur > 0.3) {
       // A slow pitch wobble on held notes, without an LFO node per note.
       o.frequency.setValueAtTime(freq, t + 0.25)
@@ -221,16 +282,6 @@ export class LevelSynth {
     o.connect(g)
     o.start(t)
     o.stop(end + 0.05)
-    if (voice === 'bell') {
-      // Inharmonic partial: what makes it a bell rather than a sine.
-      const p = this.osc('sine', freq * 2.76, t)
-      const pg = this.ctx.createGain()
-      pg.gain.setValueAtTime(peak * 0.25, t)
-      pg.gain.exponentialRampToValueAtTime(0.0001, t + sh.release * 0.4)
-      p.connect(pg).connect(dest)
-      p.start(t)
-      p.stop(t + sh.release * 0.4 + 0.05)
-    }
   }
 
   private pad(midi: number, t: number, dur: number, vel: number, dest: AudioNode): void {
@@ -313,6 +364,17 @@ export class LevelSynth {
         return noise(this.hiPass, 0.05, 0.22)
       case 'shaker':
         return noise(this.hiPass, 0.08, 0.13)
+      // Darbuka: the deep "düm" and the dry rim "tek".
+      case 'doum':
+        return tone(120, 78, 0.22, 0.6)
+      case 'tek':
+        return tone(780, 620, 0.05, 0.28, 'triangle')
+      // Nagara: a big frame drum, round and booming.
+      case 'nagara':
+        return tone(150, 70, 0.3, 0.6, 'triangle')
+      // Sleigh bells: a bright jingle of high noise.
+      case 'sleigh':
+        return noise(this.hiPass, 0.12, 0.16)
     }
   }
 }

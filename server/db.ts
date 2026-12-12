@@ -221,6 +221,29 @@ CREATE TABLE IF NOT EXISTS duel_entries (
   PRIMARY KEY (duel_id, user_id)
 );
 
+-- v0.15: live-ops events (src/core/events.ts). Event runs carry the event
+-- and stage; progress counts tokens from replayed runs only; every tier is
+-- paid at most once (primary key).
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS event_id text;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS event_stage integer;
+CREATE TABLE IF NOT EXISTS event_progress (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  event_id   text NOT NULL,
+  tokens     integer NOT NULL DEFAULT 0 CHECK (tokens >= 0),
+  stages     integer NOT NULL DEFAULT 0 CHECK (stages BETWEEN 0 AND 12),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, event_id)
+);
+CREATE TABLE IF NOT EXISTS event_claims (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  event_id   text NOT NULL,
+  tier       integer NOT NULL CHECK (tier BETWEEN 0 AND 7),
+  coins      integer NOT NULL DEFAULT 0,
+  item       text,
+  claimed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, event_id, tier)
+);
+
 -- Daily caps for actions the server cannot verify (rewarded ads).
 CREATE TABLE IF NOT EXISTS ad_rewards (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

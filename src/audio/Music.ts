@@ -1,6 +1,7 @@
 import { AudioEngine, envelope } from './AudioEngine'
 import { impulseBuffer } from './master'
-import { compose, levelMusicParams } from './levelMusic'
+import { compose, levelMusicParams, musicParams } from './levelMusic'
+import type { WorldId } from '../core/events'
 import { LevelSynth } from './levelSynth'
 
 /**
@@ -75,7 +76,7 @@ export class Music {
 
   /** The level's own piece while a level is being played (see levelMusic.ts). */
   private level: LevelSynth | null = null
-  private levelNumber: number | null = null
+  private levelKey: string | null = null
 
   constructor(private readonly engine: AudioEngine) {
     const ctx = engine.ctx
@@ -147,9 +148,10 @@ export class Music {
   /** Called by `setLevel(null)` instead of returning to the ambient piece. */
   onLeaveLevel: (() => void) | null = null
 
-  setLevel(level: number | null): void {
-    if (level === this.levelNumber) return
-    this.levelNumber = level
+  setLevel(level: number | null, world?: { id: WorldId; variant: number }): void {
+    const key = level === null ? null : world ? `w:${world.id}:${world.variant}` : `l:${level}`
+    if (key === this.levelKey) return
+    this.levelKey = key
     this.level?.fadeOut()
     this.level = null
     // Leaving the game: hand over to the title theme if one is wired up.
@@ -164,7 +166,8 @@ export class Music {
       g.gain.linearRampToValueAtTime(level === null ? 1 : 0, t + 1.5)
     }
     if (level === null) return
-    this.level = new LevelSynth(this.engine, compose(levelMusicParams(level)), this.engine.musicBus, this.reverb)
+    const params = world ? musicParams(world.id, world.variant) : levelMusicParams(level)
+    this.level = new LevelSynth(this.engine, compose(params), this.engine.musicBus, this.reverb)
     this.level.fadeIn()
   }
 
