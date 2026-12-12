@@ -2,6 +2,16 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.19.0 — 2026-12-12
+
+Bug and code review fixes (client and gameplay):
+- Every screen now plays the same board (sim v2): phones and desktops race fairly, and replays verify the same way everywhere.
+- Event, Tomb and Duel runs stay in their mode after a loss or "Play again". A ranked Tomb run can be given up (with a confirm) but no longer silently burned by a restart.
+- Name and login inputs now sit in the right place on phones and retina screens, and the "log in again" path works there.
+- Memory stays flat over long sessions: old level textures are released (100 levels: 25 → 30 MB). The offline service worker now registers.
+- Paid frogs blink and follow your aim. Golden marbles pay coins online too. Clips share through Poki, CrazyGames and Telegram links. The leftover dark corner frog idols are gone.
+- Smaller fixes: rotation on the result panel, the duel race bar, chest double-taps, the corrupt-save backup, music after returning to the tab, the shop's power charge per level, Anubis's push clamped, "Reset stats" hidden online, best score means best single level.
+
 ## 0.18.0 — 2026-12-12
 
 Bug review fixes (server and accounts):
