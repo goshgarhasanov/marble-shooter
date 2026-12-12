@@ -32,6 +32,28 @@ import { serverNow, setServerTime } from '../liveEvents'
 import { dailyInfo, dailyMissions, followServerDay, replaceMissions, type ServerMissions } from '../missions'
 import { GUEST_NAME, hasLocalProgress, loadProfile, replaceProfile, type Profile } from '../profile'
 import { SIM_VERSION, encodeLog, encodeTrace, toBase64, type Recorder, type SimParams } from '../core/sim'
+import {
+  hasCode,
+  hasDuelId,
+  isChestShape,
+  isDuelShape,
+  isEventsShape,
+  isFinishShape,
+  isObj,
+  isServerProfileShape,
+  isTicket,
+  isTierClaimShape,
+  isTombShape,
+  type Guard,
+} from './guards'
+
+/** A boolean shape check used as the guard of the type it was written for. */
+const guard = <T>(check: (v: unknown) => boolean): Guard<T> => check as Guard<T>
+
+/** The account snapshot carried by a response body, if it has a valid one. */
+function profileIn(data: unknown): ServerProfile | null {
+  return isObj(data) && isServerProfileShape(data.profile) ? (data.profile as ServerProfile) : null
+}
 
 // `?.`: tests import this module outside Vite, where `import.meta.env` is absent.
 export let SERVER_MODE = import.meta.env?.VITE_SERVER === '1'
@@ -123,8 +145,7 @@ function visibleDigest(): string {
  * merged in. Device settings (volume, language, colour mode) are not part
  * of the account and stay as they are.
  */
-function apply(p: ServerProfile | undefined): void {
-  if (!p || typeof p !== 'object') return
+function apply(p: ServerProfile): void {
   if (typeof p.serverNow === 'number') setServerTime(p.serverNow)
   followServerDay(serverNow)
   // A server profile arrived: this device has a working session again.
@@ -146,7 +167,7 @@ function apply(p: ServerProfile | undefined): void {
     chests: p.chests ?? [],
   })
   replaceMissions(p.missions, p.daily)
-  replaceAchievements(Array.isArray(p.achievements) ? p.achievements : [])
+  replaceAchievements(p.achievements)
   hasLoginCode = p.hasLoginCode === true
   const accountChanged = prevId !== (loadProfile()?.id ?? null)
   if (accountChanged) {
@@ -163,7 +184,8 @@ export const loginCodeIssued = (): boolean => hasLoginCode
 
 interface RawResponse {
   status: number
-  data: any
+  /** The parsed JSON body (null if none): untrusted until a guard checked it. */
+  data: unknown
   retryAfterMs: number | null
 }
 
@@ -176,7 +198,7 @@ async function raw(method: string, path: string, body?: unknown, timeoutMs = TIM
     body: body === undefined ? (method === 'GET' ? undefined : '{}') : JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   })
-  let data: any = null
+  let data: unknown = null
   try {
     data = await res.json()
   } catch {
@@ -202,7 +224,7 @@ async function send(method: string, path: string, body?: unknown, timeoutMs = TI
   // busy (replay queue full, a replay timed out); the run's ticket stays
   // open, so sending the same request again is safe.
   const deadline = Date.now() + RETRY_BUDGET_MS
-  for (let attempt = 0; (res.status === 429 && res.data?.error === 'rate_limited') || res.status === 503; attempt++) {
+  for (let attempt = 0; (res.status === 429 && isObj(res.data) && res.data.error === 'rate_limited') || res.status === 503; attempt++) {
     const left = deadline - Date.now()
     if (left <= 0) break
     const wait = res.retryAfterMs !== null ? res.retryAfterMs + 250 : 1500 * 2 ** Math.min(attempt, 4)
@@ -215,12 +237,14 @@ async function send(method: string, path: string, body?: unknown, timeoutMs = TI
 /**
  * Serialised call. `sync` calls change or read the account and bring back
  * its profile (see `pendingSync`); `resync` marks the recovery read itself.
+ * `is` checks the answer's shape: an answer that fails it counts as a
+ * failed call (null). Without `is` the answer is `unknown`.
  */
-function call<T = any>(
+function call<T = unknown>(
   method: string,
   path: string,
   body?: unknown,
-  opts: { sync?: boolean; resync?: boolean; timeoutMs?: number } = {},
+  opts: { sync?: boolean; resync?: boolean; timeoutMs?: number; is?: Guard<T> } = {},
 ): Promise<T | null> {
   if (!SERVER_MODE) return Promise.resolve(null)
   const sync = opts.sync ?? true
@@ -232,14 +256,16 @@ function call<T = any>(
     } catch {
       res = null
     }
-    const ok = res !== null && res.status >= 200 && res.status < 300
+    const data = res?.data ?? null
+    const ok = res !== null && res.status >= 200 && res.status < 300 && (!opts.is || opts.is(data))
     if (sync) {
       pendingSync--
-      if (res?.data?.profile) latest = res.data.profile
+      const prof = profileIn(data)
+      if (prof) latest = prof
       if (!ok && !opts.resync) needResync = true
       settle()
     }
-    return ok ? (res!.data as T) : null
+    return ok ? (data as T) : null
   }
   const p = queue.then(run, run)
   queue = p
@@ -391,15 +417,19 @@ export interface EventsInfo {
 
 /** The server's clock and my progress on the running / claimable events. */
 export function getEvents(): Promise<EventsInfo | null> {
-  return call<EventsInfo>('GET', '/events', undefined, { sync: false })
+  return call('GET', '/events', undefined, { sync: false, is: guard<EventsInfo>(isEventsShape) })
 }
 
 /** Claims a reached tier (idempotent on the server). */
-export function claimEventTier(
-  eventId: string,
-  tier: number,
-): Promise<{ coins: number; item?: string; already?: boolean; progress: { tokens: number; stages: number; claimed: number[] } } | null> {
-  return call('POST', `/events/${encodeURIComponent(eventId)}/claim/${tier}`)
+export interface TierClaim {
+  coins: number
+  item?: string
+  already?: boolean
+  progress: { tokens: number; stages: number; claimed: number[] }
+}
+
+export function claimEventTier(eventId: string, tier: number): Promise<TierClaim | null> {
+  return call('POST', `/events/${encodeURIComponent(eventId)}/claim/${tier}`, undefined, { is: guard<TierClaim>(isTierClaimShape) })
 }
 
 // ------------------------------------------------------------ Daily Tomb & duels
@@ -424,7 +454,7 @@ export interface TombInfo {
 
 /** Today's tomb from the server (null offline or on failure). */
 export function getTomb(): Promise<TombInfo | null> {
-  return call<TombInfo>('GET', '/tomb', undefined, { sync: false })
+  return call('GET', '/tomb', undefined, { sync: false, is: guard<TombInfo>(isTombShape) })
 }
 
 export interface DuelInfo {
@@ -439,15 +469,16 @@ export interface DuelInfo {
 /** A duel by id: the info, or why not ('gone' when missing or expired, 'offline'). */
 export async function getDuel(id: string): Promise<DuelInfo | 'gone' | 'offline'> {
   if (!SERVER_MODE) return 'offline'
-  const r = await call<DuelInfo>('GET', `/duels/${encodeURIComponent(id)}`, undefined, { sync: false })
-  return r && typeof r.duelId === 'string' ? r : 'gone'
+  // The ghost's params go straight into a LevelSim: the guard checks them too.
+  const r = await call('GET', `/duels/${encodeURIComponent(id)}`, undefined, { sync: false, is: guard<DuelInfo>(isDuelShape) })
+  return r ?? 'gone'
 }
 
 /** Turns a finished campaign run into a duel link id. */
 export async function createDuel(runId: string): Promise<string | null> {
   if (!SERVER_MODE) return null
-  const r = await call<{ duelId: string }>('POST', '/duels', { runId }, { sync: false })
-  return typeof r?.duelId === 'string' ? r.duelId : null
+  const r = await call('POST', '/duels', { runId }, { sync: false, is: hasDuelId })
+  return r?.duelId ?? null
 }
 
 /**
@@ -477,8 +508,8 @@ export async function openRun(req: RunRequest): Promise<RunTicket | null> {
             scoreBefore: req.scoreBefore,
             nextLifeAt: req.nextLifeAt,
           }
-  const r = await call<{ runId: string; seed: number; simVersion: number; params: SimParams }>('POST', '/runs', body)
-  if (!r || typeof r.runId !== 'string' || !r.params || typeof r.params !== 'object') return null
+  const r = await call('POST', '/runs', body, { is: isTicket })
+  if (!r) return null
   // A server on another simulation build could not replay this client's run.
   if (r.simVersion !== SIM_VERSION) return null
   if (mode.kind === 'campaign' && r.params.level !== req.level) return null
@@ -493,7 +524,7 @@ export async function finishRun(ticket: RunTicket, rec: Recorder): Promise<Finis
   if (!SERVER_MODE) return null
   lastRunId = null
   const trace = rec.trace()
-  const res = await call<FinishResult>(
+  const res = await call(
     'POST',
     `/runs/${ticket.runId}/finish`,
     {
@@ -503,7 +534,7 @@ export async function finishRun(ticket: RunTicket, rec: Recorder): Promise<Finis
       pausedMs: trace.pausedMs,
     },
     // The server may queue the replay for a few seconds before answering.
-    { timeoutMs: 20_000 },
+    { timeoutMs: 20_000, is: guard<FinishResult>(isFinishShape) },
   )
   // Only a run the server accepted (and paid) can be doubled.
   if (res?.accepted) lastRunId = ticket.runId
@@ -561,7 +592,7 @@ export async function openChest(itemId: string): Promise<{ itemId: string } | nu
   // gets the same answer (and the server dedupes the request id anyway).
   const pending = chestsInFlight.get(itemId)
   if (pending) return pending
-  const p = call<{ prize?: string }>('POST', '/shop/buy', { itemId, requestId: requestId() })
+  const p = call('POST', '/shop/buy', { itemId, requestId: requestId() }, { is: isChestShape })
     .then((res) => (res?.prize ? { itemId: res.prize } : null))
     .finally(() => chestsInFlight.delete(itemId))
   chestsInFlight.set(itemId, p)
@@ -575,14 +606,10 @@ export const claimDaily = (): void => void (SERVER_MODE && call('POST', '/daily/
 export const claimChest = (chapter: number): void => void (SERVER_MODE && call('POST', `/chapters/${chapter}/claim`))
 export const rename = (name: string): void => void (SERVER_MODE && call('PUT', '/me/name', { name }))
 
-export function leaderboard(level: number): Promise<{ top: Array<{ name: string; tag?: string; score: number }> } | null> {
-  return call('GET', `/leaderboard/${level}`, undefined, { sync: false })
-}
-
 /** A new login code for this account (shown once; the previous code stops working). */
 export async function newLoginCode(): Promise<string | null> {
-  const res = await call<{ code: string }>('POST', '/account/code')
-  return typeof res?.code === 'string' ? res.code : null
+  const res = await call('POST', '/account/code', undefined, { is: hasCode })
+  return res?.code ?? null
 }
 
 /**
@@ -600,9 +627,10 @@ export function newGuest(): Promise<boolean> {
     try {
       await raw('POST', '/session/logout')
       const res = await raw('POST', '/session')
+      const prof = profileIn(res.data)
       // A failed logout would leave the old session alive and hand back the same account.
-      if (res.status === 200 && res.data?.profile && res.data.profile.id !== before) {
-        latest = res.data.profile
+      if (res.status === 200 && prof && prof.id !== before) {
+        latest = prof
         needResync = false
         lostAccount = null
         ok = true
@@ -635,8 +663,9 @@ export function startFresh(keepLocal: boolean): Promise<boolean> {
       // Drop whatever cookie is left (an expired session) before creating.
       await raw('POST', '/session/logout')
       const res = await raw('POST', '/session', keepLocal ? adoption() : undefined)
-      if (res.status === 200 && res.data?.profile) {
-        latest = res.data.profile
+      const prof = profileIn(res.data)
+      if (res.status === 200 && prof) {
+        latest = prof
         needResync = false
         lostAccount = null
         ok = true
@@ -668,8 +697,9 @@ export function login(id: string, code: string): Promise<LoginResult> {
     let result: LoginResult = 'error'
     try {
       const res = await raw('POST', '/session/login', { id: id.slice(0, 20), code: code.slice(0, 32) })
-      if (res.status === 200 && res.data?.profile) {
-        latest = res.data.profile
+      const prof = profileIn(res.data)
+      if (res.status === 200 && prof) {
+        latest = prof
         needResync = false
         result = 'ok'
       } else if (res.status === 429) result = 'busy'
