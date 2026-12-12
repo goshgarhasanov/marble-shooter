@@ -1,31 +1,32 @@
 /**
- * Motordan bağımsız canvas çizimleri.
+ * Engine-independent canvas painting.
  *
- * Buradaki fonksiyonlar Phaser'a dokunmaz, sadece bir 2D bağlamı alır. Sebep:
- * aynı çizimi hem oyunda (Phaser canvas dokusu) hem de Node'da ikon üretirken
- * (`scripts/icons.ts` → @napi-rs/canvas) kullanabilmek. İkonun oyundaki
- * mermerin birebir aynısı olması, "her şey koddan üretilir" ilkesini ikon
- * dosyalarına kadar sürdürüyor.
+ * The functions here do not touch Phaser; they only take a 2D context.
+ * Reason: the same drawing is used both in the game (a Phaser canvas
+ * texture) and in Node when generating icons (`scripts/icons.ts` ->
+ * @napi-rs/canvas). The icon being exactly the in-game marble carries the
+ * "everything is generated from code" principle all the way to the icon files.
  */
 
 const TAU = Math.PI * 2
 
 /**
- * Mermerin İKİNCİ kanalı: renkten bağımsız işaret.
+ * The marble's SECOND channel: a colour-independent symbol.
  *
- * Renk körlüğünde bilgiyi yalnız renkle taşımak oyunu çözülemez yapıyor —
- * döteranopide kırmızı ile yeşilin ölçülen parlaklığı birebir aynı (L*=58,5),
- * yani gri tonlamada bile ayrılmıyorlar. İşaretin kendisi renkten bağımsız
- * olduğu için her CVD türünde çalışır ve mermer küçüldüğünde de okunur:
- * bu yüzden ikon değil, GÜÇLÜ SİLUET (nokta, üçgen, elmas, artı, halka, çubuk).
+ * Under colour blindness, carrying information by colour alone makes the
+ * game unsolvable: in deuteranopia the measured lightness of red and green
+ * is exactly the same (L*=58.5), so they do not separate even in greyscale.
+ * The symbol is colour-independent, so it works for every CVD type and still
+ * reads when the marble is small: hence not icons but STRONG SILHOUETTES
+ * (dot, triangle, diamond, plus, ring, bar).
  */
 export type MarbleSymbol = 'none' | 'dot' | 'triangle' | 'diamond' | 'plus' | 'ring' | 'bar'
 
 /**
- * İşaretin yolunu (cx, cy) merkezine `s` yarı-boyuyla çizer.
+ * Builds the symbol's path centred on (cx, cy) with half-size `s`.
  *
- * Yalnızca yol kurar, boyamaz: aynı yol hem açık hem koyu geçişte iki kez
- * kullanılıyor (oyma etkisi) — iki kere yazmamak için ayrıldı.
+ * Only builds the path, does not fill: the same path is used twice, for a
+ * light and a dark pass (the carved effect); split out to avoid writing it twice.
  */
 export function symbolPath(
   ctx: CanvasRenderingContext2D,
@@ -40,8 +41,8 @@ export function symbolPath(
       ctx.arc(cx, cy, s * 0.66, 0, TAU)
       break
     case 'triangle': {
-      // Eşkenar, tepesi yukarı. Ağırlık merkezi biraz aşağıda kalsın diye
-      // dairesel yarıçapın kendisi kullanılıyor.
+      // Equilateral, apex up. The circle radius itself is used so the centroid
+      // sits slightly low.
       const h = s * 1.05
       ctx.moveTo(cx, cy - h)
       ctx.lineTo(cx + h * 0.92, cy + h * 0.72)
@@ -75,8 +76,8 @@ export function symbolPath(
       break
     }
     case 'ring':
-      // Dış çember saat yönünde, iç çember TERS yönde: sarım kuralı deliği
-      // açıyor. Delik çapın %48'i — 10 px yarıçaplı mermerde bile görünür.
+      // Outer circle clockwise, inner circle COUNTER-clockwise: the winding
+      // rule opens the hole. The hole is 48 % of the diameter, visible even on a 10 px marble.
       ctx.arc(cx, cy, s, 0, TAU, false)
       ctx.arc(cx, cy, s * 0.48, 0, TAU, true)
       break
@@ -88,7 +89,7 @@ export function symbolPath(
   }
 }
 
-/** Rengi açar (amount > 0) veya karartır (amount < 0). CSS rgba dizesi döner. */
+/** Lightens (amount > 0) or darkens (amount < 0) a colour. Returns a CSS rgba string. */
 export function shade(color: number, amount: number, alpha = 1): string {
   const red = (color >> 16) & 0xff
   const green = (color >> 8) & 0xff
@@ -104,9 +105,9 @@ export function shade(color: number, amount: number, alpha = 1): string {
 }
 
 /**
- * İki rengi karıştırır (t=0 → a, t=1 → b). Sayı döner, çünkü sonuç genelde
- * yeni bir paletin girdisi oluyor: tema renklerinden ara ton türetirken
- * gradyanın orta durağını elle yazmak yerine burada hesaplıyoruz.
+ * Mixes two colours (t=0 -> a, t=1 -> b). Returns a number because the
+ * result usually feeds a new palette: when deriving an in-between tone from
+ * theme colours we compute it here instead of hand-writing a gradient stop.
  */
 export function mix(a: number, b: number, t: number): number {
   const p = Math.min(1, Math.max(0, t))
@@ -117,20 +118,21 @@ export function mix(a: number, b: number, t: number): number {
 }
 
 /**
- * Cam mermer. Yedi katman: gövde küresi, iç saçılma, alt-sağ sekme ışığı,
- * camdan geçen ışığın alt kenarda yaptığı parlak hilal (kostik), koyu iç
- * kenar, ana parlama ve keskin ikincil parlama.
+ * Glass marble. Seven layers: body sphere, inner scattering, bottom-right
+ * bounce light, the bright crescent light makes at the bottom edge after
+ * passing through glass (caustic), dark inner rim, main highlight and a
+ * sharp secondary highlight.
  *
- * Bu katmanların hepsi gerçek camın davranışı: düz renk + tek beyaz nokta
- * plastik düğme gibi duruyordu.
+ * Each layer is how real glass behaves: a flat colour plus one white dot
+ * looked like a plastic button.
  *
- * `symbol` verilirse camın İÇİNE oyulmuş bir işaret eklenir (bkz.
- * `MarbleSymbol`). Sırası bilerek 3. ile 4. katmanın arasında: kostik ve iki
- * parlamanın ALTINDA kaldığı için cam hissi bozulmuyor, işaret yüzeye
- * yapıştırılmış çıkartma gibi durmuyor. Varsayılan 'none' — eski çağrılar
- * (özellikle `scripts/icons.ts`) tek harf değişmeden aynı görüntüyü alır.
+ * With `symbol`, a symbol carved INTO the glass is added (see
+ * `MarbleSymbol`). Its place between layers 3 and 4 is deliberate: it stays
+ * UNDER the caustic and both highlights, so the glass feel survives and the
+ * symbol does not look like a sticker. Default 'none': old calls
+ * (notably `scripts/icons.ts`) get the same image unchanged.
  *
- * `size` kenar uzunluğu; çizim (0,0)-(size,size) karesini doldurur.
+ * `size` is the side length; the drawing fills the (0,0)-(size,size) square.
  */
 export function paintMarble(
   ctx: CanvasRenderingContext2D,
@@ -141,7 +143,7 @@ export function paintMarble(
   const R = size / 2
   const r = R - size * 0.025
 
-  // 1) Gövde küresi — ışık kaynağı üst-solda.
+  // 1) Body sphere; the light source is top-left.
   const body = ctx.createRadialGradient(R * 0.62, R * 0.56, r * 0.04, R, R, r)
   body.addColorStop(0.0, shade(color, 0.68))
   body.addColorStop(0.22, shade(color, 0.3))
@@ -153,20 +155,20 @@ export function paintMarble(
   ctx.arc(R, R, r, 0, TAU)
   ctx.fill()
 
-  // Bundan sonraki her şey topun içinde kalsın.
+  // Everything after this stays inside the marble.
   ctx.save()
   ctx.beginPath()
   ctx.arc(R, R, r, 0, TAU)
   ctx.clip()
 
-  // 2) İç saçılma: cam kürenin ortasında kalan yumuşak renk yoğunluğu.
+  // 2) Inner scattering: the soft colour density in the middle of a glass sphere.
   const core = ctx.createRadialGradient(R * 0.9, R * 1.05, r * 0.05, R, R, r * 0.9)
   core.addColorStop(0.0, shade(color, 0.25, 0.55))
   core.addColorStop(1.0, shade(color, 0.25, 0))
   ctx.fillStyle = core
   ctx.fillRect(0, 0, size, size)
 
-  // 3) Sekme ışığı: alt-sağ kenardan içeri vuran yansıma.
+  // 3) Bounce light: a reflection coming in from the bottom-right edge.
   const rim = ctx.createRadialGradient(R * 1.38, R * 1.42, r * 0.06, R * 1.38, R * 1.42, r * 1.05)
   rim.addColorStop(0.0, shade(color, 0.85, 0.6))
   rim.addColorStop(0.55, shade(color, 0.6, 0.12))
@@ -174,12 +176,12 @@ export function paintMarble(
   ctx.fillStyle = rim
   ctx.fillRect(0, 0, size, size)
 
-  // 3b) Renkten bağımsız işaret — camın içine oyulmuş gibi.
+  // 3b) Colour-independent symbol, as if carved into the glass.
   //
-  // İki geçiş: önce bir piksel aşağıya kaydırılmış AÇIK kopya (oyuğun alt
-  // pahı), sonra üstüne KOYU asıl işaret. Tek geçiş, sarı mermerde koyu /
-  // lacivert mermerde açık kalıp birinde kayboluyordu; ikili geçişte her
-  // gövde renginde en az bir kenar görünür kalıyor.
+  // Two passes: first a LIGHT copy shifted one pixel down (the carving's
+  // lower bevel), then the DARK symbol itself on top. A single pass stayed
+  // dark on a yellow marble / light on a navy one and vanished on one of
+  // them; with two passes at least one edge stays visible on every body colour.
   if (symbol !== 'none') {
     const cx = R
     const cy = R * 1.04
@@ -194,7 +196,7 @@ export function paintMarble(
     ctx.fill()
   }
 
-  // 4) Kostik: camdan geçen ışığın alt kenarda topladığı parlak hilal.
+  // 4) Caustic: the bright crescent the light gathers at the bottom edge through the glass.
   ctx.save()
   ctx.translate(R, R)
   ctx.rotate(Math.PI * 0.72)
@@ -209,7 +211,7 @@ export function paintMarble(
   ctx.stroke()
   ctx.restore()
 
-  // 5) İç kenar karartması — kürenin hacmini bitirir.
+  // 5) Inner rim darkening: completes the sphere's volume.
   const inner = ctx.createRadialGradient(R, R, r * 0.72, R, R, r)
   inner.addColorStop(0, 'rgba(0,0,0,0)')
   inner.addColorStop(1, 'rgba(0,0,0,0.45)')
@@ -218,14 +220,14 @@ export function paintMarble(
 
   ctx.restore()
 
-  // 6) Dış kenar çizgisi: topu zeminden ayırır.
+  // 6) Outer rim line: separates the marble from the floor.
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)'
   ctx.lineWidth = size * 0.022
   ctx.beginPath()
   ctx.arc(R, R, r - size * 0.006, 0, TAU)
   ctx.stroke()
 
-  // 7) Ana parlama — yumuşak, hafif basık elips.
+  // 7) Main highlight: soft, slightly flattened ellipse.
   ctx.save()
   ctx.translate(R * 0.62, R * 0.48)
   ctx.rotate(-0.4)
