@@ -11,6 +11,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { validateRun, type RunSubmission } from '../server/validate'
+import { heroPower } from '../src/core/powers'
 
 const REAL_RUNS: Array<RunSubmission & { level: number; seconds: number }> = [
   {level: 3, seconds: 28.4, cleared: true, levelScore: 4955, shots: 21, ballsPopped: 31, longestCombo: 5, longestStreak: 1, powerUpsUsed: 1, coinsCollected: 0, gapShots: 1, durationMs: 28368},
@@ -58,4 +59,52 @@ test('the same runs forged to half the time are rejected', () => {
     if (!validateRun(level, run, seconds / 4).ok) rejected++
   }
   assert.ok(rejected >= REAL_RUNS.length - 1)
+})
+
+/**
+ * Hero power runs recorded headless (perfect-aim bot casting the power as
+ * soon as the meter is full, every hero, levels 20 and 50, 2026-12-12).
+ */
+const POWER_RUNS = [
+  {hero: 'frog', level: 20, seconds: 71.2, cleared: true, levelScore: 7265, shots: 51, ballsPopped: 54, longestCombo: 6, longestStreak: 2, powerUpsUsed: 3, coinsCollected: 2, gapShots: 0, heroPowers: 1, durationMs: 71178},
+  {hero: 'frog', level: 50, seconds: 93.2, cleared: true, levelScore: 4525, shots: 67, ballsPopped: 100, longestCombo: 3, longestStreak: 3, powerUpsUsed: 4, coinsCollected: 1, gapShots: 3, heroPowers: 2, durationMs: 93181},
+  {hero: 'turtle', level: 20, seconds: 62.9, cleared: true, levelScore: 5325, shots: 55, ballsPopped: 59, longestCombo: 4, longestStreak: 1, powerUpsUsed: 2, coinsCollected: 0, gapShots: 0, heroPowers: 1, durationMs: 62942},
+  {hero: 'turtle', level: 50, seconds: 102.7, cleared: true, levelScore: 6815, shots: 71, ballsPopped: 94, longestCombo: 5, longestStreak: 3, powerUpsUsed: 4, coinsCollected: 2, gapShots: 3, heroPowers: 2, durationMs: 102679},
+  {hero: 'penguin', level: 20, seconds: 77.5, cleared: true, levelScore: 7270, shots: 47, ballsPopped: 54, longestCombo: 5, longestStreak: 2, powerUpsUsed: 4, coinsCollected: 0, gapShots: 1, heroPowers: 2, durationMs: 77506},
+  {hero: 'fox', level: 20, seconds: 65.9, cleared: true, levelScore: 10910, shots: 42, ballsPopped: 52, longestCombo: 7, longestStreak: 3, powerUpsUsed: 4, coinsCollected: 5, gapShots: 3, heroPowers: 2, durationMs: 65890},
+  {hero: 'fox', level: 50, seconds: 95.4, cleared: true, levelScore: 8580, shots: 69, ballsPopped: 104, longestCombo: 3, longestStreak: 3, powerUpsUsed: 2, coinsCollected: 7, gapShots: 5, heroPowers: 2, durationMs: 95387},
+  {hero: 'cat', level: 20, seconds: 71.9, cleared: true, levelScore: 8585, shots: 52, ballsPopped: 65, longestCombo: 7, longestStreak: 2, powerUpsUsed: 4, coinsCollected: 2, gapShots: 1, heroPowers: 2, durationMs: 71947},
+  {hero: 'cat', level: 50, seconds: 107.2, cleared: true, levelScore: 7230, shots: 86, ballsPopped: 118, longestCombo: 3, longestStreak: 3, powerUpsUsed: 1, coinsCollected: 1, gapShots: 11, heroPowers: 2, durationMs: 107197},
+  {hero: 'panda', level: 20, seconds: 60.0, cleared: true, levelScore: 6815, shots: 37, ballsPopped: 56, longestCombo: 6, longestStreak: 2, powerUpsUsed: 4, coinsCollected: 1, gapShots: 0, heroPowers: 1, durationMs: 59993},
+  {hero: 'octopus', level: 20, seconds: 61.0, cleared: true, levelScore: 7110, shots: 44, ballsPopped: 56, longestCombo: 6, longestStreak: 2, powerUpsUsed: 3, coinsCollected: 1, gapShots: 0, heroPowers: 1, durationMs: 60985},
+  {hero: 'octopus', level: 50, seconds: 83.0, cleared: true, levelScore: 8080, shots: 76, ballsPopped: 110, longestCombo: 6, longestStreak: 3, powerUpsUsed: 2, coinsCollected: 1, gapShots: 7, heroPowers: 1, durationMs: 83004},
+  {hero: 'sobek', level: 20, seconds: 91.6, cleared: true, levelScore: 6805, shots: 35, ballsPopped: 56, longestCombo: 6, longestStreak: 2, powerUpsUsed: 3, coinsCollected: 1, gapShots: 0, heroPowers: 1, durationMs: 91619},
+  {hero: 'sobek', level: 50, seconds: 84.7, cleared: true, levelScore: 5360, shots: 74, ballsPopped: 82, longestCombo: 4, longestStreak: 3, powerUpsUsed: 5, coinsCollected: 1, gapShots: 3, heroPowers: 1, durationMs: 84710},
+  {hero: 'lion', level: 20, seconds: 92.8, cleared: true, levelScore: 5880, shots: 83, ballsPopped: 101, longestCombo: 4, longestStreak: 2, powerUpsUsed: 3, coinsCollected: 1, gapShots: 1, heroPowers: 1, durationMs: 92846},
+  {hero: 'dragon', level: 20, seconds: 76.4, cleared: true, levelScore: 7295, shots: 34, ballsPopped: 57, longestCombo: 7, longestStreak: 1, powerUpsUsed: 2, coinsCollected: 1, gapShots: 0, heroPowers: 1, durationMs: 76398},
+  {hero: 'dragon', level: 50, seconds: 92.0, cleared: true, levelScore: 7475, shots: 72, ballsPopped: 96, longestCombo: 6, longestStreak: 3, powerUpsUsed: 5, coinsCollected: 1, gapShots: 6, heroPowers: 1, durationMs: 91964},
+  {hero: 'phoenix', level: 20, seconds: 96.1, cleared: true, levelScore: 7825, shots: 44, ballsPopped: 56, longestCombo: 8, longestStreak: 3, powerUpsUsed: 2, coinsCollected: 0, gapShots: 1, heroPowers: 1, durationMs: 96142},
+  {hero: 'phoenix', level: 50, seconds: 85.2, cleared: true, levelScore: 7050, shots: 79, ballsPopped: 100, longestCombo: 6, longestStreak: 4, powerUpsUsed: 4, coinsCollected: 1, gapShots: 7, heroPowers: 1, durationMs: 85215},
+  {hero: 'anubis', level: 20, seconds: 81.3, cleared: true, levelScore: 10115, shots: 80, ballsPopped: 55, longestCombo: 9, longestStreak: 2, powerUpsUsed: 1, coinsCollected: 1, gapShots: 4, heroPowers: 1, durationMs: 81255},
+]
+
+test('every recorded honest hero-power run is accepted with its hero', () => {
+  for (const { hero, level, seconds, ...run } of POWER_RUNS) {
+    const v = validateRun(level, run, seconds + 0.5, heroPower(hero))
+    assert.ok(v.ok, `${hero} level ${level}: ${v.reasons.join(', ')}`)
+  }
+})
+
+test('hero-power runs forged to many more casts are rejected', () => {
+  for (const { hero, level, seconds, ...run } of POWER_RUNS) {
+    const v = validateRun(level, { ...run, heroPowers: run.heroPowers + 6 }, seconds + 0.5, heroPower(hero))
+    assert.equal(v.ok, false, `${hero} level ${level}`)
+  }
+})
+
+test('hero-power runs forged to 1 shot are rejected', () => {
+  for (const { hero, level, seconds, ...run } of POWER_RUNS) {
+    const v = validateRun(level, { ...run, shots: 1, longestStreak: 1, gapShots: 0 }, seconds + 0.5, heroPower(hero))
+    assert.equal(v.ok, false, `${hero} level ${level}`)
+  }
 })
