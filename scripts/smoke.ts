@@ -158,7 +158,14 @@ class Cdp {
       if (await this.eval<boolean>(expression).catch(() => false)) return
       await wait(100)
     }
-    throw new Error(`timed out waiting for ${what}`)
+    // Say why: page errors so far, the renderer and the running scenes.
+    const state = await this.eval<string>(
+      `(() => { const g = window.__game; if (!g) return 'no game object';
+        const r = g.renderer && g.renderer.type === 2 ? 'WEBGL' : 'CANVAS';
+        return 'renderer ' + r + ', active scenes: ' + g.scene.getScenes(true).map((x) => x.sys.settings.key).join(', ') })()`,
+    ).catch((e) => `state unavailable: ${e}`)
+    await this.shot(`fail-${what.replace(/\W+/g, '-')}`).catch(() => undefined)
+    throw new Error(`timed out waiting for ${what}\n  ${state}\n  page errors: ${this.errors.join(' | ') || 'none'}`)
   }
 
   async click(x: number, y: number): Promise<void> {
