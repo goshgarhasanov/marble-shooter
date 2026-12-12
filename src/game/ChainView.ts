@@ -118,96 +118,8 @@ export class ChainView {
    */
   render(alpha = 1): void {
     this.used = 0
-    const now = this.scene.time.now
-
-    forEachShown(this.chain, alpha, (ball, d) => {
-      const pos = this.path.pointAt(d * this.k)
-      const i = this.used++
-      this.obtain(i)
-
-      // Sönümlü darbe: 1 + k * e^(-t) — hızlı şişip yerine oturur.
-      let scale = 1
-      const pulse = this.pulses.get(ball.id)
-      if (pulse) {
-        const elapsed = (now - pulse.start) / 1000
-        if (elapsed < 0) {
-          scale = 1
-        } else if (elapsed > 0.5) {
-          this.pulses.delete(ball.id)
-        } else {
-          scale = 1 + 0.38 * pulse.strength * Math.exp(-elapsed * 9) * Math.cos(elapsed * 26)
-        }
-      }
-
-      // Güç topu nabız gibi atsın: oyuncu onu zamanında vurmalı.
-      const icon = this.icons[i]
-      if (ball.power) {
-        const beat = 1 + 0.12 * Math.sin(now / 110)
-        icon
-          .setTexture(TEX.power(ball.power))
-          .setPosition(pos.x, pos.y)
-          .setDisplaySize(this.spacing * 0.78 * beat, this.spacing * 0.78 * beat)
-          .setVisible(true)
-        const tint = marbleColorOf(ball.color)
-        const wave = 0.5 + 0.5 * Math.sin(now / 220 + ball.id)
-        this.halos[i]
-          .setTint(tint)
-          .setPosition(pos.x, pos.y)
-          .setDisplaySize(this.spacing * (2.6 + 0.5 * wave), this.spacing * (2.6 + 0.5 * wave))
-          .setAlpha(0.32 + 0.22 * wave)
-          .setVisible(true)
-        this.cores[i]
-          .setTint(0xffffff)
-          .setPosition(pos.x, pos.y)
-          .setDisplaySize(this.spacing * 1.15, this.spacing * 1.15)
-          .setAlpha(0.12 + 0.12 * wave)
-          .setVisible(true)
-      } else {
-        icon.setVisible(false)
-        this.halos[i].setVisible(false)
-        this.cores[i].setVisible(false)
-      }
-
-      const size = this.spacing * scale
-      const marble = this.marbles[i]
-      if (this.rolling) {
-        // Shadow texture is 2× the marble (it holds the offset cast shadow).
-        this.shadows[i].setPosition(pos.x, pos.y).setDisplaySize(size * 2, size * 2).setVisible(true)
-        // Roll: frame from the distance travelled, sprite turned to the
-        // direction of travel. Backwards motion rolls backwards for free.
-        const turns = (d * this.k) / (Math.PI * 2 * this.radius)
-        const frame = ((Math.floor(turns * ROLL_FRAMES) % ROLL_FRAMES) + ROLL_FRAMES) % ROLL_FRAMES
-        const tan = this.path.tangentAt(d * this.k)
-        marble
-          .setFrame(frame)
-          .setTint(marbleColorOf(ball.color))
-          .setRotation(Math.atan2(tan.y, tan.x))
-          .setPosition(pos.x, pos.y)
-          .setDisplaySize(size, size)
-          .setVisible(true)
-        const symbol = marbleSymbolOf(ball.color)
-        const sym = this.symbols[i]
-        if (symbol !== 'none') {
-          sym.setTexture(createSymbol(this.scene, symbol)).setPosition(pos.x, pos.y).setDisplaySize(size, size).setVisible(true)
-        } else sym.setVisible(false)
-        this.shades[i].setPosition(pos.x, pos.y).setDisplaySize(size, size).setVisible(true)
-      } else {
-        this.shadows[i]
-          .setPosition(pos.x + size * 0.08, pos.y + size * 0.16)
-          .setDisplaySize(size * 1.5, size * 1.5)
-          .setVisible(true)
-        marble.setTexture(TEX.marble(ball.color)).setPosition(pos.x, pos.y).setDisplaySize(size, size).setVisible(true)
-        const turns = (d * this.k) / (Math.PI * 2 * this.radius)
-        const frame = ((Math.floor(turns * ROLL_FRAMES) % ROLL_FRAMES) + ROLL_FRAMES) % ROLL_FRAMES
-        const tan = this.path.tangentAt(d * this.k)
-        this.shades[i]
-          .setFrame(frame)
-          .setRotation(Math.atan2(tan.y, tan.x))
-          .setPosition(pos.x, pos.y)
-          .setDisplaySize(size, size)
-          .setVisible(true)
-      }
-    })
+    this.now = this.scene.time.now
+    forEachShown(this.chain, alpha, this.drawBall)
 
     for (let i = this.used; i < this.marbles.length; i++) {
       this.marbles[i].setVisible(false)
@@ -217,6 +129,117 @@ export class ChainView {
       this.icons[i].setVisible(false)
       this.halos[i].setVisible(false)
       this.cores[i].setVisible(false)
+    }
+  }
+
+  /** Frame time for `drawBall` (set by `render`). */
+  private now = 0
+  /** Scratch vectors: no allocation per marble per frame. */
+  private readonly pos = { x: 0, y: 0 }
+  private readonly tan = { x: 0, y: 0 }
+
+  private pointAt(d: number): { x: number; y: number } {
+    const p = this.path
+    if (p.pointAtInto) return p.pointAtInto(d, this.pos)
+    const v = p.pointAt(d)
+    this.pos.x = v.x
+    this.pos.y = v.y
+    return this.pos
+  }
+
+  private tangentAt(d: number): { x: number; y: number } {
+    const p = this.path
+    return p.tangentAtInto ? p.tangentAtInto(d, this.tan) : p.tangentAt(d)
+  }
+
+  /** One marble's sprites; created once, so `render` allocates no closure. */
+  private readonly drawBall = (ball: Ball, d: number): void => {
+    const now = this.now
+    const pos = this.pointAt(d * this.k)
+    const i = this.used++
+    this.obtain(i)
+
+    // Sönümlü darbe: 1 + k * e^(-t) — hızlı şişip yerine oturur.
+    let scale = 1
+    const pulse = this.pulses.get(ball.id)
+    if (pulse) {
+      const elapsed = (now - pulse.start) / 1000
+      if (elapsed < 0) {
+        scale = 1
+      } else if (elapsed > 0.5) {
+        this.pulses.delete(ball.id)
+      } else {
+        scale = 1 + 0.38 * pulse.strength * Math.exp(-elapsed * 9) * Math.cos(elapsed * 26)
+      }
+    }
+
+    // Güç topu nabız gibi atsın: oyuncu onu zamanında vurmalı.
+    const icon = this.icons[i]
+    if (ball.power) {
+      const beat = 1 + 0.12 * Math.sin(now / 110)
+      icon
+        .setTexture(TEX.power(ball.power))
+        .setPosition(pos.x, pos.y)
+        .setDisplaySize(this.spacing * 0.78 * beat, this.spacing * 0.78 * beat)
+        .setVisible(true)
+      const tint = marbleColorOf(ball.color)
+      const wave = 0.5 + 0.5 * Math.sin(now / 220 + ball.id)
+      this.halos[i]
+        .setTint(tint)
+        .setPosition(pos.x, pos.y)
+        .setDisplaySize(this.spacing * (2.6 + 0.5 * wave), this.spacing * (2.6 + 0.5 * wave))
+        .setAlpha(0.32 + 0.22 * wave)
+        .setVisible(true)
+      this.cores[i]
+        .setTint(0xffffff)
+        .setPosition(pos.x, pos.y)
+        .setDisplaySize(this.spacing * 1.15, this.spacing * 1.15)
+        .setAlpha(0.12 + 0.12 * wave)
+        .setVisible(true)
+    } else {
+      icon.setVisible(false)
+      this.halos[i].setVisible(false)
+      this.cores[i].setVisible(false)
+    }
+
+    const size = this.spacing * scale
+    const marble = this.marbles[i]
+    if (this.rolling) {
+      // Shadow texture is 2× the marble (it holds the offset cast shadow).
+      this.shadows[i].setPosition(pos.x, pos.y).setDisplaySize(size * 2, size * 2).setVisible(true)
+      // Roll: frame from the distance travelled, sprite turned to the
+      // direction of travel. Backwards motion rolls backwards for free.
+      const turns = (d * this.k) / (Math.PI * 2 * this.radius)
+      const frame = ((Math.floor(turns * ROLL_FRAMES) % ROLL_FRAMES) + ROLL_FRAMES) % ROLL_FRAMES
+      const tan = this.tangentAt(d * this.k)
+      marble
+        .setFrame(frame)
+        .setTint(marbleColorOf(ball.color))
+        .setRotation(Math.atan2(tan.y, tan.x))
+        .setPosition(pos.x, pos.y)
+        .setDisplaySize(size, size)
+        .setVisible(true)
+      const symbol = marbleSymbolOf(ball.color)
+      const sym = this.symbols[i]
+      if (symbol !== 'none') {
+        sym.setTexture(createSymbol(this.scene, symbol)).setPosition(pos.x, pos.y).setDisplaySize(size, size).setVisible(true)
+      } else sym.setVisible(false)
+      this.shades[i].setPosition(pos.x, pos.y).setDisplaySize(size, size).setVisible(true)
+    } else {
+      this.shadows[i]
+        .setPosition(pos.x + size * 0.08, pos.y + size * 0.16)
+        .setDisplaySize(size * 1.5, size * 1.5)
+        .setVisible(true)
+      marble.setTexture(TEX.marble(ball.color)).setPosition(pos.x, pos.y).setDisplaySize(size, size).setVisible(true)
+      const turns = (d * this.k) / (Math.PI * 2 * this.radius)
+      const frame = ((Math.floor(turns * ROLL_FRAMES) % ROLL_FRAMES) + ROLL_FRAMES) % ROLL_FRAMES
+      const tan = this.tangentAt(d * this.k)
+      this.shades[i]
+        .setFrame(frame)
+        .setRotation(Math.atan2(tan.y, tan.x))
+        .setPosition(pos.x, pos.y)
+        .setDisplaySize(size, size)
+        .setVisible(true)
     }
   }
 

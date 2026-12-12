@@ -349,8 +349,13 @@ export class Shooter {
    * Marbles in flight, already in screen space. Sprites are pooled by the
    * simulation's projectile id.
    */
+  /** Ids drawn this frame (reused: this runs every frame). */
+  private readonly seenShots = new Set<number>()
+
   renderProjectiles(list: ReadonlyArray<{ id: number; color: number; at: Vec2; mod?: ShotMod | null; target?: () => Vec2 | null }>): void {
-    const seen = new Set<number>()
+    if (list.length === 0 && this.projectiles.size === 0) return
+    const seen = this.seenShots
+    seen.clear()
     for (const p of list) {
       seen.add(p.id)
       let shot = this.projectiles.get(p.id)

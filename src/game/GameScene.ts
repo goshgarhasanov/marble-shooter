@@ -135,6 +135,9 @@ const MAX_FRAME_MS = 250
 
 type BuildReason = 'new' | 'attempt' | 'resize'
 
+/** A flying marble as the shooter draws it (see `projectileViews`). */
+type ProjectileView = Parameters<Shooter['renderProjectiles']>[0][number] & { at: Vec2; seen: number }
+
 /** What the level-end panel shows (rebuilt as is after a rotation). */
 type Ending =
   /** Campaign result panel. */
@@ -1480,19 +1483,7 @@ export class GameScene extends Phaser.Scene {
     this.shooter.setAccuracy(sim.hasAccuracy)
     this.shooter.bankSight = bankActive(sim.hero, sim.tick) ? this.bankSight() : null
     this.shooter.update(Math.min(dt, 0.05))
-    this.shooter.renderProjectiles(
-      sim.projectiles.map((p) => ({
-        id: p.id,
-        color: p.color,
-        at: this.scr({ x: p.px + (p.x - p.px) * alpha, y: p.py + (p.y - p.py) * alpha }),
-        mod: p.mod,
-        target: () => {
-          if (!p.lock) return null
-          const to = targetPoint(sim.powerBoard(), p.lock.track, p.lock.id)
-          return to ? this.scr(to) : null
-        },
-      })),
-    )
+    this.shooter.renderProjectiles(this.projectileViews(alpha))
     this.heroView?.update()
     this.syncHud()
     this.extras?.update()
@@ -1504,18 +1495,68 @@ export class GameScene extends Phaser.Scene {
     this.updateDangerCue(progress)
   }
 
+  /**
+   * The flying marbles in screen space, interpolated. One view object per
+   * projectile, kept while it flies and updated in place (this runs every
+   * frame; it used to allocate several objects and a closure per shot).
+   */
+  private projectileViews(alpha: number): readonly ProjectileView[] {
+    const sim = this.sim
+    const list = this.shotViewList
+    list.length = 0
+    if (sim.projectiles.length === 0) {
+      if (this.shotViews.size) this.shotViews.clear()
+      return list
+    }
+    for (const p of sim.projectiles) {
+      let v = this.shotViews.get(p.id)
+      if (!v) {
+        v = {
+          id: p.id,
+          color: p.color,
+          at: { x: 0, y: 0 },
+          mod: p.mod,
+          target: () => {
+            if (!p.lock) return null
+            const to = targetPoint(sim.powerBoard(), p.lock.track, p.lock.id)
+            return to ? this.scr(to) : null
+          },
+          seen: 0,
+        }
+        this.shotViews.set(p.id, v)
+      }
+      const at = this.scr({ x: p.px + (p.x - p.px) * alpha, y: p.py + (p.y - p.py) * alpha })
+      v.at.x = at.x
+      v.at.y = at.y
+      v.seen = sim.tick
+      list.push(v)
+    }
+    for (const [id, v] of this.shotViews) if (v.seen !== sim.tick) this.shotViews.delete(id)
+    return list
+  }
+  private readonly shotViews = new Map<number, ProjectileView>()
+  private readonly shotViewList: ProjectileView[] = []
+
   /** Pushes changed numbers to the HUD (it animates every change). */
   private syncHud(): void {
     const sim = this.sim
-    const v = { score: sim.score, meter: sim.meter, lives: sim.lives, balls: sim.chain.ballCount }
+    const shown = this.shown
     // A fresh HUD (a rebuild after rotation) shows the score as it is: no
     // count-up from 0 that the end panel's frozen tweens would leave halfway.
-    if (v.score !== this.shown.score) this.hud.setScore(v.score, this.shown.score < 0 && this.keepReason === 'resize')
-    if (v.meter !== this.shown.meter) this.hud.setMeter(v.meter)
-    if (v.lives !== this.shown.lives) this.hud.setLives(v.lives)
-    if (v.balls !== this.shown.balls) this.hud.setBallsLeft(v.balls)
-    if (this.shown.score < 0) this.hud.setDanger(sim.chain.progress)
-    this.shown = v
+    const fresh = shown.score < 0
+    const score = sim.score
+    const meter = sim.meter
+    const lives = sim.lives
+    const balls = sim.chain.ballCount
+    if (score !== shown.score) this.hud.setScore(score, fresh && this.keepReason === 'resize')
+    if (meter !== shown.meter) this.hud.setMeter(meter)
+    if (lives !== shown.lives) this.hud.setLives(lives)
+    if (balls !== shown.balls) this.hud.setBallsLeft(balls)
+    if (fresh) this.hud.setDanger(sim.chain.progress)
+    shown.score = score
+    shown.meter = meter
+    shown.lives = lives
+    shown.balls = balls
   }
 
   /** Tehlike bölgesinde ritmik alçak uyarı sesi. */

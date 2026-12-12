@@ -27,8 +27,13 @@ export class Polyline implements PathGeometry {
     this.length = this.cum[this.cum.length - 1]
   }
 
-  /** `d` mesafesini içeren parçayı ve o parça içindeki oranı bulur. */
-  private locate(d: number): { lo: number; hi: number; t: number } {
+  /** Result of the last `locate` (no object per call: it runs per marble per frame). */
+  private lo = 0
+  private hi = 1
+  private t = 0
+
+  /** `d` mesafesini içeren parçayı ve o parça içindeki oranı bulur (→ lo, hi, t). */
+  private locate(d: number): void {
     const target = d < 0 ? 0 : d > this.length ? this.length : d
 
     let lo = 0
@@ -40,14 +45,24 @@ export class Polyline implements PathGeometry {
     }
 
     const span = this.cum[hi] - this.cum[lo]
-    return { lo, hi, t: span > 0 ? (target - this.cum[lo]) / span : 0 }
+    this.lo = lo
+    this.hi = hi
+    this.t = span > 0 ? (target - this.cum[lo]) / span : 0
   }
 
   pointAt(d: number): Vec2 {
-    const { lo, hi, t } = this.locate(d)
-    const a = this.pts[lo]
-    const b = this.pts[hi]
-    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+    return this.pointAtInto(d, { x: 0, y: 0 })
+  }
+
+  /** `pointAt` written into `out` (render loops reuse one object). */
+  pointAtInto(d: number, out: Vec2): Vec2 {
+    this.locate(d)
+    const a = this.pts[this.lo]
+    const b = this.pts[this.hi]
+    const t = this.t
+    out.x = a.x + (b.x - a.x) * t
+    out.y = a.y + (b.y - a.y) * t
+    return out
   }
 
   /**
@@ -69,10 +84,17 @@ export class Polyline implements PathGeometry {
   }
 
   tangentAt(d: number): Vec2 {
-    const { lo, hi } = this.locate(d)
-    const dx = this.pts[hi].x - this.pts[lo].x
-    const dy = this.pts[hi].y - this.pts[lo].y
+    return this.tangentAtInto(d, { x: 0, y: 0 })
+  }
+
+  /** `tangentAt` written into `out`. */
+  tangentAtInto(d: number, out: Vec2): Vec2 {
+    this.locate(d)
+    const dx = this.pts[this.hi].x - this.pts[this.lo].x
+    const dy = this.pts[this.hi].y - this.pts[this.lo].y
     const len = Math.sqrt(dx * dx + dy * dy) || 1
-    return { x: dx / len, y: dy / len }
+    out.x = dx / len
+    out.y = dy / len
+    return out
   }
 }

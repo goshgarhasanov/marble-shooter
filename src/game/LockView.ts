@@ -26,12 +26,15 @@ export class LockView {
     goldenRing(scene)
   }
 
+  /** Scratch vector for the per-marble position. */
+  private readonly pos = { x: 0, y: 0 }
+
   render(alpha = 1): void {
     let used = 0
     const spin = this.scene.time.now / 600
     forEachShown(this.chain, alpha, (ball, d) => {
       if (!ball.lock && !ball.chameleon && !ball.golden) return
-      const pos = this.path.pointAt(d * this.k)
+      const pos = this.path.pointAtInto ? this.path.pointAtInto(d * this.k, this.pos) : this.path.pointAt(d * this.k)
       const img = this.obtain(used++)
       if (ball.lock) {
         const key = ball.lock >= 2 ? 'lock_stone_96' : ball.lock === 1 && ball.wasStone ? 'lock_cracked_96' : 'lock_ice_96'
