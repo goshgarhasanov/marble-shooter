@@ -47,8 +47,8 @@ const MIN_SECONDS_PER_BALL = 0.1
 const COIN_INTERVAL = 9
 /** The first coin appears 6.5 s into a level. */
 const FIRST_COIN_AT = 6.5
-/** Longest chain reaction the scoring bound accepts (sim bots with hero powers reach 15). */
-const MAX_COMBO = 20
+/** Longest chain reaction the bound accepts (sim bots: 23 in a long Anubis level-14 game). */
+const MAX_COMBO = 30
 /**
  * Points one lucky opening chain reaction can score at once (sim bots: 5500
  * in 2.5 s on level 11, 8200 in 4.2 s on level 45). Both time bounds below
