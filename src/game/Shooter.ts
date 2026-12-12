@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { BALANCE, POWER_CONFIG, type GameConfig, type Polyline, type ShotTarget } from '../core'
 import { reducedMotion, type Fx } from './Fx'
+import { emitJuice } from './juice/events'
 import { frogRig, TEX } from './textures'
 
 interface Projectile {
@@ -364,6 +365,7 @@ export class Shooter {
       .setDisplaySize(this.cfg.spacing, this.cfg.spacing)
       .setDepth(16)
 
+    emitJuice(this.scene, { type: 'shot', x: mx, y: my, angle: this.angle, color: this.currentColor, sprite })
     this.projectiles.push({
       sprite,
       x: mx,

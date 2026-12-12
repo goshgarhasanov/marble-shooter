@@ -350,7 +350,7 @@ export class Juice {
       st.lastY = spr.y
       const speed = Math.hypot(dx, dy) / Math.max(dt, 0.001)
       if (speed < 1) continue
-      const k = 1 + Math.min(0.32, (speed / this.unit) * 0.012)
+      const k = 1 + Math.min(0.22, (speed / this.unit) * 0.008)
       spr.setRotation(Math.atan2(dy, dx)).setScale(st.sx * k, st.sy / k)
     }
   }

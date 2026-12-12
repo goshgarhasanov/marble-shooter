@@ -55,6 +55,8 @@ import * as net from '../net/server'
 import { recordMissionRun } from '../missions'
 import { checkAchievements } from '../achievements'
 import { ChainView } from './ChainView'
+import { Juice } from './juice/Juice'
+import { emitJuice } from './juice/events'
 import { Fx, reducedMotion } from './Fx'
 import { Hud } from './Hud'
 import { layoutOf, onResize, type Layout } from './layout'
@@ -423,6 +425,7 @@ export class GameScene extends Phaser.Scene {
     for (const t of tracks) this.drawTrack(t.points)
 
     this.fx = new Fx(this, this.cfg.spacing)
+    new Juice(this, this.cfg.spacing)
 
     // Per track: popped marbles are gone from the chain, so their screen
     // position is read from the track they were on.
@@ -435,6 +438,7 @@ export class GameScene extends Phaser.Scene {
 
           const positions = e.balls.map((b) => this.paths[track].pointAt(b.d))
           this.fx.matchExplosion(positions, e.balls[0].color, e.combo)
+          emitJuice(this, { type: 'match', x: e.at.x, y: e.at.y, color: e.balls[0].color, combo: e.combo, count: e.balls.length })
           this.fx.popup(e.at.x, e.at.y, `+${gain}`, e.balls[0].color, (28 + e.combo * 4) * l.ui)
           this.hud.showCombo(e.combo)
           this.run.ballsPopped += e.balls.length
@@ -454,6 +458,7 @@ export class GameScene extends Phaser.Scene {
             3,
           )
           this.fx.popup(at.x, at.y, `+${gain}`, 0xffffff, 30 * l.ui)
+          emitJuice(this, { type: 'match', x: at.x, y: at.y, color: balls[0].color, combo: 3, count: balls.length })
           this.hurtBoss(balls.length)
         },
         onLightning: (balls, at) => {
@@ -1200,7 +1205,7 @@ export class GameScene extends Phaser.Scene {
       this.addScore(BALANCE.coinValue)
       this.fx.popup(coin.x, coin.y, `+${BALANCE.coinValue}`, 0xf5c531, 30 * this.layout.ui)
       this.fx.shockRing(coin.x, coin.y, 0xf5c531, 0.8)
-      this.audio.sfx.uiClick()
+      emitJuice(this, { type: 'coin', x: coin.x, y: coin.y })
       this.removeCoin(coin)
       return true
     }
@@ -1218,7 +1223,7 @@ export class GameScene extends Phaser.Scene {
     this.audio.music.setIntensity(0)
 
     if (kind === 'lose') {
-      if (!this.reduced) this.cameras.main.shake(500, 0.02)
+      emitJuice(this, { type: 'lose', x: this.layout.play.cx, y: this.layout.play.cy })
       this.audio.sfx.lose()
     } else {
       // Zuma'daki bölüm bonusu: kafatası ile SON TOP arasında kalan mesafe.
@@ -1231,6 +1236,7 @@ export class GameScene extends Phaser.Scene {
       this.levelScore += distanceBonus
       this.hud.setScore(this.score)
       this.hud.showBanner(`${t('levelBonus')} +${distanceBonus}`)
+      emitJuice(this, { type: 'win', x: this.layout.play.cx, y: this.layout.play.cy })
       this.audio.sfx.win()
     }
 
@@ -1647,6 +1653,7 @@ export class GameScene extends Phaser.Scene {
       (x, y, color, ballId, gaps) => {
         this.views[0].popAt(x, y, color)
         this.fx.impactSparks(x, y, color)
+        emitJuice(this, { type: 'hit', x, y, color, fromX: this.layout.shooter.x, fromY: this.layout.shooter.y })
         const ids = this.chain.neighborIds(ballId, 3)
         for (const v of this.views) v.ripple(ids)
         this.audio.sfx.impact()

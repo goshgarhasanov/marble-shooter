@@ -400,13 +400,8 @@ export class Fx {
       })
     }
 
-    const intensity = Math.min(0.005 + combo * 0.0026, 0.016)
-    this.scene.cameras.main.shake(120 + combo * 30, intensity)
-
-    if (combo >= 3) {
-      const c = Phaser.Display.Color.IntegerToColor(tint)
-      this.scene.cameras.main.flash(160, c.red, c.green, c.blue, false)
-    }
+    // Shake, hit-stop and the screen flash come from the juice layer
+    // (juice/Juice.ts), which reacts to the 'match' event.
   }
 
   /**
