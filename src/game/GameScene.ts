@@ -66,6 +66,7 @@ import { Shooter } from './Shooter'
 import { HeroView } from './heroView'
 import { bankActive, bankPath, canCast, targetPoint, TUNING } from '../core/powers'
 import { createAllTextures, drawTrackTexture, frogCursorCss, TEX } from './textures'
+import { evictStaleTextures } from './textureBudget'
 import { levelTheme, themeOf, type Theme } from './theme'
 import { FONT } from './ui'
 import { buildScenery, sceneryTrack } from './scenery'
@@ -579,6 +580,10 @@ export class GameScene extends Phaser.Scene {
 
     this.cameras.main.fadeIn(reason === 'resize' ? 120 : 280, 0, 0, 0)
     this.boardReady = true
+    // Memory stays flat over a long session: drop other levels' tracks and
+    // frogs, other screen sizes, the menu backdrop (all repainted on demand).
+    // The current cursor frog is kept: the CSS cursor is read from it.
+    evictStaleTextures(this, [TEX.cursorOf(frogColor), TEX.frogOf(frogColor), TEX.frogOf(this.theme.frog)])
 
     if (reason === 'resize' && this.ending) {
       this.presentEnding(this.ending)

@@ -194,6 +194,15 @@ function drawFrog(
 /** What each frog texture was painted from, so its animated rig can be built. */
 const FROG_SOURCES = new Map<string, { color: number; style?: FrogStyle }>()
 
+/**
+ * Registers a frog texture painted elsewhere (shop pattern frogs, gem
+ * premium frogs: characters/shooterTextures.ts) so `frogRig` can build its
+ * living rig too — the paid frogs used to be the only ones with dead eyes.
+ */
+export function registerFrogSource(key: string, color: number, style?: FrogStyle): void {
+  FROG_SOURCES.set(key, { color, style })
+}
+
 /** Textures of the live frog: body without pupils, plus moving eye parts. */
 export interface FrogRig {
   body: string

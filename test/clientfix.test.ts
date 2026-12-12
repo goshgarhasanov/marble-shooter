@@ -207,3 +207,17 @@ test('form fields map canvas pixels to CSS pixels at any DPR', async () => {
   const p = canvasToCss({ left: 10, top: 20, width: 390, height: 844 }, { width: 780, height: 1688 }, 390, 844)
   assert.deepEqual(p, { left: 205, top: 442, k: 0.5 })
 })
+
+// ------------------------------------------------------------ texture budget (bugs.md M4, code.md P2)
+
+test('stale level/size textures are dropped, live and shared ones kept', async () => {
+  const { staleKeys } = await import('../src/game/textureBudget')
+  const all = [
+    'track_temple_1280x800_34_abc', 'track_reef_1280x800_34_def', 'frog', 'frog_ff8800', 'frog_ff8800_rig', 'frog_33aa55_eye',
+    'frog_pupil', 'frog_tongue', 'frog_p_king', 'frog_pat_tiger', 'cursor_frog', 'cursor_frog_ff8800', 'eg_sky_1280x800',
+    'btn_plq_200x54_gold', 'marble_3d', 'scn_1_back', 'coin', 'mech_card_300x200_ff0000',
+  ]
+  const inUse = new Set(['track_reef_1280x800_34_def', 'frog_33aa55_eye', 'btn_plq_200x54_gold', 'frog'])
+  const stale = staleKeys(all, inUse, new Set(['cursor_frog_ff8800']))
+  assert.deepEqual(stale.sort(), ['eg_sky_1280x800', 'frog_ff8800', 'frog_ff8800_rig', 'mech_card_300x200_ff0000', 'track_temple_1280x800_34_abc'].sort())
+})

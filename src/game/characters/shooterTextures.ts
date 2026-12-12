@@ -6,7 +6,7 @@
 import Phaser from 'phaser'
 import type { ShopItem } from '../../core/shop'
 import { FROG_STYLES, type FrogStyle, type FrogStyleId } from '../frogStyles'
-import { paintFrog, TEX } from '../textures'
+import { paintFrog, registerFrogSource, TEX } from '../textures'
 import { CHARACTER_ART } from './index'
 import { FROG_PATTERNS, paintFrogLids } from './frogSkins'
 import type { CharacterArt } from './kit'
@@ -46,6 +46,8 @@ function characterLook(scene: Phaser.Scene, art: CharacterArt): ShooterLook {
 
 function frogLook(scene: Phaser.Scene, key: string, color: number, style?: FrogStyle, aura?: number): ShooterLook {
   paintTexture(scene, key, (ctx) => paintFrog(ctx, color, style))
+  // Every frog gets the living rig in play (eyes follow the aim, blinks, tongue).
+  registerFrogSource(key, color, style)
   if (style?.replacesEyes) return { key, aura }
   const blinkKey = paintTexture(scene, `${key}_blink`, (ctx) => {
     paintFrog(ctx, color, style)
