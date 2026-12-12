@@ -2,6 +2,14 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.12.0 — 2026-12-12
+
+- Illustrated Egyptian world map: one painted panorama per chapter, a gold road, carved medallion nodes with mechanic icons, the hero on your current level, sealed chapters in silhouette, swipe between chapters.
+- Gilded Egyptian buttons and panels with torch-lit tomb backdrops on every screen; gem balance on the menu; the intro can be skipped with a tap and is interactive within 2.5 s.
+- Juicier play: trauma-based screen shake, hit-stop on combos, flashes, shot stretch and recoil, coin flights to the HUD, win and lose sequences (all off with reduced motion).
+- Mastered audio: limiter and room reverb, glass and bell marble pops, music ducks under big moments, a new coin sound.
+- Premium marble sets now visibly roll; HUD lives and the profile show your equipped hero.
+
 ## 0.11.0 — 2026-12-12
 
 - 8 new level mechanics (ice, stone, shot limit, timer, tide, twin tracks, chameleon marbles) and a guardian boss every 10th level, each introduced on its own gentler teaching level; the first new mechanic arrives on level 3.
