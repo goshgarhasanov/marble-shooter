@@ -158,6 +158,7 @@ const ROWS: Record<string, Row> = {
   powerStashed: ['Saklandı — geri almak için tekrar dokun', 'Saxlandı — geri almaq üçün yenə toxun', 'Спрятано — нажми ещё раз, чтобы вернуть', 'Stashed — tap again to bring it back'],
   powerArmed: ['Sıradaki atış güçlü!', 'Növbəti atış güclüdür!', 'Следующий выстрел усилен!', 'Next shot is powered!'],
   chargeMarbles: ['{n} bilye ile dolar', '{n} kürə ilə dolur', 'заряд: {n} шаров', 'charges in {n} pops'],
+  chargeOnLevel: ['senin bölümünde ≈{n} bilye ile dolar', 'sənin mərhələndə ≈{n} kürə ilə dolur', 'на твоём уровне заряд ≈{n} шаров', 'charges in ≈{n} pops on your level'],
   odds: ['Şanslar', 'Şanslar', 'Шансы', 'Odds'],
   oddsNote: ['Sahip olduğun eşya asla tekrar çıkmaz', 'Sahib olduğun əşya heç vaxt təkrar düşmür', 'Повторов не бывает', 'Never a duplicate of anything you own'],
   chestHeroesNote: ['Kahraman çıkmaz — kahramanları sen seçersin', 'Qəhrəman düşmür — onları sən seçirsən', 'Героев нет — их выбираешь ты', 'No heroes inside — heroes are always your pick'],

@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
 import { Audio } from '../audio'
-import { BALANCE } from '../core'
+import { BALANCE, levelSpec } from '../core'
 import { FROG_POWER, mysteryOdds, rollMystery, RARITY_COLOR, type Rarity } from '../core/catalog'
 import { CATALOG, FULL_CATALOG, GEM_IN_COINS, isPremium, itemById, type ShopItem } from '../core/shop'
 import { singleCurrency } from '../platform'
@@ -18,6 +18,7 @@ import {
   getEquippedSkin,
   getGems,
   getItemCount,
+  getLevelReached,
   getProfile,
   grantItem,
   isOwned,
@@ -26,7 +27,7 @@ import { coins, onCoinsChanged, spendCoins } from '../wallet'
 import { shooterLook } from './characters/shooterTextures'
 import { makeSight, makeTrail } from './cosmetics'
 import { startPowerDemo } from './powerDemo'
-import { isPowerId } from '../core/powers'
+import { chargeFor, isPowerId } from '../core/powers'
 import { layoutOf, onResize, type Layout } from './layout'
 import { isLivingSet } from './marbles/sets'
 import { LIVING_LOOP_MS } from './marbles/animate'
@@ -870,7 +871,7 @@ export class ShopScene extends Phaser.Scene {
       .setOrigin(0.5)
     card.add(notes)
     card.add(this.priceTag(0, h * 0.335, item, ui * 1.1))
-    const button = makeButton(this, 0, h * 0.415, w * 0.6, Math.min(38 * ui, h * 0.1), shopT('openChest'), () => void this.openChest(item, chest), {
+    const button = makeButton(this, 0, h * 0.415, w * 0.6, Math.min(38 * ui, h * 0.1), shopT('openChest'), () => void this.openChest(item, chest, button), {
       fontSize: Math.round(17 * ui),
     })
     card.add(button.container)
@@ -894,18 +895,23 @@ export class ShopScene extends Phaser.Scene {
     return card
   }
 
-  /** A chest purchase is on its way: further taps are ignored (they were a second purchase). */
-  private chestBusy = false
+  /** A chest purchase in flight: a second tap must not buy a second chest. */
+  private chestPending = false
 
-  private async openChest(item: ShopItem, chest: Phaser.GameObjects.Image): Promise<void> {
-    if (this.overlay || this.chestBusy) return
+  private async openChest(item: ShopItem, chest: Phaser.GameObjects.Image, button?: { setEnabled(on: boolean): void; container: Phaser.GameObjects.Container }): Promise<void> {
+    if (this.overlay || this.chestPending) return
     let prizeId: string | undefined
     if (net.SERVER_MODE) {
       // The server rolls and pays; its answer replaces the local profile.
-      this.chestBusy = true
-      const res = await net.openChest(item.id).finally(() => {
-        this.chestBusy = false
-      })
+      this.chestPending = true
+      button?.setEnabled(false)
+      let res: Awaited<ReturnType<typeof net.openChest>>
+      try {
+        res = await net.openChest(item.id)
+      } finally {
+        this.chestPending = false
+        if (button?.container.active) button.setEnabled(true)
+      }
       if (!res) return
       prizeId = res.itemId
     } else {
@@ -1175,7 +1181,10 @@ export class ShopScene extends Phaser.Scene {
     if (power) {
       lines.push([`${shopT('power')}: ${shopT(`power_${power.id}`)}`, '#ffe08a', 19])
       lines.push([shopT(`power_${power.id}_desc`), PALETTE.text, 15])
-      lines.push([`${shopT('chargeMarbles', power.charge)} · ${shopT('powerHow')}`, PALETTE.muted, 12.5])
+      // The meter scales with the level's size (chargeFor): show the number the
+      // player will actually see, on the level they are at.
+      const charge = chargeFor(power, levelSpec(getLevelReached()).balls)
+      lines.push([`${shopT('chargeOnLevel', charge)} · ${shopT('powerHow')}`, PALETTE.muted, 12.5])
     } else if (item.kind === 'aimStyle') lines.push([shopT('aimNote'), PALETTE.muted, 14])
     else if (item.kind === 'marbleSet' && isLivingSet(setStyle)) lines.push([shopT('livingSet'), '#7dffb0', 15])
     for (const [s, c, f] of lines) {

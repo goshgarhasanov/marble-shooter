@@ -263,9 +263,13 @@ export class ProfileScene extends Phaser.Scene {
     const btnW = Math.min(l.w * 0.28, 190 * l.ui)
     const btnY = l.h - 52 * l.ui
 
+    // Online the stats are the server's: a local reset was silently undone by
+    // the next sync, so the button is not offered there.
+    const canReset = !SERVER_MODE
+    const side = canReset ? 1.1 : 0.55
     const rename = makeButton(
       this,
-      cx - btnW * 1.1,
+      cx - btnW * side,
       btnY,
       btnW,
       52 * l.ui,
@@ -301,7 +305,7 @@ export class ProfileScene extends Phaser.Scene {
 
     const back = makeButton(
       this,
-      cx + btnW * 1.1,
+      cx + btnW * side,
       btnY,
       btnW,
       52 * l.ui,
@@ -311,6 +315,8 @@ export class ProfileScene extends Phaser.Scene {
     )
 
     // Derinlik 10: süzülen mermerler (derinlik 1) düğmelerin üstüne çiziliyordu.
+    resetBtn.container.setVisible(canReset)
+    if (!canReset) resetBtn.setEnabled(false)
     return [rename.container, resetBtn.container, back.container].map((c) => c.setDepth(10))
   }
 }
