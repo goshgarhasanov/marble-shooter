@@ -246,9 +246,11 @@ export class PowerFx {
 
   private ring(x: number, y: number, color: number, to: number, duration = 600, from = 0.1, depth = 34): void {
     const r = this.img(x, y, TEX.ring, depth).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(from * this.k)
+    // On the small TRY ON stage the big shockwaves stay inside the panel.
+    const end = this.layer ? Math.min(to, 2.2) : to
     this.scene.tweens.add({
       targets: r,
-      scale: to * this.k,
+      scale: end * this.k,
       alpha: 0,
       duration: this.reduced ? duration * 0.5 : duration,
       ease: 'Cubic.easeOut',

@@ -198,7 +198,7 @@ export class HeroPowers implements ShooterPowers {
     const charged = isCharged(this.rt)
     if (charged && !this.wasCharged) {
       this.host.banner(shopT('powerReady'))
-      this.host.audio.sfx.stinger(2)
+      this.host.audio.sfx.powerReady()
     }
     this.wasCharged = charged
     const upcoming = foresightActive(this.rt, this.tick)
@@ -233,7 +233,7 @@ export class HeroPowers implements ShooterPowers {
       this.vis.heroCast(hero, cast.id)
       const l = this.host.layout
       this.vis.shout(`${shopT(`power_${cast.id}`).toUpperCase()}!`, this.color, l.w / 2, l.hudTop + (l.h - l.hudTop) * 0.28, 46 * l.ui)
-      this.host.audio.sfx.stinger(5)
+      this.host.audio.sfx.powerCast()
       const voice = VOICE[cast.id]
       if (voice) this.host.audio.voice.say(voice, 1)
     }
@@ -329,7 +329,8 @@ export class HeroPowers implements ShooterPowers {
         const last = cast.scheduled[cast.scheduled.length - 1]
         const far = last ? popAt(last.effect)[0] : undefined
         const reach = far ? Math.hypot(far.x - mouth.x, far.y - mouth.y) : l.h * 0.5
-        this.vis.fireBreath(mouth, this.host.shooter.aimAngle, reach, Math.max(800, last ? this.ms(last.at - cast.tick) + 250 : 0))
+        const aim = this.host.aim()
+        this.vis.fireBreath(mouth, Math.atan2(aim.y - mouth.y, aim.x - mouth.x), reach, Math.max(800, last ? this.ms(last.at - cast.tick) + 250 : 0))
         break
       }
       case 'sandstorm': {

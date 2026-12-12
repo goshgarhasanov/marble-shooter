@@ -1617,7 +1617,9 @@ export class GameScene extends Phaser.Scene {
   private bindInput(): void {
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (this.finished) return
-      if (!this.heroPowers.hitsBadge(p.worldX, p.worldY)) this.aimPoint = { x: p.worldX, y: p.worldY }
+      // Over the power badge the hero keeps its aim: the cast goes where it was pointing.
+      if (this.heroPowers.hitsBadge(p.worldX, p.worldY)) return
+      this.aimPoint = { x: p.worldX, y: p.worldY }
       // Takas alanının üstünde nişan alma: kurbağanın merkezine nişan almak
       // açıyı sıçratıyor, dokunarak takas edende bu gözle görülür.
       if (this.shooter.hitsSwapZone(p.worldX, p.worldY)) return

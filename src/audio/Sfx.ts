@@ -216,4 +216,19 @@ export class Sfx {
     this.tone('sawtooth', base * 0.5, base * 2, t, 0.22, 0.1)
     this.tone('triangle', base * 2, base * 3, t + 0.05, 0.28, 0.08)
   }
+
+  /** Hero power cast: a rising whoosh, a low boom and a bright chord. */
+  powerCast(): void {
+    const t = this.engine.now
+    this.noise(t, 0.45, 0.22, { type: 'bandpass', from: 300, to: 4200, q: 1.4 })
+    this.tone('sine', 120, 45, t + 0.08, 0.5, 0.32)
+    for (const [i, f] of [523.25, 659.25, 783.99, 1046.5].entries()) this.tone('triangle', f, f * 1.01, t + 0.1 + i * 0.035, 0.6, 0.07)
+  }
+
+  /** The power meter is full: a soft two-note chime. */
+  powerReady(): void {
+    const t = this.engine.now
+    this.tone('sine', 880, 880, t, 0.18, 0.09)
+    this.tone('sine', 1318.5, 1318.5, t + 0.11, 0.32, 0.09)
+  }
 }

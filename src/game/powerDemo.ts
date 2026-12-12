@@ -71,7 +71,7 @@ export function startPowerDemo(stage: DemoStage, id: PowerId, everyMs = 3600): v
     const target = front(3)[2] ?? stage.chain[0]
     if (target) stage.aim(pos(target))
     vis.heroCast(hero, id)
-    vis.shout(`${shopT(`power_${id}`).toUpperCase()}!`, POWER_COLOR[id], stage.x + stage.w / 2, stage.y + stage.h * 0.18, Math.min(34, stage.h * 0.09))
+    vis.shout(`${shopT(`power_${id}`).toUpperCase()}!`, POWER_COLOR[id], stage.x + stage.w / 2, stage.y + stage.h * 0.4, Math.min(34, stage.h * 0.09))
     const ms = 1800
     const mod = SHOT_MOD[id]
     if (mod) {
