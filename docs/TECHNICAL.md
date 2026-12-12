@@ -327,9 +327,12 @@ only draws. The server runs the same file to check every run.
   lives, no boosters / continue / ad bomb / assist), the 7-step reward row,
   and the spoiler-free share card (an emoji grid of score growth per tenth of
   the run, never the layout or the moves).
-- Server: `GET /api/tomb` (today, the practice seed, my attempt, board with
-  hero badges, row, tomorrow), `POST /api/runs {mode: 'tomb'}` (the one
-  ranked ticket, secret HMAC seed), `POST /api/duels {runId}` and
+- Server: `GET /api/tomb` (today, the PUBLIC practice seed `publicTombSeed`,
+  whether this account may play ranked, my attempt, board with hero badges
+  and player-id tags, row, tomorrow), `POST /api/runs {mode: 'tomb'}` (the
+  one ranked ticket; the only answer that carries the secret HMAC seed;
+  403 `tomb_locked` for accounts under a day old or with fewer than 3
+  campaign clears), `POST /api/duels {runId}` and
   `GET /api/duels/:id` (the challenger's params, log and score curve),
   `POST /api/runs {mode: 'duel', duelId}`.
 - Client: `TombScene` (`daily`) is the lobby, `DuelScene` (`duel`) the

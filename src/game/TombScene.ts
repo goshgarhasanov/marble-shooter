@@ -9,7 +9,7 @@
  */
 import Phaser from 'phaser'
 import { itemById } from '../core'
-import { shiftDay, TOMB_HERO_LEVEL, TOMB_ROW, tombDayOf, tombHero, tombLevel, tombNumber, tombRowReward } from '../core/tomb'
+import { shiftDay, TOMB_HERO_LEVEL, TOMB_MIN_CLEARS, TOMB_ROW, tombDayOf, tombHero, tombLevel, tombNumber, tombRowReward } from '../core/tomb'
 import { t } from '../i18n'
 import { shopT } from '../i18n/shop'
 import { tt } from '../i18n/tomb'
@@ -51,12 +51,17 @@ interface Lobby {
   top: net.TombInfo['top']
   steps: number
   online: boolean
+  /** Why this account may not play ranked yet (online only). */
+  locked: string | null
 }
+
+/** A board name with the end of the player id: two players never look alike. */
+const tagged = (name: string, tag?: string): string => (tag ? `${name} #${tag}` : name)
 
 function offlineLobby(day: string): Lobby {
   const rec = localTomb()
   const spent = rec && rec.day === day ? { score: rec.score, cleared: rec.cleared, rank: null } : null
-  return { day, level: tombLevel(day), hero: tombHero(day), spent, players: 0, top: [], steps: rec?.steps ?? 0, online: false }
+  return { day, level: tombLevel(day), hero: tombHero(day), spent, players: 0, top: [], steps: rec?.steps ?? 0, online: false, locked: null }
 }
 
 export class TombScene extends Phaser.Scene {
@@ -87,6 +92,12 @@ export class TombScene extends Phaser.Scene {
           top: info.top,
           steps: info.row.steps,
           online: true,
+          locked:
+            info.ranked && !info.ranked.eligible
+              ? info.ranked.reason === 'account_age'
+                ? tt('rankedLockedAge')
+                : tt('rankedLockedProgress', { n: TOMB_MIN_CLEARS })
+              : null,
         }
       }
       this.build(l, lobby)
@@ -126,6 +137,10 @@ export class TombScene extends Phaser.Scene {
       label(this, leftX, y + 14 * l.ui, tt('rankedSpent'), 17, PALETTE.muted, l)
       const rank = lobby.spent.rank ? `  ·  ${tt('rankedRank', { rank: lobby.spent.rank, players: lobby.players })}` : ''
       label(this, leftX, y + 40 * l.ui, `${tt('rankedScore', { score: lobby.spent.score.toLocaleString() })}${rank}`, 18, PALETTE.gold, l)
+      y += 66 * l.ui
+    } else if (lobby.locked) {
+      label(this, leftX, y + 14 * l.ui, tt('rankedAttempt'), 17, PALETTE.muted, l)
+      label(this, leftX, y + 40 * l.ui, lobby.locked, 15, '#ffb86b', l)
       y += 66 * l.ui
     } else {
       makeButton(this, leftX, y + bh / 2, bw, bh, tt('rankedAttempt'), () => this.play(lobby, true), { fontSize: Math.round(22 * l.ui) })
@@ -177,7 +192,7 @@ export class TombScene extends Phaser.Scene {
       const left = rightX - colW / 2 + 14 * l.ui
       label(this, left, ry, `${i + 1}.`, 15, i < 3 ? PALETTE.gold : PALETTE.muted, l).setOrigin(0, 0.5)
       if (row.badge && itemById(`char_${row.badge}`)) portrait(this, row.badge, left + 42 * l.ui, ry, 22 * l.ui)
-      label(this, left + 60 * l.ui, ry, row.name, 15, PALETTE.text, l).setOrigin(0, 0.5)
+      label(this, left + 60 * l.ui, ry, tagged(row.name, row.tag), 15, PALETTE.text, l).setOrigin(0, 0.5)
       label(this, rightX + colW / 2 - 14 * l.ui, ry, `${row.cleared ? '' : '💀 '}${row.score.toLocaleString()}`, 15, row.cleared ? '#7fe0a8' : PALETTE.muted, l).setOrigin(1, 0.5)
     })
 
@@ -215,7 +230,7 @@ export class DuelScene extends Phaser.Scene {
       rememberDuel(d)
       msg.destroy()
       gildTitle(label(this, cx, l.safeTop + 50 * l.ui, tt('duelTitle'), 36, PALETTE.gold, l))
-      label(this, cx, l.h * 0.3, tt('duelVs', { name: d.challenger.name || '?' }), 24, PALETTE.text, l)
+      label(this, cx, l.h * 0.3, tt('duelVs', { name: tagged(d.challenger.name || '?', d.challenger.tag) }), 24, PALETTE.text, l)
       if (d.ghost.params.hero) portrait(this, d.ghost.params.hero, cx, l.h * 0.42, 90 * l.ui)
       label(this, cx, l.h * 0.54, tt('duelBeat', { score: d.challenger.score.toLocaleString(), n: d.level }), 20, PALETTE.gold, l)
       const note = d.own ? tt('duelOwn') : d.me && d.me.status !== 'open' ? tt('duelPlayed') : tt('duelOneTry')

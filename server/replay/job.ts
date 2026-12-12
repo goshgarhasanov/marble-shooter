@@ -34,9 +34,10 @@ export interface ReplayFail {
   ok: false
   /**
    * format: bad bytes or limits; version: unsupported simulation; early: more
-   * ticks than the ticket's age allows; timeout; crash.
+   * ticks than the ticket's age allows; timeout; crash; busy: the pool's
+   * queue is full (or the job waited too long), nothing was simulated.
    */
-  error: 'format' | 'version' | 'early' | 'timeout' | 'crash'
+  error: 'format' | 'version' | 'early' | 'timeout' | 'crash' | 'busy'
   detail: string
 }
 

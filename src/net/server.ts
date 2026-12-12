@@ -180,9 +180,11 @@ async function send(method: string, path: string, body?: unknown): Promise<RawRe
   }
   // Rate limited: wait out the window instead of dropping the action (a
   // dropped equip/purchase made the server profile disagree with the
-  // screen). Other 429s (the daily ad cap) are final.
+  // screen). Other 429s (the daily ad cap) are final. 503: the server is
+  // busy (replay queue full, a replay timed out); the run's ticket stays
+  // open, so sending the same request again is safe.
   const deadline = Date.now() + RETRY_BUDGET_MS
-  for (let attempt = 0; res.status === 429 && res.data?.error === 'rate_limited'; attempt++) {
+  for (let attempt = 0; (res.status === 429 && res.data?.error === 'rate_limited') || res.status === 503; attempt++) {
     const left = deadline - Date.now()
     if (left <= 0) break
     const wait = res.retryAfterMs !== null ? res.retryAfterMs + 250 : 1500 * 2 ** Math.min(attempt, 4)
@@ -332,11 +334,14 @@ export interface TombInfo {
   level: number
   hero: string
   heroLevel: number
+  /** The PRACTICE seed (public). The ranked seed only comes with the ranked ticket. */
   seed: number
+  /** Whether this account may start the ranked attempt (new accounts may not). */
+  ranked?: { eligible: boolean; reason: 'account_age' | 'progress' | null; readyAt: string | null }
   reward: { coins: number; gems: number }
   me: { status: 'open' | 'done' | 'void'; score: number; cleared: boolean; timeline: number[]; rank: number | null } | null
   players: number
-  top: Array<{ name: string; score: number; cleared: boolean; badge: string | null }>
+  top: Array<{ name: string; tag?: string; score: number; cleared: boolean; badge: string | null }>
   row: { steps: number; rewards: Array<{ coins: number; gems: number }> }
   tomorrow: { day: string; number: number; level: number; reward: { coins: number; gems: number } }
 }
@@ -350,7 +355,7 @@ export interface DuelInfo {
   duelId: string
   level: number
   own: boolean
-  challenger: { name: string; score: number; cleared: boolean; timeline: number[] }
+  challenger: { name: string; tag?: string; score: number; cleared: boolean; timeline: number[] }
   ghost: { params: SimParams; log: string }
   me: { status: string; score: number; cleared: boolean } | null
 }
@@ -450,7 +455,7 @@ export const claimDaily = (): void => void (SERVER_MODE && call('POST', '/daily/
 export const claimChest = (chapter: number): void => void (SERVER_MODE && call('POST', `/chapters/${chapter}/claim`))
 export const rename = (name: string): void => void (SERVER_MODE && call('PUT', '/me/name', { name }))
 
-export function leaderboard(level: number): Promise<{ top: Array<{ name: string; score: number }> } | null> {
+export function leaderboard(level: number): Promise<{ top: Array<{ name: string; tag?: string; score: number }> } | null> {
   return call('GET', `/leaderboard/${level}`, undefined, { sync: false })
 }
 
@@ -458,6 +463,40 @@ export function leaderboard(level: number): Promise<{ top: Array<{ name: string;
 export async function newLoginCode(): Promise<string | null> {
   const res = await call<{ code: string }>('POST', '/account/code')
   return typeof res?.code === 'string' ? res.code : null
+}
+
+/**
+ * Signs this device out of its account and opens a fresh guest account.
+ * The account left behind stays on the server as it is (reopen it with its
+ * player id and login code). Queued behind every earlier request, like
+ * `login`, so nothing of the old account is sent after the switch.
+ */
+export function newGuest(): Promise<boolean> {
+  if (!SERVER_MODE) return Promise.resolve(false)
+  pendingSync++
+  const run = async (): Promise<boolean> => {
+    let ok = false
+    const before = loadProfile()?.id ?? null
+    try {
+      await raw('POST', '/session/logout')
+      const res = await raw('POST', '/session')
+      // A failed logout would leave the old session alive and hand back the same account.
+      if (res.status === 200 && res.data?.profile && res.data.profile.id !== before) {
+        latest = res.data.profile
+        needResync = false
+        ok = true
+      }
+    } catch {
+      ok = false
+    }
+    pendingSync--
+    if (!ok) needResync = true
+    settle()
+    return ok
+  }
+  const p = queue.then(run, run)
+  queue = p
+  return p
 }
 
 export type LoginResult = 'ok' | 'bad' | 'busy' | 'error'

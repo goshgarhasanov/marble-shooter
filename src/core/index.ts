@@ -62,6 +62,8 @@ export {
   TOMB_HERO_LEVEL,
   TOMB_HEROES,
   TOMB_LIVES,
+  TOMB_MIN_ACCOUNT_HOURS,
+  TOMB_MIN_CLEARS,
   TOMB_ROW,
   isTombDay,
   publicTombSeed,

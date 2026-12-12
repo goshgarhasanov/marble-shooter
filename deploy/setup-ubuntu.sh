@@ -141,8 +141,14 @@ if ! grep -q '^TOMB_SECRET=' /etc/marble/api.env; then
   ( umask 077; echo "TOMB_SECRET=$(openssl rand -hex 32)" >> /etc/marble/api.env )
 fi
 
-echo "== backup key (age). Copy the PRIVATE key OFF the server, then delete it here."
+echo "== backup key (age)"
+# Best: make the key pair OFFLINE (age-keygen -o marble-backup.key) and pass
+# only its public half: BACKUP_AGE_RECIPIENT=age1... ./setup-ubuntu.sh
+if [ ! -f /etc/marble/backup.pub ] && [ -n "${BACKUP_AGE_RECIPIENT:-}" ]; then
+  echo "$BACKUP_AGE_RECIPIENT" > /etc/marble/backup.pub
+fi
 if [ ! -f /etc/marble/backup.pub ]; then
+  echo "   no BACKUP_AGE_RECIPIENT: generating the key here. Copy the PRIVATE key OFF the server, then delete it."
   age-keygen -o /root/marble-backup.key 2>/dev/null
   age-keygen -y /root/marble-backup.key > /etc/marble/backup.pub
   chmod 600 /root/marble-backup.key

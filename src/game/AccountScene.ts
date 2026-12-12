@@ -24,6 +24,7 @@ const ROW = {
   inputs: 104,
   status: 46,
   login: 56,
+  guest: 52,
 }
 
 /**
@@ -34,6 +35,11 @@ const ROW = {
  * current account into the opened one. The current account stays on the
  * server unchanged and can be reopened with its own code, so the screen
  * warns when leaving an account that has progress but no code yet.
+ *
+ * "Switch to a new guest" signs this device out (the server session is
+ * deleted) and opens a fresh guest account: the way to leave a shared or
+ * borrowed device. It asks for a second tap, with a stronger warning when
+ * the account left behind has no login code.
  */
 export class AccountScene extends Phaser.Scene {
   private busy = false
@@ -181,6 +187,44 @@ export class AccountScene extends Phaser.Scene {
       fontSize: Math.round(20 * u),
     })
     loginBtn.container.setDepth(10)
+
+    // --- Sign this device out: a new guest account ---
+    let armed = false
+    let disarm: Phaser.Time.TimerEvent | null = null
+    const switchGuest = (): void => {
+      if (this.busy) return
+      Audio.get().unlock()
+      if (!armed) {
+        armed = true
+        const id = profile.id ?? ''
+        const lose = hasProgress && !net.loginCodeIssued()
+        status.setText((lose ? t('newGuestLoseWarning') : t('newGuestConfirm')).replace('{id}', id)).setColor(lose ? PALETTE.red : '#ffb86b')
+        disarm?.remove()
+        disarm = this.time.delayedCall(6000, () => {
+          armed = false
+          if (this.scene.isActive()) status.setText(warning).setColor(warning ? '#ffb86b' : PALETTE.muted)
+        })
+        return
+      }
+      disarm?.remove()
+      this.busy = true
+      status.setText('…').setColor(PALETTE.muted)
+      void net.newGuest().then((ok) => {
+        this.busy = false
+        armed = false
+        if (!this.scene.isActive()) return
+        if (ok) {
+          transitionTo(this, 'profile')
+          return
+        }
+        status.setText(t('netError')).setColor(PALETTE.red)
+      })
+    }
+    const guestBtn = makeButton(this, cx, row(ROW.guest), Math.min(panelW * 0.6, 260 * u), 40 * u, t('newGuest'), switchGuest, {
+      fontSize: Math.round(15 * u),
+      accent: 0xff8a5b,
+    })
+    guestBtn.container.setDepth(10)
     for (const input of [idInput, codeInput]) {
       input.addEventListener('keydown', (e) => {
         if ((e as KeyboardEvent).key === 'Enter') submit()
@@ -193,7 +237,7 @@ export class AccountScene extends Phaser.Scene {
       step: 30,
       dy: 12,
     })
-    appear(this, [loginBtn.container, back.container], { delay: 380, step: 60, dy: 16 })
+    appear(this, [loginBtn.container, guestBtn.container, back.container], { delay: 380, step: 60, dy: 16 })
 
     onResize(this, () => this.scene.restart())
   }

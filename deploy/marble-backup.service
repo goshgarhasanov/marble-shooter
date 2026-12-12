@@ -1,9 +1,37 @@
 [Unit]
 Description=Marble Shooter encrypted database backup
+After=postgresql.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/marble-backup
-NoNewPrivileges=no
-PrivateTmp=yes
+# Root only to read /etc/marble/owner.env (0600) and write the backup
+# directory; no capabilities, a read-only system, loopback network only.
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/marble
 ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# Not ~@resources: age (Go) raises its open-file limit at start-up.
+SystemCallFilter=~@privileged
+MemoryMax=512M

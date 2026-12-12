@@ -27,6 +27,10 @@ ALTER DEFAULT PRIVILEGES FOR ROLE marble_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO marble_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE marble_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO marble_app;
+-- Exception: admin_log (the operators' audit trail) is append-only for the
+-- app role: INSERT and SELECT, no UPDATE/DELETE/TRUNCATE. The table does
+-- not exist yet here, so the schema migration (server/db.ts, run by
+-- `--migrate-only` as marble_owner) revokes the rest on every deploy.
 
 -- Guard rails for the app role.
 ALTER ROLE marble_app SET statement_timeout = '5s';

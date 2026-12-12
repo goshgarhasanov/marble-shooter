@@ -244,6 +244,20 @@ CREATE TABLE IF NOT EXISTS event_claims (
   PRIMARY KEY (user_id, event_id, tier)
 );
 
+-- v0.17: a finish claims its ticket (open -> verifying) before the replay,
+-- so parallel finishes of one ticket cost one replay. verify_tries counts
+-- replays that failed on our side (timeout, crash): the ticket reopens for
+-- a retry, up to a limit. NOT VALID: existing rows already satisfy it, and
+-- re-adding it on every migrate must not scan the table.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS verify_tries integer NOT NULL DEFAULT 0;
+ALTER TABLE runs DROP CONSTRAINT IF EXISTS runs_status_check;
+ALTER TABLE runs ADD CONSTRAINT runs_status_check CHECK (status IN ('open', 'verifying', 'done', 'abandoned', 'rejected')) NOT VALID;
+
+-- v0.17: the audit trail is append-only for the app role (the owner's
+-- default privileges grant it UPDATE/DELETE on every new table). Only where
+-- that role exists: dev and test databases have no marble_app.
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'marble_app') THEN REVOKE UPDATE, DELETE, TRUNCATE ON admin_log FROM marble_app; END IF; END $$;
+
 -- Daily caps for actions the server cannot verify (rewarded ads).
 CREATE TABLE IF NOT EXISTS ad_rewards (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

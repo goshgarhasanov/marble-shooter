@@ -7,7 +7,7 @@
  *  - Every mutating request needs the configured Origin and a custom header
  *    (cross-site forms cannot send either) — CSRF defence on top of SameSite.
  *  - Strict zod schemas: unknown fields are rejected, sizes are bounded.
- *  - Per-IP and per-user rate limits; tiny body limit.
+ *  - Per-IP (IPv6 per /64) and per-user rate limits; tiny body limit.
  *  - Parameterised SQL only; atomic conditional updates for money.
  *  - Rewards are computed here from validated counters; runs are single-use
  *    tickets with a server-measured duration.
@@ -26,10 +26,13 @@ import type { Db, Queryable } from './db'
 import type { SimParams } from '../src/core/sim'
 import { SIM_VERSION, LOG_LIMITS, fromBase64 } from '../src/core/sim'
 import { campaignParams, SESSION_WINDOW_MS, type PastRun } from './runParams'
-import { tombInfo, tombRank, tombSeed } from './tomb'
+import { tombEligibility, tombInfo, tombRank, tombSeed } from './tomb'
+import { BusyError, Semaphore, ipKey } from './limits'
+import { normalizeName, playerTag } from './names'
 import { tombDayOf, tombParams, tombRowReward } from '../src/core'
 import { ReplayPool, type Replayer } from './replay/pool'
-import { judge, submissionOf } from './verify'
+import type { ReplayOutcome } from './replay/job'
+import { judge, submissionOf, type Verdict } from './verify'
 import { suspicionOf } from './heuristics'
 import { heroCoinReward, heroPower } from '../src/core/powers'
 import {
@@ -82,6 +85,8 @@ const DOUBLE_WINDOW_MIN = 10
  */
 const RUN_COINS_PER_DAY = 6000
 const NAME_RE = /^[\p{L}\p{N} _.-]{2,16}$/u
+/** Finish attempts per ticket whose replay timed out or crashed before it is rejected for good. */
+const MAX_VERIFY_TRIES = 3
 const BOOSTER_IDS = CATALOG.filter((i) => i.kind === 'booster').map((i) => i.id)
 
 interface UserRow {
@@ -141,9 +146,19 @@ export function normalizePublicId(raw: string): string | null {
   return new RegExp(`^[${ID_ALPHABET}]{8}$`).test(id) ? 'MS-' + id : null
 }
 const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }
+/**
+ * Each scrypt call takes ~16 MB and ~50 ms of a libuv thread. At most two
+ * run at once and a short line may wait; beyond that a login is refused
+ * with 503 (BusyError) instead of letting a flood of logins eat the
+ * service's memory and every thread of the pool.
+ */
+const SCRYPT_GATE = new Semaphore(2, 32)
 function scryptHash(code: string, salt: Buffer): Promise<Buffer> {
-  return new Promise((resolve, reject) =>
-    scrypt(code, salt, 32, SCRYPT, (err, key) => (err ? reject(err) : resolve(key))),
+  return SCRYPT_GATE.run(
+    () =>
+      new Promise<Buffer>((resolve, reject) =>
+        scrypt(code, salt, 32, SCRYPT, (err, key) => (err ? reject(err) : resolve(key))),
+      ),
   )
 }
 async function hashLoginCode(code: string): Promise<Buffer> {
@@ -200,7 +215,8 @@ const runFinishSchema = z
 const duelCreateSchema = z.object({ runId: z.uuid() }).strict()
 const DUEL_DAYS = 7
 const loginSchema = z.object({ id: z.string().max(20), code: z.string().max(32) }).strict()
-const nameSchema = z.object({ name: z.string().trim().regex(NAME_RE) }).strict()
+/** Normalised first (NFKC, no invisible characters, look-alikes folded; see names.ts), then checked. */
+const nameSchema = z.object({ name: z.string().max(64).transform(normalizeName).pipe(z.string().regex(NAME_RE)) }).strict()
 const itemSchema = z.object({ itemId: z.string().max(32) }).strict()
 const equipSchema = z.object({ itemId: z.string().max(32).nullable() }).strict()
 const cosmeticSchema = z
@@ -229,20 +245,16 @@ class HttpError extends Error {
 }
 
 /**
- * Rate-limit bucket: the account when a session cookie is present, else the
- * IP. Per-IP buckets alone would lock out whole mobile carriers (CGNAT puts
- * thousands of players behind one address); per-IP flood control lives in
- * nginx (`limit_req`), in front of this process.
+ * Route rate limit. Without a key generator the app-wide one applies: the
+ * account when the request carries a VALID session, else the client
+ * address (IPv6 per /64). Per-IP buckets alone would lock out whole mobile
+ * carriers (CGNAT puts thousands of players behind one address); per-IP
+ * flood control also lives in nginx (`limit_req`), in front of this process.
  */
-function accountKey(req: FastifyRequest): string {
-  const token = req.cookies?.[COOKIE]
-  if (token && token.length <= 128) return 'sid:' + hashToken(token).toString('hex').slice(0, 32)
-  return 'ip:' + req.ip
-}
-
-const limit = (max: number, timeWindow: string, keyGenerator = accountKey) => ({
-  config: { rateLimit: { max, timeWindow, keyGenerator } },
+const limit = (max: number, timeWindow: string, keyGenerator?: (req: FastifyRequest) => string | Promise<string>) => ({
+  config: { rateLimit: keyGenerator ? { max, timeWindow, keyGenerator } : { max, timeWindow } },
 })
+const byIp = (req: FastifyRequest): string => ipKey(req.ip)
 
 export async function buildApp(db: Db, config: Config): Promise<FastifyInstance> {
   const now = config.now ?? (() => new Date())
@@ -265,6 +277,30 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     crossOriginResourcePolicy: { policy: 'same-origin' },
   })
   await app.register(cookie)
+
+  /**
+   * The signed-in account of a request, looked up once per request (the
+   * rate limiter needs it before the handler does).
+   */
+  const sessionOf = new WeakMap<FastifyRequest, Promise<UserRow | null>>()
+  function userFromRequest(req: FastifyRequest): Promise<UserRow | null> {
+    let p = sessionOf.get(req)
+    if (!p) {
+      p = lookupSession(req)
+      sessionOf.set(req, p)
+    }
+    return p
+  }
+  /**
+   * Rate-limit bucket: the account behind a session that exists, else the
+   * client address. An invented or expired cookie gets the address bucket,
+   * so rotating bogus cookies cannot buy fresh per-account buckets.
+   */
+  async function accountKey(req: FastifyRequest): Promise<string> {
+    const user = await userFromRequest(req)
+    return user ? 'uid:' + user.id : ipKey(req.ip)
+  }
+
   await app.register(rateLimit, {
     global: true,
     max: 300,
@@ -282,7 +318,12 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
   })
 
   app.setErrorHandler((err, req, reply) => {
-    if (err instanceof HttpError) return reply.code(err.status).send({ error: err.code })
+    if (err instanceof HttpError) {
+      // Temporary overload: the client retries after this many seconds.
+      if (err.status === 503) reply.header('retry-after', '2')
+      return reply.code(err.status).send({ error: err.code })
+    }
+    if (err instanceof BusyError) return reply.code(503).header('retry-after', '2').send({ error: 'busy' })
     if (err instanceof z.ZodError) return reply.code(400).send({ error: 'bad_request' })
     const status = (err as { statusCode?: number }).statusCode
     if (status === 429) return reply.code(429).send({ error: 'rate_limited' })
@@ -294,8 +335,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
 
   // ------------------------------------------------------------ sessions
 
-  async function userFromRequest(req: FastifyRequest): Promise<UserRow | null> {
-    const token = req.cookies[COOKIE]
+  async function lookupSession(req: FastifyRequest): Promise<UserRow | null> {
+    const token = req.cookies?.[COOKIE]
     if (!token || token.length > 128) return null
     const { rows } = await db.query<UserRow & { last_seen: Date }>(
       `SELECT u.*, s.last_seen FROM sessions s JOIN users u ON u.id = s.user_id
@@ -414,7 +455,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
 
   // ------------------------------------------------------------ routes
 
-  app.post('/api/session', limit(10, '1 hour', (req) => 'ip:' + req.ip), async (req, reply) => {
+  app.post('/api/session', limit(10, '1 hour', byIp), async (req, reply) => {
     const existing = await userFromRequest(req)
     if (existing) return { profile: await profile(db, existing.id) }
 
@@ -442,7 +483,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
    * is and can be reopened with its own code. A fresh session token is
    * issued (no session fixation) and the old one on this device is revoked.
    */
-  app.post('/api/session/login', limit(10, '15 minutes', (req) => 'ip:' + req.ip), async (req, reply) => {
+  app.post('/api/session/login', limit(10, '15 minutes', byIp), async (req, reply) => {
     const body = loginSchema.parse(req.body)
     const publicId = normalizePublicId(body.id)
     const code = normalizeLoginCode(body.code)
@@ -469,22 +510,26 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
 
   /**
    * Issues a new login code for the signed-in account and returns it ONCE.
-   * The previous code stops working. Sessions already open stay open.
+   * The previous code stops working, and every OTHER session of the account
+   * is signed out: a player who fears the old code leaked takes a new one,
+   * and whoever logged in with the leaked code is out too. This device
+   * stays signed in.
    */
   app.post('/api/account/code', limit(5, '1 hour'), async (req) => {
     const user = await requireUser(req)
     const code = newLoginCode()
-    await db.query('UPDATE users SET login_hash = $2, login_set_at = $3 WHERE id = $1', [
-      user.id,
-      await hashLoginCode(normalizeLoginCode(code) as string),
-      now(),
-    ])
+    const hash = await hashLoginCode(normalizeLoginCode(code) as string)
+    const current = hashToken(req.cookies[COOKIE] as string)
+    await db.tx(async (q) => {
+      await q.query('UPDATE users SET login_hash = $2, login_set_at = $3 WHERE id = $1', [user.id, hash, now()])
+      await q.query('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2', [user.id, current])
+    })
     return { code, profile: await profile(db, user.id) }
   })
 
   app.post('/api/session/logout', async (req, reply) => {
     const token = req.cookies[COOKIE]
-    if (token) await db.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)])
+    if (token && token.length <= 128) await db.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)])
     reply.clearCookie(COOKIE, { path: '/api' })
     return { ok: true }
   })
@@ -519,10 +564,13 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
   /**
    * The ranked Daily Tomb attempt: today's level, hero and secret seed,
    * the same parameters for everyone. Starting it spends the day's attempt.
+   * This answer is the only place the ranked seed is ever sent. Fresh
+   * accounts cannot start one (see tombEligibility).
    */
   async function startTomb(userId: string, squash32: number) {
     return db.tx(async (q) => {
       const user = await lockUser(q, userId)
+      if (!tombEligibility(user, now()).eligible) throw new HttpError(403, 'tomb_locked')
       const day = tombDayOf(now())
       await q.query("UPDATE runs SET status = 'abandoned' WHERE user_id = $1 AND status = 'open'", [user.id])
       const params = tombParams(day, tombSeed(tombSecret, day), Math.max(16, Math.min(61, squash32)))
@@ -744,8 +792,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
   app.get('/api/duels/:id', async (req) => {
     const user = await requireUser(req)
     const { id } = uuidParam.parse(req.params)
-    const { rows } = await db.query<{ challenger: string; name: string; level: number; params: SimParams; score: number; cleared: boolean; timeline: number[]; log: Buffer; run_id: string }>(
-      `SELECT d.challenger, u.name, d.level, d.params, d.score, d.cleared, d.timeline, p.log, d.run_id
+    const { rows } = await db.query<{ challenger: string; name: string; public_id: string; level: number; params: SimParams; score: number; cleared: boolean; timeline: number[]; log: Buffer; run_id: string }>(
+      `SELECT d.challenger, u.name, u.public_id, d.level, d.params, d.score, d.cleared, d.timeline, p.log, d.run_id
        FROM duels d JOIN users u ON u.id = d.challenger JOIN replays p ON p.run_id = d.run_id
        WHERE d.id = $1 AND d.expires_at > $2`,
       [id, now()],
@@ -760,16 +808,19 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       duelId: id,
       level: d.level,
       own: d.challenger === user.id,
-      challenger: { name: d.name, score: d.score, cleared: d.cleared, timeline: d.timeline },
+      challenger: { name: d.name, tag: playerTag(d.public_id), score: d.score, cleared: d.cleared, timeline: d.timeline },
       ghost: { params: d.params, log: Buffer.from(d.log).toString('base64') },
       me: mine.rows[0] ?? null,
     }
   })
 
-  /** Today's tomb: level, hero, practice seed, my attempt, the leaderboard, the reward row. */
+  /**
+   * Today's tomb: level, hero, the PUBLIC practice seed, whether I may play
+   * ranked, my attempt, the leaderboard, the reward row. Never the ranked seed.
+   */
   app.get('/api/tomb', async (req) => {
     const user = await requireUser(req)
-    return tombInfo(db, tombSecret, user.id, tombDayOf(now()), user.tomb_steps)
+    return tombInfo(db, user, tombDayOf(now()), now())
   })
 
   /**
@@ -820,29 +871,43 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     })
   })
 
+  /** Accounts with a replay in flight: at most one per account. */
+  const replaying = new Set<string>()
+
+  /**
+   * A claimed ticket goes back to 'open' so the client can send it again.
+   * If the player has meanwhile opened another run, it cannot (one open
+   * ticket per account) and is abandoned, like any ticket a new run replaces.
+   */
+  async function reopenTicket(runId: string, userId: string): Promise<void> {
+    try {
+      const { rows } = await db.query(
+        `UPDATE runs SET status = 'open' WHERE id = $1 AND status = 'verifying'
+           AND NOT EXISTS (SELECT 1 FROM runs o WHERE o.user_id = $2 AND o.status = 'open') RETURNING id`,
+        [runId, userId],
+      )
+      if (rows.length) return
+    } catch {
+      // A new ticket of the same account won the one-open-ticket index.
+    }
+    await db.query("UPDATE runs SET status = 'abandoned' WHERE id = $1 AND status = 'verifying'", [runId]).catch(() => undefined)
+  }
+
   /**
    * Closes a run by REPLAYING its input log. The reward is computed from
    * the server's own simulation; nothing the client claims is paid.
+   *
+   * The ticket is claimed (open → verifying) BEFORE the replay, so parallel
+   * finishes of one ticket cost one replay; each account has at most one
+   * replay in flight. When the replay could not be done on our side (pool
+   * full, timeout, crash) the ticket is reopened and the answer is 503 with
+   * Retry-After: the client sends it again, and a tomb attempt is not lost.
    */
   app.post('/api/runs/:id/finish', { ...limit(40, '1 minute'), bodyLimit: 160 * 1024 }, async (req) => {
     const session = await requireUser(req)
     const { id } = uuidParam.parse(req.params)
     const sub0 = runFinishSchema.parse(req.body)
     const arrived = now()
-
-    const found = await db.query<{ level: number; started_at: Date; sim_version: number | null; params: SimParams | null; mode: string }>(
-      "SELECT level, started_at, sim_version, params, mode FROM runs WHERE id = $1 AND user_id = $2 AND status = 'open'",
-      [id, session.id],
-    )
-    const ticket = found.rows[0]
-    if (!ticket) throw new HttpError(409, 'run_not_open')
-    const wallMs = arrived.getTime() - new Date(ticket.started_at).getTime()
-    if (wallMs > RUN_MAX_HOURS * 3600_000) throw new HttpError(409, 'run_expired')
-    // Tickets from before the replay protocol, or for another simulation build.
-    if (!ticket.params || ticket.sim_version !== SIM_VERSION || sub0.simVersion !== ticket.sim_version) {
-      await db.query("UPDATE runs SET status = 'rejected', flags = $2 WHERE id = $1 AND status = 'open'", [id, ['sim_version']])
-      throw new HttpError(409, 'update_required')
-    }
 
     let log: Uint8Array
     let trace: Uint8Array | undefined
@@ -852,26 +917,86 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     } catch {
       throw new HttpError(400, 'bad_request')
     }
-    const outcome = await replayer.run({
-      params: ticket.params,
-      simVersion: ticket.sim_version,
-      log,
-      trace,
-      maxTicks: Math.min(LOG_LIMITS.maxTicks, Math.ceil((wallMs / 1000) * 60 * 1.1) + 600),
-    })
-    const verdict = judge(ticket.level, outcome, wallMs, sub0.pausedMs, ticket.params.hero ?? null)
-    // Automation heuristics: stored for review, never acted on (see heuristics.ts).
-    const sus = outcome.ok ? suspicionOf(outcome.shots, outcome.trace) : null
 
+    if (replaying.has(session.id)) throw new HttpError(503, 'busy')
+    replaying.add(session.id)
+    let claimed = false
+    let settled = false
+    try {
+      const found = await db.query<{ level: number; started_at: Date; sim_version: number | null; params: SimParams | null; mode: string; verify_tries: number }>(
+        `UPDATE runs SET status = 'verifying', verify_tries = verify_tries + 1
+         WHERE id = $1 AND user_id = $2 AND status = 'open'
+         RETURNING level, started_at, sim_version, params, mode, verify_tries`,
+        [id, session.id],
+      )
+      const ticket = found.rows[0]
+      if (!ticket) throw new HttpError(409, 'run_not_open')
+      claimed = true
+      const wallMs = arrived.getTime() - new Date(ticket.started_at).getTime()
+      if (wallMs > RUN_MAX_HOURS * 3600_000) {
+        await db.query("UPDATE runs SET status = 'abandoned' WHERE id = $1 AND status = 'verifying'", [id])
+        settled = true
+        throw new HttpError(409, 'run_expired')
+      }
+      // Tickets from before the replay protocol, or for another simulation build.
+      if (!ticket.params || ticket.sim_version !== SIM_VERSION || sub0.simVersion !== ticket.sim_version) {
+        await db.query("UPDATE runs SET status = 'rejected', flags = $2 WHERE id = $1 AND status = 'verifying'", [id, ['sim_version']])
+        settled = true
+        throw new HttpError(409, 'update_required')
+      }
+      const params = ticket.params
+
+      const outcome = await replayer.run({
+        params,
+        simVersion: ticket.sim_version,
+        log,
+        trace,
+        maxTicks: Math.min(LOG_LIMITS.maxTicks, Math.ceil((wallMs / 1000) * 60 * 1.1) + 600),
+      })
+      // Our failure, not the run's: retry later. A log that times out again
+      // and again is rejected on its MAX_VERIFY_TRIES-th try.
+      const ours = !outcome.ok && (outcome.error === 'busy' || ((outcome.error === 'timeout' || outcome.error === 'crash') && ticket.verify_tries < MAX_VERIFY_TRIES))
+      if (ours) {
+        req.log.warn({ user: session.id, run: id, error: outcome.error }, 'replay not done: ticket reopened, client retries')
+        await reopenTicket(id, session.id)
+        settled = true
+        throw new HttpError(503, 'busy')
+      }
+      const verdict = judge(ticket.level, outcome, wallMs, sub0.pausedMs, params.hero ?? null)
+      // Automation heuristics: stored for review, never acted on (see heuristics.ts).
+      const sus = outcome.ok ? suspicionOf(outcome.shots, outcome.trace) : null
+      const out = await closeRun(req, session.id, id, { ...ticket, params }, arrived, wallMs, log, trace, outcome, verdict, sus)
+      settled = true
+      return out
+    } finally {
+      if (claimed && !settled) await reopenTicket(id, session.id)
+      replaying.delete(session.id)
+    }
+  })
+
+  /** Pays (or rejects) a claimed, replayed ticket: one transaction. */
+  async function closeRun(
+    req: FastifyRequest,
+    userId: string,
+    id: string,
+    ticket: { level: number; sim_version: number | null; params: SimParams; mode: string },
+    arrived: Date,
+    wallMs: number,
+    log: Uint8Array,
+    trace: Uint8Array | undefined,
+    outcome: ReplayOutcome,
+    verdict: Verdict,
+    sus: ReturnType<typeof suspicionOf> | null,
+  ) {
+    const session = { id: userId }
     return db.tx(async (q) => {
       const user = await lockUser(q, session.id)
       const summary = verdict.summary
       const result = summary ? { ...submissionOf(summary), attempts: summary.attempts, lives: summary.lives, ticks: summary.ticks } : null
-      // Single use: only an OPEN ticket of THIS user can be closed, exactly once
-      // (two parallel finishes may both replay; only one gets here first).
+      // Single use: only the ticket THIS finish claimed is closed, exactly once.
       const { rows } = await q.query<{ level: number; started_at: Date }>(
         `UPDATE runs SET status = $5, finished_at = $3, result = $4, flags = $6
-         WHERE id = $1 AND user_id = $2 AND status = 'open' RETURNING level, started_at`,
+         WHERE id = $1 AND user_id = $2 AND status = 'verifying' RETURNING level, started_at`,
         [id, user.id, arrived, JSON.stringify(result), verdict.status === 'paid' ? 'done' : 'rejected', verdict.flags],
       )
       const run = rows[0]
@@ -900,6 +1025,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       if (verdict.status === 'rejected' || !summary) {
         if (verdict.suspicious) await q.query('UPDATE users SET suspicion = suspicion + 1 WHERE id = $1', [user.id])
         if (ticket.mode === 'tomb') await q.query("UPDATE tomb_entries SET status = 'void' WHERE run_id = $1", [id])
+        // A rejected duel run closes the friend's entry (it stays spent).
+        if (ticket.mode === 'duel') await q.query("UPDATE duel_entries SET status = 'void' WHERE run_id = $1 AND status = 'open'", [id])
         req.log.warn({ user: user.id, run: id, flags: verdict.flags }, 'run rejected')
         return { accepted: false, profile: await profile(q, user.id) }
       }
@@ -1029,7 +1156,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
         profile: await profile(q, user.id),
       }
     })
-  })
+  }
 
   /**
    * Rewarded ad: "double the coins of this run". The server cannot see the
@@ -1260,13 +1387,13 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
 
   app.get('/api/leaderboard/:level', async (req) => {
     const { level } = levelParam.parse(req.params)
-    const { rows } = await db.query<{ name: string; best_score: number }>(
-      `SELECT u.name, r.best_score FROM level_results r JOIN users u ON u.id = r.user_id
+    const { rows } = await db.query<{ name: string; public_id: string; best_score: number }>(
+      `SELECT u.name, u.public_id, r.best_score FROM level_results r JOIN users u ON u.id = r.user_id
        WHERE r.level = $1 AND r.best_score > 0 AND u.banned = false AND u.suspicion < 5 AND u.name <> ''
        ORDER BY r.best_score DESC LIMIT 20`,
       [level],
     )
-    return { level, top: rows.map((r) => ({ name: r.name, score: r.best_score })) }
+    return { level, top: rows.map((r) => ({ name: r.name, tag: playerTag(r.public_id), score: r.best_score })) }
   })
 
   app.get('/api/health', async () => ({ ok: true }))

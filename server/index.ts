@@ -60,11 +60,23 @@ const sweep = async (): Promise<void> => {
   try {
     await db.query('DELETE FROM sessions WHERE expires_at < now()')
     await db.query(
-      "UPDATE runs SET status = 'abandoned' WHERE status = 'open' AND started_at < now() - interval '2 hours'",
+      "UPDATE runs SET status = 'abandoned' WHERE status IN ('open', 'verifying') AND started_at < now() - interval '2 hours'",
     )
   } catch (err) {
     app.log.error(err, 'sweep failed')
   }
+}
+// A finish claims its ticket ('verifying') for the length of one replay. A
+// ticket still claimed at boot was cut off by a restart: give it back to
+// its player (or abandon it when they already opened another run).
+try {
+  await db.query(
+    `UPDATE runs r SET status = 'open' WHERE r.status = 'verifying'
+       AND NOT EXISTS (SELECT 1 FROM runs o WHERE o.user_id = r.user_id AND o.status = 'open')`,
+  )
+  await db.query("UPDATE runs SET status = 'abandoned' WHERE status = 'verifying'")
+} catch (err) {
+  app.log.error(err, 'reopening claimed tickets failed')
 }
 const timer = setInterval(sweep, 15 * 60_000)
 timer.unref()

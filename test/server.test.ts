@@ -11,6 +11,7 @@ import { migrate, type Db, type Queryable } from '../server/db'
 import { BALANCE, FULL_CATALOG, MECHANIC_INTRO, RULES, chestOf, levelSpec, fallbackGems, itemById, starsFor } from '../src/core'
 import { TOMB_ROW, shiftDay, tombDayOf, tombHero, tombLevel, tombParams } from '../src/core'
 import { tombSeed } from '../server/tomb'
+import { publicTombSeed } from '../src/core'
 import { EVENT_ITEM_IDS, eventById, runTokens, tokenMultiplier } from '../src/core/events'
 import { LOG_LIMITS, SIM_VERSION, decodeLog, fromBase64, replay, encodeLog, toBase64, type RunLog, type SimParams } from '../src/core/sim'
 import { HUMAN, PERFECT, playLevel as botPlay, type BotSkill } from '../scripts/simBot'
@@ -83,6 +84,7 @@ function client(cookie?: string) {
   return { call, cookie }
 }
 
+const newPlayerBase = (): ReturnType<typeof newPlayer> => newPlayer()
 async function newPlayer() {
   const res = await app.inject({
     method: 'POST',
@@ -294,10 +296,14 @@ describe('input attacks', () => {
 
   test('names: no markup, no control characters', async () => {
     const p = await newPlayer()
-    for (const name of ['<script>x</script>', 'a‮b', 'a\nb', 'x', 'a'.repeat(17)]) {
+    for (const name of ['<script>x</script>', 'a\nb', 'x', 'a'.repeat(17), '\u202e\u200b']) {
       assert.equal((await p.call('PUT', '/api/me/name', { name })).status, 400, name)
     }
     assert.equal((await p.call('PUT', '/api/me/name', { name: 'Gülnar_07' })).status, 200)
+    // Bidi and zero-width characters are removed, never stored.
+    const bidi = await p.call('PUT', '/api/me/name', { name: 'Ra\u202eb\u200bia' })
+    assert.equal(bidi.status, 200)
+    assert.equal(bidi.body.profile.name, 'Rabia')
   })
 
   test('errors never leak internals', async () => {
@@ -1135,6 +1141,12 @@ describe('hero powers', () => {
 
 describe('Daily Tomb', () => {
   const day = () => tombDayOf(clock)
+  /** Ranked entry needs an account a day old with three campaign clears (H1): age every account so far. */
+  async function newPlayer() {
+    const p = await newPlayerBase()
+    await pg.query("UPDATE users SET created_at = '2026-01-01', level_reached = GREATEST(level_reached, 4)")
+    return p
+  }
 
   async function tombRun(p: ReturnType<typeof client>, opts: { mutate?: (log: RunLog) => RunLog; seconds?: number } = {}) {
     const start = await p.call('POST', '/api/runs', { level: 1, mode: 'tomb' })
@@ -1155,10 +1167,14 @@ describe('Daily Tomb', () => {
     assert.equal(ta.body.level, tombLevel(day()))
     assert.equal(ta.body.hero, tombHero(day()))
     assert.equal(ta.body.seed, tb.body.seed)
+    // The lobby only ever carries the public practice seed.
+    assert.equal(ta.body.seed, publicTombSeed(day()))
+    assert.deepEqual(ta.body.ranked, { eligible: true, reason: null, readyAt: null })
     const ra = await a.call('POST', '/api/runs', { level: 1, mode: 'tomb', boosters: ['startBomb'] })
     const rb = await b.call('POST', '/api/runs', { level: 1, mode: 'tomb', squash32: 43 })
     assert.deepEqual(ra.body.params, rb.body.params)
-    assert.deepEqual(ra.body.params, tombParams(day(), ta.body.seed, 43))
+    assert.deepEqual(ra.body.params, tombParams(day(), tombSeed('dev-only-tomb-secret', day()), 43))
+    assert.notEqual(ra.body.params.seed, ta.body.seed)
     // Ranked: no boosters, no continue, no rewarded bomb, no assist, no golden marble.
     const p = ra.body.params as SimParams
     assert.deepEqual(p.boosters, { startBomb: false, aimLine: false, extraLife: false })
@@ -1196,7 +1212,7 @@ describe('Daily Tomb', () => {
     assert.equal(finish!.body.tomb.rank, 1)
     assert.deepEqual(finish!.body.tomb.reward, TOMB_ROW[0])
     assert.equal(finish!.body.tomb.score, finish!.body.result.levelScore)
-    assert.equal(finish!.body.profile.levelReached, 1)
+    assert.equal(finish!.body.profile.levelReached, 4)
     assert.equal(finish!.body.profile.coins, TOMB_ROW[0].coins)
     const info = await p.call('GET', '/api/tomb')
     assert.equal(info.body.me.status, 'done')

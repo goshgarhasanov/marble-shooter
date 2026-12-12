@@ -302,3 +302,41 @@ test('the guest account that was left is kept, unmerged', async () => {
   const a = await pg.query<{ coins: number }>('SELECT coins FROM users WHERE public_id = $1', [idA])
   assert.equal(a.rows[0].coins, snapshotA.coins)
 })
+
+test('a 503 (server busy, e.g. replay queue full) is retried after Retry-After, not dropped', async () => {
+  let refused = 0
+  hook = async (path) => {
+    if (path.endsWith('/api/events') && refused === 0) {
+      refused++
+      return new Response(JSON.stringify({ error: 'busy' }), { status: 503, headers: { 'content-type': 'application/json', 'retry-after': '1' } })
+    }
+    return null
+  }
+  try {
+    const before = seen.length
+    const events = await net.getEvents()
+    assert.equal(refused, 1)
+    assert.ok(events && typeof events.serverNow === 'number', 'the retried request answered')
+    assert.equal(seen.slice(before).filter((s) => s.endsWith('/api/events')).length, 2)
+  } finally {
+    hook = null
+  }
+})
+
+test('"switch to a new guest" signs this device out and starts a fresh account', async () => {
+  await net.idle()
+  const oldCookie = jar!
+  const oldId = profile.getProfile().id
+  assert.ok(oldId)
+  assert.equal(await net.newGuest(), true)
+  await net.idle()
+  const fresh = await serverMe()
+  assert.notEqual(fresh.id, oldId)
+  assert.equal(profile.getProfile().id, fresh.id)
+  expectLocalEquals(fresh)
+  // The old session is gone on the server; the old account itself is kept.
+  const res = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: oldCookie } })
+  assert.equal(res.statusCode, 401)
+  const kept = await pg.query('SELECT 1 FROM users WHERE public_id = $1', [oldId])
+  assert.equal(kept.rows.length, 1)
+})

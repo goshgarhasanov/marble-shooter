@@ -183,6 +183,9 @@ type Dict = {
   loginBusy: string
   netError: string
   loginLeaveWarning: string
+  newGuest: string
+  newGuestConfirm: string
+  newGuestLoseWarning: string
   loggedIn: string
   // Daily missions and login calendar ({n} = target)
   missions: string
@@ -352,6 +355,9 @@ const STRINGS: Record<Locale, Dict> = {
     loginBusy: 'Çok fazla deneme, sonra tekrar dene',
     netError: 'Sunucuya ulaşılamadı',
     loginLeaveWarning: 'Bu cihazdaki ilerleme {id} hesabında kalır. Geri dönmek için önce onun kodunu al.',
+    newGuest: 'Yeni misafir hesabı',
+    newGuestConfirm: 'Tekrar dokun: bu cihaz yeni bir misafir hesabı açar. {id} hesabına kimliği ve koduyla dönebilirsin.',
+    newGuestLoseWarning: 'Dikkat: {id} hesabının kodu yok, ona geri dönemezsin. Yine de geçmek için tekrar dokun.',
     loggedIn: 'Giriş yapıldı: {id}',
     claimAll: 'HEPSİNİ AL',
     missions: 'GÖREVLER',
@@ -519,6 +525,9 @@ const STRINGS: Record<Locale, Dict> = {
     loginBusy: 'Çox cəhd, sonra yenə yoxla',
     netError: 'Serverə qoşulmaq olmadı',
     loginLeaveWarning: 'Bu cihazdakı irəliləyiş {id} hesabında qalır. Geri qayıtmaq üçün əvvəlcə onun kodunu al.',
+    newGuest: 'Yeni qonaq hesabı',
+    newGuestConfirm: 'Yenə toxun: bu cihaz yeni qonaq hesabı açır. {id} hesabına ID və kodu ilə qayıda bilərsən.',
+    newGuestLoseWarning: 'Diqqət: {id} hesabının kodu yoxdur, ona qayıda bilməzsən. Yenə də keçmək üçün yenə toxun.',
     loggedIn: 'Daxil olundu: {id}',
     claimAll: 'HAMISINI AL',
     missions: 'TAPŞIRIQLAR',
@@ -686,6 +695,9 @@ const STRINGS: Record<Locale, Dict> = {
     loginBusy: 'Слишком много попыток, попробуйте позже',
     netError: 'Нет связи с сервером',
     loginLeaveWarning: 'Прогресс на этом устройстве останется в аккаунте {id}. Чтобы вернуться, сначала получите его код.',
+    newGuest: 'Новый гостевой аккаунт',
+    newGuestConfirm: 'Нажмите ещё раз: на этом устройстве откроется новый гостевой аккаунт. В {id} можно вернуться по ID и коду.',
+    newGuestLoseWarning: 'Внимание: у аккаунта {id} нет кода, вернуться в него будет нельзя. Нажмите ещё раз, чтобы всё равно перейти.',
     loggedIn: 'Вход выполнен: {id}',
     claimAll: 'ЗАБРАТЬ ВСЁ',
     missions: 'ЗАДАНИЯ',
@@ -853,6 +865,9 @@ const STRINGS: Record<Locale, Dict> = {
     loginBusy: 'Too many tries, try again later',
     netError: 'Server unreachable',
     loginLeaveWarning: 'This device\'s progress stays on {id}. Get its code first to come back.',
+    newGuest: 'Switch to a new guest',
+    newGuestConfirm: 'Tap again: this device opens a new guest account. You can come back to {id} with its id and code.',
+    newGuestLoseWarning: 'Careful: {id} has no login code, so you could never come back to it. Tap again to switch anyway.',
     loggedIn: 'Logged in: {id}',
     claimAll: 'CLAIM ALL',
     missions: 'MISSIONS',

@@ -3,9 +3,11 @@
  *
  * The level, the Hero of the Day and the rewards follow from the date alone,
  * so every client, the server and tomorrow's preview agree. The SEED does
- * not: the server derives it from a secret (see server/tomb.ts) and hands it
- * out with today's tomb, so nobody can rehearse a future day. Offline builds
- * play from `publicTombSeed`, unranked.
+ * not: the server derives the ranked seed from a secret (see server/tomb.ts)
+ * and sends it only in the answer that opens the ranked attempt, so nobody
+ * can rehearse the ranked board, today's or a future one. Practice (and
+ * every offline build) plays `publicTombSeed`: same chamber and hero,
+ * different marbles, never ranked.
  */
 import { CHARACTER_POWERS } from './catalog'
 import { LEVEL_COUNT } from './levels'
@@ -18,6 +20,14 @@ export const TOMB_EPOCH = '2026-12-01'
 export const TOMB_HERO_LEVEL = 3
 /** Lives in a tomb run (no extra lives from boosters, no continues). */
 export const TOMB_LIVES = 3
+/**
+ * Ranked entry (online): the account must be this old and have cleared
+ * this many campaign levels. A brand-new throwaway account could otherwise
+ * start the ranked attempt just to learn the day's secret seed for another
+ * account (server/tomb.ts, tombEligibility).
+ */
+export const TOMB_MIN_ACCOUNT_HOURS = 24
+export const TOMB_MIN_CLEARS = 3
 
 export interface TombReward {
   coins: number
