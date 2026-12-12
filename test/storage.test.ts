@@ -131,3 +131,23 @@ test('erişim oturum ortasında iptal edilse bile okuma sürer', async () => {
   storage.setItem('ms.test', 'v2')
   assert.equal(storage.getItem('ms.test'), 'v2')
 })
+
+test('only storage.ts touches localStorage (portal iframes, cloud save)', async () => {
+  const { readdirSync, readFileSync, statSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const src = join(import.meta.dirname, '..', 'src')
+  const offenders: string[] = []
+  const walk = (d: string): void => {
+    for (const f of readdirSync(d)) {
+      const p = join(d, f)
+      if (statSync(p).isDirectory()) walk(p)
+      else if (p.endsWith('.ts') && !p.endsWith('/storage.ts')) {
+        // Code only: comments may name it.
+        const code = readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+        if (/\b(localStorage|sessionStorage)\s*[.[]/.test(code)) offenders.push(p.slice(src.length + 1))
+      }
+    }
+  }
+  walk(src)
+  assert.deepEqual(offenders, [])
+})

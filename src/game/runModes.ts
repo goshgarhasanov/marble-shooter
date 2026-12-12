@@ -18,6 +18,7 @@ import { platform } from '../platform'
 import { t } from '../i18n'
 import { tt } from '../i18n/tomb'
 import * as net from '../net/server'
+import * as storage from '../storage'
 import { addCoins } from '../wallet'
 import type { Layout } from './layout'
 import { copyText } from './ProfileScene'
@@ -78,7 +79,7 @@ const TOMB_KEY = 'ms.tomb'
 
 export function localTomb(): LocalTomb | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(TOMB_KEY) ?? 'null') as Partial<LocalTomb> | null
+    const raw = JSON.parse(storage.getItem(TOMB_KEY) ?? 'null') as Partial<LocalTomb> | null
     if (!raw || typeof raw.day !== 'string') return null
     return {
       day: raw.day,
@@ -94,11 +95,9 @@ export function localTomb(): LocalTomb | null {
 }
 
 function saveLocalTomb(rec: LocalTomb): void {
-  try {
-    localStorage.setItem(TOMB_KEY, JSON.stringify(rec))
-  } catch {
-    // storage full / disabled: the record is a nicety
-  }
+  // Through storage.ts: kept in memory in a sandboxed portal iframe, and
+  // part of the cloud save (SAVE_KEYS has ms.tomb).
+  storage.setItem(TOMB_KEY, JSON.stringify(rec))
 }
 
 // ------------------------------------------------------------ the add-on
