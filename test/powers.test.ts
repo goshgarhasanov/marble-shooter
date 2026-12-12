@@ -540,3 +540,16 @@ test('power bounds: casts are limited by pops, and each cast allows its own pops
   assert.equal(powerBounds(dragon, 2, 200).powerPops, 24)
   assert.equal(powerBounds(heroPower('octopus'), 2, 200).extraMarbles, 6)
 })
+
+test('the meter scales with the level: ~1-3 casts per cleared level', () => {
+  for (const balls of [62, 77, 130, 230]) {
+    const units = balls * 0.7 * 1.2 // typical pops of a clear, some in combos
+    for (const [hero, power] of Object.entries(CHARACTER_POWERS)) {
+      const rt = powersFor(hero, balls)
+      const casts = units / rt.charge
+      assert.ok(casts >= 0.8 && casts <= 4, `${hero} (${power.charge}) on ${balls}: ${casts.toFixed(1)}`)
+    }
+  }
+  assert.equal(powersFor('lion', 130).charge, 60)
+  assert.equal(powersFor('lion').charge, 60)
+})

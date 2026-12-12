@@ -24,6 +24,7 @@ import { ALL_DONE_BONUS, advance, dailyReward, missionsFor, type MissionDef } fr
 import { newlyUnlocked, type Achievement } from '../src/core/achievements'
 import type { Db, Queryable } from './db'
 import { validateRun } from './validate'
+import { heroCoinReward, heroPower } from '../src/core/powers'
 
 export interface Config {
   /**
@@ -153,6 +154,7 @@ const runFinishSchema = z
     powerUpsUsed: count,
     coinsCollected: count,
     gapShots: count,
+    heroPowers: count.optional(),
     durationMs: z.number().int().min(0).max(RUN_MAX_HOURS * 3_600_000),
   })
   .strict()
@@ -476,8 +478,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       }
       const seed = randomInt(0, 2 ** 31 - 1)
       const { rows } = await q.query<{ id: string }>(
-        'INSERT INTO runs (user_id, level, seed, boosters, started_at) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-        [user.id, body.level, seed, granted, now()],
+        'INSERT INTO runs (user_id, level, seed, boosters, started_at, hero) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+        [user.id, body.level, seed, granted, now(), user.equipped_skin?.startsWith('char_') ? user.equipped_skin : null],
       )
       return { runId: rows[0].id, seed, boosters: granted }
     })
@@ -491,9 +493,9 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
     return db.tx(async (q) => {
       const user = await lockUser(q, session.id)
       // Single use: only an OPEN ticket of THIS user can be closed, exactly once.
-      const { rows } = await q.query<{ level: number; started_at: Date }>(
+      const { rows } = await q.query<{ level: number; started_at: Date; hero: string | null }>(
         `UPDATE runs SET status = 'done', finished_at = $3, result = $4
-         WHERE id = $1 AND user_id = $2 AND status = 'open' RETURNING level, started_at`,
+         WHERE id = $1 AND user_id = $2 AND status = 'open' RETURNING level, started_at, hero`,
         [id, user.id, now(), JSON.stringify(sub)],
       )
       const run = rows[0]
@@ -502,7 +504,8 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       const seconds = (now().getTime() - new Date(run.started_at).getTime()) / 1000
       if (seconds > RUN_MAX_HOURS * 3600) throw new HttpError(409, 'run_expired')
 
-      const verdict = validateRun(run.level, sub, seconds)
+      const power = heroPower(run.hero)
+      const verdict = validateRun(run.level, sub, seconds, power)
       if (!verdict.ok) {
         await q.query("UPDATE runs SET status = 'rejected', flags = $2 WHERE id = $1", [id, verdict.reasons])
         await q.query('UPDATE users SET suspicion = suspicion + 1 WHERE id = $1', [user.id])
@@ -514,7 +517,11 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       const level = run.level
       const stars = starsFor(level, sub.shots, sub.cleared)
       const { coinPerPickup, clearBase, clearPerLevel } = BALANCE.economy
-      const rawCoins = sub.coinsCollected * coinPerPickup + (sub.cleared ? clearBase + clearPerLevel * level : 0)
+      const rawCoins = heroCoinReward(
+        sub.coinsCollected * coinPerPickup + (sub.cleared ? clearBase + clearPerLevel * level : 0),
+        power,
+        sub.heroPowers ?? 0,
+      )
       const today = await q.query<{ sum: string | null }>(
         `SELECT SUM(coins_paid) AS sum FROM runs WHERE user_id = $1 AND finished_at >= $2`,
         [user.id, new Date(dayOf(now()) + 'T00:00:00Z')],

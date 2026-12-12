@@ -60,6 +60,8 @@ export interface HeroHost {
   audio: Audio
   rng: Rng
   reduced: boolean
+  /** Marbles in the level (the meter scales with the level). */
+  levelBalls: number
   /** Where the player aims now (world). */
   aim(): Vec2
   /** Play is running (not paused, not finished). */
@@ -98,7 +100,7 @@ export class HeroPowers implements ShooterPowers {
     portrait: string,
     carry?: { rt: PowerRuntime; tick: number },
   ) {
-    this.rt = carry?.rt ?? powersFor(item?.character)
+    this.rt = carry?.rt ?? powersFor(item?.character, host.levelBalls)
     this.tick = carry?.tick ?? 0
     this.color = POWER_COLOR[this.rt.id]
     // Shooter colours from a seeded queue: Foresight shows what really comes.

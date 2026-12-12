@@ -592,6 +592,7 @@ export class GameScene extends Phaser.Scene {
         audio: this.audio,
         rng: this.rng,
         reduced: this.reduced,
+        levelBalls: this.spec.balls,
         aim: () => this.aimPoint,
         live: () => !this.finished && !this.paused && !this.pause?.isOpen,
         onPowerPop: (balls, at, by) => this.onPowerPop(balls, at, by),

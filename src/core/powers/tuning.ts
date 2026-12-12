@@ -10,6 +10,10 @@ export const TUNING = {
   halfPerPop: 2,
   /** In a chain reaction (combo ≥ 2) each pop counts +50%. */
   halfPerComboPop: 3,
+  /** Level size (marbles) at which the catalog charge applies as is. */
+  refBalls: 130,
+  /** No level makes a power cheaper than this many pops. */
+  minCharge: 8,
 
   /** Rapid fire: reload interval and projectile speed multipliers. */
   rapidReload: 0.5,

@@ -18,7 +18,7 @@ import { canCast, capacity, createRuntime, duePending, isCharged, type PowerRunt
 import * as shots from './shots'
 import * as strikes from './strikes'
 import * as timed from './timed'
-import { MAX_POPS_PER_CAST, EXTRA_MARBLES_PER_CAST } from './tuning'
+import { MAX_POPS_PER_CAST, EXTRA_MARBLES_PER_CAST, TUNING } from './tuning'
 import { isPowerId, type PowerBoard, type PowerCast, type PowerEffect, type PowerId } from './types'
 
 export * from './types'
@@ -83,10 +83,23 @@ export function powerById(id: string | undefined): CharacterPower {
 }
 
 /** Fresh runtime for a level attempt with the given hero. */
-export function powersFor(heroId: string | null | undefined): PowerRuntime {
+export function powersFor(heroId: string | null | undefined, levelBalls?: number): PowerRuntime {
   const power = heroPower(heroId)
   const id: PowerId = isPowerId(power.id) ? power.id : 'colorPick'
-  return createRuntime(id, power)
+  return createRuntime(id, { ...power, charge: chargeFor(power, levelBalls) })
+}
+
+/**
+ * Marbles to pop for one cast on a level with `levelBalls` marbles. The
+ * catalog charge is the cost on a reference level of `TUNING.refBalls`
+ * marbles; the meter scales with the level so a power stays a moment that
+ * comes about 1-3 times per level (cheap powers ~3, legendary ~1), on a
+ * 60-marble first level as on a 230-marble finale. Bot runs: a cleared
+ * level pops about 0.6-0.8 of its marbles.
+ */
+export function chargeFor(power: CharacterPower, levelBalls?: number): number {
+  if (!levelBalls) return Math.max(1, power.charge)
+  return Math.max(TUNING.minCharge, Math.round((power.charge * levelBalls) / TUNING.refBalls))
 }
 
 /**
@@ -135,10 +148,10 @@ export function heroCoinReward(coins: number, power: CharacterPower, uses: numbe
  * casts the popped marbles can have charged, the marbles the casts may
  * have removed by themselves, and the marbles they may have added.
  */
-export function powerBounds(power: CharacterPower, uses: number, ballsPopped: number) {
+export function powerBounds(power: CharacterPower, uses: number, ballsPopped: number, levelBalls?: number) {
   const id: PowerId = isPowerId(power.id) ? power.id : 'colorPick'
   // Every pop charges at most 1.5 (a combo pop); casts can't outrun pops.
-  const maxUses = Math.floor((ballsPopped * 3) / (2 * Math.max(1, power.charge)))
+  const maxUses = Math.floor((ballsPopped * 3) / (2 * chargeFor(power, levelBalls)))
   return {
     maxUses,
     powerPops: uses * MAX_POPS_PER_CAST[id],

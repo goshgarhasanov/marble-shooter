@@ -960,3 +960,61 @@ describe('chapter chests', () => {
     }
   })
 })
+
+describe('hero powers', () => {
+  const equip = (id: string | null) => pg.query('UPDATE users SET equipped_skin = $1', [id])
+
+  test('a Dragon run with power pops (few shots) is accepted, the same claim without a hero is not', async () => {
+    await pg.exec('TRUNCATE users CASCADE')
+    const level = 20
+    const spec = levelSpec(level)
+    // Two breaths burning 12 marbles each: fewer shots than pops/12 would allow.
+    const shots = Math.ceil((spec.balls - 24) / 12)
+    let p = await newPlayer()
+    await setReached(level)
+    await equip('char_dragon')
+    const ok = await playLevel(p, level, 120, { shots, longestStreak: 2, heroPowers: 2 })
+    assert.equal(ok.body.accepted, true, JSON.stringify(ok.body))
+
+    await pg.exec('TRUNCATE users CASCADE')
+    p = await newPlayer()
+    await setReached(level)
+    const forged = await playLevel(p, level, 120, { shots, longestStreak: 2, heroPowers: 2 })
+    assert.equal(forged.body.accepted, false, 'the frog cannot burn 24 marbles')
+  })
+
+  test('more casts than the pops could charge are rejected', async () => {
+    await pg.exec('TRUNCATE users CASCADE')
+    const p = await newPlayer()
+    await equip('char_lion')
+    const res = await playLevel(p, 1, 60, { heroPowers: 30 })
+    assert.equal(res.body.accepted, false)
+  })
+
+  test('the hero is read when the ticket opens: swapping before finishing does not help', async () => {
+    await pg.exec('TRUNCATE users CASCADE')
+    const level = 20
+    const spec = levelSpec(level)
+    const p = await newPlayer()
+    await setReached(level)
+    const start = await p.call('POST', '/api/runs', { level })
+    await equip('char_dragon')
+    advance(120)
+    const res = await p.call('POST', `/api/runs/${start.body.runId}/finish`, honest(level, 120, { shots: Math.ceil((spec.balls - 24) / 12), longestStreak: 2, heroPowers: 2 }))
+    assert.equal(res.body.accepted, false)
+  })
+
+  test('Fox pickpocket pays +25% level coins', async () => {
+    const { clearBase, clearPerLevel, coinPerPickup } = BALANCE.economy
+    const base = clearBase + clearPerLevel + coinPerPickup
+    const paid = async (): Promise<number> => (await pg.query<{ coins_paid: number }>("SELECT coins_paid FROM runs WHERE status = 'done'")).rows[0].coins_paid
+    for (const [uses, want] of [[1, Math.floor((base * 125) / 100)], [0, base]]) {
+      await pg.exec('TRUNCATE users CASCADE')
+      const p = await newPlayer()
+      await equip('char_fox')
+      const res = await playLevel(p, 1, 60, { heroPowers: uses })
+      assert.equal(res.body.accepted, true)
+      assert.equal(await paid(), want)
+    }
+  })
+})

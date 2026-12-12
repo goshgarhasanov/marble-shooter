@@ -173,7 +173,7 @@ export function validateRun(level: number, r: RunSubmission, serverSeconds: numb
   if (reasons.length) return { ok: false, reasons }
 
   // Hero powers: the meter fills only from pops (+1, +1.5 in a combo).
-  const hero = powerBounds(power, uses, r.ballsPopped)
+  const hero = powerBounds(power, uses, r.ballsPopped, spec.balls)
   if (uses > hero.maxUses) fail('more hero powers than pops can charge')
 
   // Time: the server's own clock is the authority.
