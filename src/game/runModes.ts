@@ -117,13 +117,13 @@ export class RunExtras {
   static paramsFor(mode: RunMode, base: SimParams, hero: string | null = null): SimParams {
     if (mode.kind === 'event') {
       const ev = eventById(mode.eventId)
-      const p = ev ? eventParams(ev, mode.stage, base.seed, base.squash32, hero) : null
+      const p = ev ? eventParams(ev, mode.stage, base.seed, hero) : null
       if (p) return p
     }
-    if (mode.kind === 'daily') return tombParams(mode.day, tombSeeds.get(mode.day) ?? publicTombSeed(mode.day), base.squash32)
+    if (mode.kind === 'daily') return tombParams(mode.day, tombSeeds.get(mode.day) ?? publicTombSeed(mode.day))
     if (mode.kind === 'duel') {
       const d = duels.get(mode.duelId)
-      if (d) return { ...structuredClone(d.ghost.params), squash32: base.squash32 }
+      if (d) return structuredClone(d.ghost.params)
     }
     return base
   }

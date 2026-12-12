@@ -251,7 +251,7 @@ test('real runs: a guardian kill, a top combo and a near save are found', () => 
   const top = detectHighlights(comboParams, c.log(), 10).filter((h) => h.kind === 'combo')
   assert.equal(Math.max(...top.map((h) => h.value)), c.sim.summary().longestCombo)
 
-  const save = saviourRun(8, 4250, 3)
+  const save = saviourRun(8, 4250, 3, 4500)
   const best = detectHighlights(save.sim.params, save.log())[0]
   assert.equal(best.kind, 'nearSave')
   assert.ok(best.value <= 3, `value ${best.value}`)

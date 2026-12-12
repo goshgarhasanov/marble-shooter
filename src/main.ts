@@ -26,6 +26,7 @@ import { EventScene } from './game/EventScene'
 import { RS } from './game/dpr'
 import { initLocale } from './i18n'
 import { loadSettings } from './settings'
+import { afterLoad } from './afterLoad'
 
 async function boot(): Promise<void> {
   // The platform first: its SDK knows the player's language and the clock.
@@ -186,7 +187,7 @@ function registerServiceWorker(game: Phaser.Game): void {
   const target = import.meta.env.VITE_TARGET ?? 'none'
   if (import.meta.env.DEV || target !== 'none') return
 
-  window.addEventListener('load', () => {
+  afterLoad(() => {
     try {
       // Sandbox'lı iframe'de (itch.io oyunları böyle çalışır) bu özelliğe
       // ERİŞMEK bile SecurityError fırlatıyor — `in` kontrolü yetmiyor,

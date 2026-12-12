@@ -27,6 +27,8 @@ export const TUNING = {
   /** Roar / Judgement / Chomp hold the chain still after the shove (s). */
   roarPause: 0.5,
   judgementPause: 1,
+  /** Anubis pushes a chain back at most this % of the distance its front has travelled. */
+  judgementMaxShare: 35,
   /** Chomp: ticks from the cast until the jaws close. */
   chompDelay: 20,
   /** Double shot: half-angle of the V, as an exact unit vector (0.12 rad ≈ 6.9°). */

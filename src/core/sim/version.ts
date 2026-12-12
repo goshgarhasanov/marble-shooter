@@ -5,7 +5,7 @@
  * golden hash changes while this number did not. The server refuses
  * tickets for versions it cannot replay (409 update_required).
  */
-export const SIM_VERSION = 1
+export const SIM_VERSION = 2
 
 /** Versions the server can still replay (current first). */
 export const SUPPORTED_SIM_VERSIONS: readonly number[] = [SIM_VERSION]

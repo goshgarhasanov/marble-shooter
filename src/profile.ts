@@ -13,7 +13,7 @@
 
 import { BALANCE } from './core/balance'
 import { starsFor } from './core/levels'
-import { heroCoinReward, powerById } from './core/powers'
+import { levelCoinReward, powerById } from './core/powers'
 import { chapterComplete, chestOf, fallbackGems, type ChapterChest } from './core/chapters'
 import * as storage from './storage'
 
@@ -131,39 +131,69 @@ function sanitizeStats(raw: unknown): ProfileStats {
   return out
 }
 
-export function loadProfile(): Profile | null {
-  if (current) return current
+/**
+ * A copy of the last good save. A corrupt `ms.profile` (a truncated write,
+ * `"null"`, a hand-edited record without a name) used to make the game
+ * start a fresh profile and overwrite the save for good; now the backup is
+ * restored instead, and a record that cannot be read at all is kept aside
+ * under `ms.profile.corrupt` before anything overwrites it.
+ */
+const BACKUP_KEY = 'ms.profile.bak'
+const CORRUPT_KEY = 'ms.profile.corrupt'
 
+/** Reads one stored record; fields are salvaged one by one (a missing name is a guest). */
+function parseProfile(raw: string | null): Profile | null {
+  if (!raw) return null
+  let parsed: Partial<Profile>
   try {
-    const raw = storage.getItem(KEY)
-    if (!raw) return null
-
-    const parsed = JSON.parse(raw) as Partial<Profile>
-    if (!parsed.name) return null
-
-    current = {
-      name: sanitizeName(parsed.name),
-      createdAt: parsed.createdAt ?? new Date().toISOString(),
-      stats: sanitizeStats(parsed.stats),
-      levelReached: Math.max(1, safeInt(parsed.levelReached, 1)),
-      levelStars: sanitizeStars(parsed.levelStars),
-      coins: safeInt(parsed.coins),
-      owned: Array.isArray(parsed.owned) ? parsed.owned.filter((id) => typeof id === 'string') : [],
-      gems: safeInt(parsed.gems),
-      id: typeof parsed.id === 'string' ? parsed.id : undefined,
-      equipped: {
-        frogSkin: parsed.equipped?.frogSkin,
-        marbleSet: parsed.equipped?.marbleSet,
-        trail: parsed.equipped?.trail,
-        aimStyle: parsed.equipped?.aimStyle,
-      },
-      inventory: sanitizeInventory(parsed.inventory),
-      chests: sanitizeChests(parsed.chests),
-    }
-    return current
+    parsed = JSON.parse(raw) as Partial<Profile>
   } catch {
     return null
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const name = typeof parsed.name === 'string' && sanitizeName(parsed.name) ? sanitizeName(parsed.name) : GUEST_NAME
+  const created = typeof parsed.createdAt === 'string' && !Number.isNaN(Date.parse(parsed.createdAt)) ? parsed.createdAt : undefined
+  const eq = parsed.equipped && typeof parsed.equipped === 'object' ? parsed.equipped : {}
+  const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
+  return {
+    name,
+    createdAt: created ?? new Date().toISOString(),
+    stats: sanitizeStats(parsed.stats),
+    levelReached: Math.max(1, safeInt(parsed.levelReached, 1)),
+    levelStars: sanitizeStars(parsed.levelStars),
+    coins: safeInt(parsed.coins),
+    owned: Array.isArray(parsed.owned) ? parsed.owned.filter((id) => typeof id === 'string') : [],
+    gems: safeInt(parsed.gems),
+    id: typeof parsed.id === 'string' ? parsed.id : undefined,
+    equipped: {
+      frogSkin: str(eq.frogSkin),
+      marbleSet: str(eq.marbleSet),
+      trail: str(eq.trail),
+      aimStyle: str(eq.aimStyle),
+    },
+    inventory: sanitizeInventory(parsed.inventory),
+    chests: sanitizeChests(parsed.chests),
+  }
+}
+
+export function loadProfile(): Profile | null {
+  if (current) return current
+
+  const raw = storage.getItem(KEY)
+  const main = parseProfile(raw)
+  if (main) {
+    current = main
+    return current
+  }
+  const backup = parseProfile(storage.getItem(BACKUP_KEY))
+  // Keep the unreadable record before anything (the backup or a fresh profile) replaces it.
+  if (raw) storage.setItem(CORRUPT_KEY, raw)
+  if (backup) {
+    current = backup
+    persist()
+    return current
+  }
+  return null
 }
 
 function sanitizeChests(raw: unknown): number[] {
@@ -268,6 +298,8 @@ export function recordGame(run: {
   /** Hero power of the attempt and its paid casts (Pickpocket pays +25%). */
   heroPowerId?: string
   heroPowers?: number
+  /** The golden marble was popped (pays `economy.goldenCoins`). */
+  goldenPopped?: number
 }): { isRecord: boolean; stars: 0 | 1 | 2 | 3; coinsEarned: number; gemsEarned: number } {
   const p = getProfile()
   const s = p.stats
@@ -294,9 +326,8 @@ export function recordGame(run: {
   // "ulaşılmış" sayılır — oyuncu geri döndüğünde aynı yerden devam etsin.
   setLevelReached(run.cleared ? level + 1 : level)
 
-  const { coinPerPickup, clearBase, clearPerLevel } = BALANCE.economy
-  const coinsEarned = heroCoinReward(
-    safeInt(run.coinsCollected) * coinPerPickup + (run.cleared ? clearBase + clearPerLevel * level : 0),
+  const coinsEarned = levelCoinReward(
+    { coinsCollected: safeInt(run.coinsCollected), cleared: run.cleared, level, goldenPopped: safeInt(run.goldenPopped ?? 0) },
     powerById(run.heroPowerId),
     safeInt(run.heroPowers ?? 0),
   )
@@ -557,7 +588,10 @@ export function consumeItem(id: string): boolean {
 }
 
 function persist(): void {
-  if (current) storage.setItem(KEY, JSON.stringify(current))
+  if (!current) return
+  const json = JSON.stringify(current)
+  storage.setItem(KEY, json)
+  storage.setItem(BACKUP_KEY, json)
 }
 
 /**

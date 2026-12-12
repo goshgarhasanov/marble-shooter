@@ -71,9 +71,11 @@ const FEED_SLACK = 0.85
 /**
  * Boss levels: the guardian falls after `bossHp` pops. Pops per second a
  * clear can average while bringing it down (bombs and lightning included);
- * real play stays near 1-2/s, the bound is loose on purpose.
+ * real play stays near 1-2/s, the bound is loose on purpose. Recalibrated
+ * on the canonical board (SIM_VERSION 2) with the sim bots and hero powers:
+ * a perfect bot with Anubis/Pickpocket peaks at ~5.6/s on level 50.
  */
-const BOSS_POPS_PER_SECOND = 4
+const BOSS_POPS_PER_SECOND = 7
 
 /**
  * Seconds the chain needs to push every marble onto the track. The tail
@@ -107,9 +109,11 @@ export function maxCoins(seconds: number): number {
 }
 
 /**
- * Shortest acceptable clear. A perfect-aim bot with zero reaction time needs
- * 37 s on level 1 and 61 s on level 100 — about the feed time — so half the
- * feed time can only be undercut by a forged result.
+ * Shortest acceptable clear while the feed never stopped (the meter was not
+ * filled): the whole chain had to come out, so half the feed time can only
+ * be undercut by a forged result. A clear through a full meter ends early by
+ * design (seconds, with a lucky opening chain reaction) and is bounded by
+ * `meterSeconds` instead; boss levels by the boss's hit points.
  */
 export function minDurationSeconds(level: number): number {
   const spec = levelSpec(level)
@@ -177,7 +181,10 @@ export function validateRun(level: number, r: RunSubmission, serverSeconds: numb
   if (uses > hero.maxUses) fail('more hero powers than pops can charge')
 
   // Time: the server's own clock is the authority.
-  if (r.cleared && serverSeconds < minDurationSeconds(level)) fail('cleared too fast')
+  // Feed path only: a full meter (or a fallen boss) is bounded further down.
+  if (r.cleared && spec.rules.bossHp === 0 && r.levelScore < spec.meterTarget && serverSeconds < minDurationSeconds(level)) {
+    fail('cleared too fast')
+  }
   if (r.durationMs / 1000 > serverSeconds + 5) fail('claimed duration exceeds server time')
 
   // Shots.
@@ -202,7 +209,8 @@ export function validateRun(level: number, r: RunSubmission, serverSeconds: numb
   if (r.levelScore > maxScoreForTime(r, serverSeconds, hero.powerPops)) fail('score too high for the time')
 
   const shotPops = Math.max(0, r.ballsPopped - hero.powerPops)
-  if (r.cleared && r.shots < Math.ceil(shotPops / MAX_POPS_PER_SHOT)) fail('too few shots for the marbles popped')
+  // Floor, not ceil: one opening shot can set off a chain reaction of 20+ (seen on level 8).
+  if (r.cleared && r.shots < Math.floor(shotPops / MAX_POPS_PER_SHOT)) fail('too few shots for the marbles popped')
   // Shot-limited level: the frog stops firing at the limit.
   // (One rewarded continue per level adds RULES.continueShots.)
   if (spec.rules.shotLimit > 0 && r.shots > spec.rules.shotLimit + RULES.continueShots) fail('shots above the level limit')

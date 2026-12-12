@@ -84,6 +84,8 @@ export const BALANCE = {
     clearPerLevel: 2,
     /** Ödüllü reklam "coin'i ikiye katla": kazancın bu katı kadar olur. */
     rewardedMultiplier: 2,
+    /** Coins for popping the golden marble (on top of its score bonus). */
+    goldenCoins: 20,
 
     /**
      * Gems 💎 — the rare currency. Earned only by achieving things, never by

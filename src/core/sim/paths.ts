@@ -368,14 +368,19 @@ export function buildTwinPaths(o: PathOptions, gap: number): [LevelPath, LevelPa
 /** Outer radius of the canonical board (BALANCE distances are at this scale). */
 export const CANON_OUTER = 244
 
-/** Squash is quantised to 1/32 so it travels as a small integer in tickets. */
-export function quantSquash(squash: number): number {
-  return Math.min(61, Math.max(16, Math.round(squash * 32)))
-}
+/**
+ * The board's aspect ×32 — ONE value for every screen (61/32 ≈ 1.9, the
+ * desktop board). It used to follow the player's screen, and a portrait
+ * phone got tracks up to half as long (twin levels became unwinnable, the
+ * Daily Tomb was not the same board for everyone). Now every device plays
+ * the same board; the view scales it, and turns it by 90° on a portrait
+ * screen (src/game/simView.ts).
+ */
+export const CANON_SQUASH32 = 61
 
-/** The canonical board for a squash (aspect) value. */
-export function canonicalOptions(squash32: number): PathOptions {
-  return { cx: 0, cy: 0, outer: CANON_OUTER, inner: CANON_OUTER * 0.4, squash: squash32 / 32, turns: 2.45 }
+/** The canonical board: identical on every device. */
+export function canonicalOptions(): PathOptions {
+  return { cx: 0, cy: 0, outer: CANON_OUTER, inner: CANON_OUTER * 0.4, squash: CANON_SQUASH32 / 32, turns: 2.45 }
 }
 
 /** The frog sits a fifth of the radius above the board's centre. */

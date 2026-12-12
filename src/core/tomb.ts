@@ -107,8 +107,8 @@ export function publicTombSeed(day: string): number {
  * boosters, no continue, no rewarded bomb, no hidden assist, no golden
  * marble, no win-streak bomb, three lives.
  */
-export function tombParams(day: string, seed: number, squash32: number): SimParams {
-  const p = defaultParams(tombLevel(day), seed, squash32)
+export function tombParams(day: string, seed: number): SimParams {
+  const p = defaultParams(tombLevel(day), seed)
   p.lives = TOMB_LIVES
   p.continues = 0
   p.adBomb = false

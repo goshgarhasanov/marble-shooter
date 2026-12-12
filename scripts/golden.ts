@@ -43,7 +43,8 @@ const CASES: Case[] = [
       p.assistFails = 2
     },
   },
-  { name: 'L45 portrait', level: 45, skill: HUMAN, tweak: (p) => (p.squash32 = 17) },
+  // An old client's portrait squash: ignored, the board is canonical.
+  { name: 'L45 legacy squash', level: 45, skill: HUMAN, tweak: (p) => (p.squash32 = 17) },
   { name: 'L50 weak, lives lost', level: 50, skill: WEAK },
   { name: 'L77 weak', level: 77, skill: WEAK },
   // Hero powers, cast as soon as charged (every power family: timed, shot mods, strikes, stash).
@@ -55,12 +56,12 @@ const CASES: Case[] = [
       ['bunny', 9], ['axolotl', 11], [null, 15],
     ] as const
   ).map(([hero, level]) => ({ name: `L${level} hero ${hero}`, level, skill: HUMAN, tweak: (p: SimParams) => (p.hero = hero) })),
-  { name: 'L90 weak twin boss', level: 90, skill: WEAK, tweak: (p) => (p.squash32 = 61) },
+  { name: 'L90 weak twin boss', level: 90, skill: WEAK },
 ]
 
 export function goldenCases(): Array<{ name: string; params: SimParams; log: string; hash: number }> {
   return CASES.map((c, i) => {
-    const params = defaultParams(c.level, 1000 + i * 7919, 43)
+    const params = defaultParams(c.level, 1000 + i * 7919)
     c.tweak?.(params)
     const { rec } = playLevel(params, c.skill, i + 1)
     return { name: c.name, params, log: toBase64(encodeLog(rec.log())), hash: rec.sim.hash() }

@@ -34,7 +34,7 @@ import type { Polyline } from '../Polyline'
 import { POWER_CONFIG, POWER_UPS, type PowerUp } from '../powerups'
 import { pick } from '../rng'
 import type { Vec2 } from '../types'
-import { buildLevelPath, buildTwinPaths, CANON_OUTER, canonicalOptions, FROG_OFFSET_Y, type LevelPath } from './paths'
+import { buildLevelPath, buildTwinPaths, CANON_OUTER, CANON_SQUASH32, canonicalOptions, FROG_OFFSET_Y, type LevelPath } from './paths'
 import { Fnv, makeStreams, type Streams } from './rng'
 import { SIM_VERSION } from './version'
 import {
@@ -109,7 +109,11 @@ export interface SimParams {
   level: number
   /** Run seed (uint32). */
   seed: number
-  /** Board aspect ×32 (see `quantSquash`). */
+  /**
+   * Board aspect ×32. Always `CANON_SQUASH32`: the board is the same on
+   * every screen. Kept in the wire format; the simulation ignores any other
+   * value (an old client's ticket cannot change the board).
+   */
   squash32: number
   /** Lives at the start of this level (carried over from the last level). */
   lives: number
@@ -133,11 +137,11 @@ export interface SimParams {
   heroLevel: number
 }
 
-export function defaultParams(level: number, seed: number, squash32 = 43): SimParams {
+export function defaultParams(level: number, seed: number): SimParams {
   return {
     level,
     seed: seed >>> 0,
-    squash32,
+    squash32: CANON_SQUASH32,
     lives: BALANCE.startingLives,
     scoreBefore: 0,
     nextLifeAt: BALANCE.extraLifeEvery,
@@ -255,6 +259,8 @@ export interface SimSummary {
   illegalInputs: number
   /** Paid hero power casts in the counted attempt (Pickpocket pays +25% coins). */
   heroPowers: number
+  /** The golden marble was popped in the counted attempt (0 or 1). */
+  goldenPopped: number
   hash: number
 }
 
@@ -265,6 +271,8 @@ interface RunStats {
   powerUpsUsed: number
   coinsCollected: number
   gapShots: number
+  /** Golden marbles popped (0 or 1): pays `economy.goldenCoins`. */
+  goldenPopped: number
 }
 
 const freshStats = (): RunStats => ({
@@ -274,6 +282,7 @@ const freshStats = (): RunStats => ({
   powerUpsUsed: 0,
   coinsCollected: 0,
   gapShots: 0,
+  goldenPopped: 0,
 })
 
 export class LevelSim {
@@ -346,10 +355,10 @@ export class LevelSim {
   private pendingLose: LoseReason | null = null
 
   constructor(params: SimParams) {
-    this.params = { ...params, boosters: { ...params.boosters } }
+    this.params = { ...params, squash32: CANON_SQUASH32, boosters: { ...params.boosters } }
     this.spec = levelSpec(params.level)
     this.rng = makeStreams(params.seed)
-    const o = canonicalOptions(params.squash32)
+    const o = canonicalOptions()
     this.tracks = this.spec.rules.twin
       ? buildTwinPaths(o, BALANCE.spacing * 4.2)
       : [buildLevelPath(this.spec.path, o)]
@@ -538,7 +547,7 @@ export class LevelSim {
 
   /** Play field the bank shot bounces in (canonical, the same on every screen). */
   get bounds(): { x0: number; y0: number; x1: number; y1: number } {
-    const halfW = (CANON_OUTER * this.params.squash32) / 32 + BALANCE.spacing * 2
+    const halfW = (CANON_OUTER * CANON_SQUASH32) / 32 + BALANCE.spacing * 2
     const halfH = CANON_OUTER + BALANCE.spacing * 3
     return { x0: -halfW, y0: -halfH, x1: halfW, y1: halfH }
   }
@@ -898,6 +907,7 @@ export class LevelSim {
       },
       onGolden: (_ball, at) => {
         this.addScore(GOLDEN_BONUS)
+        this.run.goldenPopped++
         this.emit({ e: 'golden', at, gain: GOLDEN_BONUS })
       },
       onCrack: (ball, at) => {
@@ -956,7 +966,7 @@ export class LevelSim {
   }
 
   private moveProjectiles(): void {
-    const halfW = (CANON_OUTER * this.params.squash32) / 32 + 100
+    const halfW = (CANON_OUTER * CANON_SQUASH32) / 32 + 100
     const halfH = CANON_OUTER + 140
     const cfg = this.cfg
     const bounds = this.bounds
@@ -1128,6 +1138,7 @@ export class LevelSim {
       ticks: this.tick,
       illegalInputs: this.illegalInputs,
       heroPowers: this.hero.uses,
+      goldenPopped: this.run.goldenPopped,
       hash: this.hash(),
     }
   }

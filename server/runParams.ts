@@ -69,7 +69,7 @@ export function campaignParams(input: {
   recent: PastRun[]
 }): SimParams {
   const { level, session } = input
-  const p = defaultParams(level, input.seed, clamp(session.squash32 ?? 43, 16, 61))
+  const p = defaultParams(level, input.seed)
   p.lives = clamp(session.lives ?? BALANCE.startingLives, 1, MAX_LIVES)
   p.scoreBefore = clamp(session.scoreBefore ?? 0, 0, 50_000_000)
   const every = BALANCE.extraLifeEvery

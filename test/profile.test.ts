@@ -23,6 +23,9 @@ let seq = 0
 /** Depoyu temizler ve profili sıfırdan keşfedecek taze bir kopya verir. */
 async function freshProfile(saved?: unknown): Promise<ProfileModule> {
   const storage = (await import('../src/storage')) as StorageModule
+  // A fresh device: no save and no backup of one.
+  storage.removeItem(`${KEY}.bak`)
+  storage.removeItem(`${KEY}.corrupt`)
   if (saved === undefined) storage.removeItem(KEY)
   else storage.setItem(KEY, JSON.stringify(saved))
   storage.removeItem('ms.best')
@@ -238,4 +241,33 @@ test('chapter chest opens once, only after the chapter, item then fallback gems'
   const three = profile.openChapterChest(3)
   assert.equal(three?.itemGranted, undefined)
   assert.equal(profile.getGems(), before + chestOf(3).gems + fallbackGems(item))
+})
+
+test('a corrupt save is restored from the backup, never wiped', async () => {
+  const storage = (await import('../src/storage')) as StorageModule
+  const profile = await freshProfile()
+  profile.getProfile()
+  profile.creditCoins(777)
+  profile.setLevelReached(12)
+
+  for (const bad of ['{"name":"Ali","coins":7', 'null', '[]']) {
+    storage.setItem(KEY, bad)
+    const url = `${new URL('../src/profile.ts', import.meta.url).href}?n=${++seq}`
+    const again = (await import(url)) as ProfileModule
+    const p = again.getProfile()
+    assert.equal(p.coins, 777, bad)
+    assert.equal(p.levelReached, 12, bad)
+    // The unreadable record is kept aside, and the main key holds the good save again.
+    assert.equal(storage.getItem(`${KEY}.corrupt`), bad)
+    assert.equal(JSON.parse(storage.getItem(KEY)!).coins, 777)
+  }
+})
+
+test('a save without a name is salvaged as a guest, keeping its progress', async () => {
+  const profile = await freshProfile({ coins: 300, levelReached: 9, levelStars: { 1: 3 } })
+  const p = profile.getProfile()
+  assert.equal(p.name, profile.GUEST_NAME)
+  assert.equal(p.coins, 300)
+  assert.equal(p.levelReached, 9)
+  assert.equal(p.levelStars[1], 3)
 })

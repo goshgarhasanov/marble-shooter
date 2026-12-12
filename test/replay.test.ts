@@ -62,7 +62,7 @@ test('the tick cap and the version are enforced before simulating', async () => 
 })
 
 test('verdict: time, illegal inputs, desync and slow motion', async () => {
-  const params = defaultParams(20, 99)
+  const params = defaultParams(20, 103)
   const { rec } = playLevel(params, HUMAN, 1, LOG_LIMITS.maxTicks)
   const log = rec.log()
   assert.ok(log.endTick > 1200, 'a run long enough for the time checks')

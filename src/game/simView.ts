@@ -8,7 +8,7 @@
  * relation the rules care about, so rendering never touches gameplay.
  */
 import { Polyline, type Vec2 } from '../core'
-import { CANON_OUTER } from '../core/sim/paths'
+import { CANON_OUTER, CANON_SQUASH32 } from '../core/sim/paths'
 import type { Layout } from './layout'
 
 export interface ViewXf {
@@ -20,8 +20,8 @@ export interface ViewXf {
   rot: boolean
 }
 
-export function fitBoard(l: Layout, squash32: number): ViewXf {
-  const sq = squash32 / 32
+export function fitBoard(l: Layout): ViewXf {
+  const sq = CANON_SQUASH32 / 32
   const { halfW, halfH, cx, cy } = l.play
   const flat = Math.min(halfW / (CANON_OUTER * sq), halfH / CANON_OUTER) * 0.97
   const turned = Math.min(halfW / CANON_OUTER, halfH / (CANON_OUTER * sq)) * 0.97

@@ -23,7 +23,6 @@ import {
   Recorder,
   TICK_HZ,
   defaultParams,
-  quantSquash,
   type SimEvent,
   type SimParams,
 } from '../core/sim'
@@ -370,7 +369,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Parameters for a local (offline / unverified) run. */
   private localParams(): SimParams {
-    const p = defaultParams(this.levelNumber, Math.floor(Math.random() * 2 ** 32), quantSquash(this.layout.play.squash))
+    const p = defaultParams(this.levelNumber, Math.floor(Math.random() * 2 ** 32))
     if (this.mode.kind !== 'campaign') return this.modeParams(p)
     p.lives = this.lives
     p.scoreBefore = this.score
@@ -437,7 +436,7 @@ export class GameScene extends Phaser.Scene {
     const l = this.layout
     const sim = this.sim
     this.spec = sim.spec
-    this.xf = fitBoard(l, sim.params.squash32)
+    this.xf = fitBoard(l)
     const s = this.xf.s
     const spacing = BALANCE.spacing * s
 
@@ -450,7 +449,6 @@ export class GameScene extends Phaser.Scene {
     this.views = sim.chain.chains.map((c, i) => new ChainView(this, c, spacing, this.screenPaths[i].geometry, s))
     this.lockViews = sim.chain.chains.map((c, i) => new LockView(this, c, spacing, this.screenPaths[i].geometry, s))
     for (const tr of this.screenPaths) this.buildEndpoints(tr.points, spacing)
-    this.buildIdols(l, spacing)
 
     this.bossView = null
     if (sim.boss) {
@@ -675,23 +673,6 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: ring, alpha: 0.16, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
   }
 
-  /** Oyun alanının köşelerinde duran taş kurbağa heykelleri — dekor. */
-  private buildIdols(l: Layout, spacing: number): void {
-    const size = spacing * 2.6
-    const inset = size * 0.75
-    const spots: Array<[number, number, number]> = [
-      [inset, l.hudTop + inset, 0.7],
-      [l.w - inset, l.hudTop + inset, -0.7],
-      [inset, l.h - l.hudBottom - inset, 2.4],
-      [l.w - inset, l.h - l.hudBottom - inset, -2.4],
-    ]
-    for (const [x, y, rot] of spots) {
-      const idol = this.add.image(x, y, TEX.frog).setDisplaySize(size, size).setRotation(rot).setTint(0x27303f).setAlpha(0.5).setDepth(3)
-      if (this.reduced) continue
-      this.tweens.add({ targets: idol, alpha: 0.62, duration: Phaser.Math.Between(2400, 3800), yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
-    }
-  }
-
   /** Kuşanılmış derinin rengi; deri yoksa bölümün tema kurbağası. */
   private frogColor(): number {
     const id = getEquippedSkin()
@@ -784,6 +765,8 @@ export class GameScene extends Phaser.Scene {
           const at = this.scr(ev.at)
           this.fx.shockRing(at.x, at.y, 0xf5c531, 2.2)
           this.fx.popup(at.x, at.y - BALANCE.spacing * this.xf.s, `${tv('goldenMarble')} +${GOLDEN_BONUS}`, 0xf5c531, 32 * ui)
+          // The golden marble also pays coins (counted at the level end, server-mirrored).
+          this.fx.popup(at.x, at.y + BALANCE.spacing * this.xf.s * 0.4, `+${BALANCE.economy.goldenCoins} ${t('coins')}`, 0xffe08a, 24 * ui)
           this.audio.sfx.stinger(4)
           this.audio.voice.say('Golden', 1)
           break
@@ -804,7 +787,7 @@ export class GameScene extends Phaser.Scene {
           const at = this.scr(ev.at)
           this.views[0].popAt(at.x, at.y, ev.color)
           this.fx.impactSparks(at.x, at.y, ev.color)
-          emitJuice(this, { type: 'hit', x: at.x, y: at.y, color: ev.color, fromX: this.layout.shooter.x, fromY: this.layout.shooter.y })
+          emitJuice(this, { type: 'hit', x: at.x, y: at.y, color: ev.color, fromX: this.shooter.x, fromY: this.shooter.y })
           const ids = sim.chain.neighborIds(ev.ballId, 3)
           for (const v of this.views) v.ripple(ids)
           this.audio.sfx.impact()
@@ -1090,6 +1073,7 @@ export class GameScene extends Phaser.Scene {
       seconds: s.attemptTicks / TICK_HZ,
       heroPowerId: sim.hero.id,
       heroPowers: s.heroPowers,
+      goldenPopped: s.goldenPopped,
     })
     this.lastStars = result.stars
     this.lastCoinsEarned = result.coinsEarned

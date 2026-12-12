@@ -58,8 +58,7 @@ the play area.
 
 ### Frog and cursor
 
-The shooter is a top-down frog drawn facing up; aiming rotates it. The same
-drawing, tinted very dark, becomes the stone idols in the corners. A smaller
+The shooter is a top-down frog drawn facing up; aiming rotates it. A smaller
 32 px version is exported as a `data:` URI and set as the CSS cursor.
 
 ### Level scenery: one hundred living backgrounds

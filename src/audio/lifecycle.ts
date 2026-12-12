@@ -20,34 +20,55 @@ import type { Audio } from './index'
 
 let installed = false
 
-/** Gizlenmeden önce müzik çalıyor muydu? Geri dönüşte aynı hale dönülür. */
-let musicWasPlaying = false
-let menuMusicWasPlaying = false
+type LifecycleAudio = Pick<Audio, 'stopAll'> & {
+  music: { isPlaying: boolean; start(): void }
+  menuMusic: { isPlaying: boolean; start(fade?: number): void }
+  engine: { suspend(): void; unlock(): void }
+}
+
+/**
+ * The hide/show pair. `hide` can arrive twice in a row (`visibilitychange`
+ * then `pagehide` on the way into the bfcache): only the FIRST one records
+ * what was playing — the second saw the music already stopped and used to
+ * overwrite the flags with false, so the game came back silent.
+ */
+export function makeLifecycle(audio: LifecycleAudio, stopGameplay: () => void = () => gameplay().stop()): { hide(): void; show(): void } {
+  /** Gizlenmeden önce müzik çalıyor muydu? Geri dönüşte aynı hale dönülür. */
+  let musicWasPlaying = false
+  let menuMusicWasPlaying = false
+  let hidden = false
+  return {
+    hide(): void {
+      if (!hidden) {
+        hidden = true
+        musicWasPlaying = audio.music.isPlaying
+        menuMusicWasPlaying = audio.menuMusic.isPlaying
+      }
+      audio.stopAll()
+      audio.engine.suspend()
+      // Portal SDK'sı oyunun durduğunu bilmeli. `GameplaySession` zaten çift
+      // çağrıyı yutuyor, burada durum kontrolü gerekmiyor.
+      stopGameplay()
+    },
+    show(): void {
+      // `unlock` askıdaki bağlamı sürdürür; tarayıcı politikası gereği zaten
+      // bir kullanıcı etkileşimi geçmişte yaşandığı için izin veriliyor.
+      audio.engine.unlock()
+      if (!hidden) return
+      hidden = false
+      if (musicWasPlaying) audio.music.start()
+      if (menuMusicWasPlaying) audio.menuMusic.start(1)
+      // `gameplayStart` BİLEREK gönderilmiyor: Poki sözleşmesinde bu olay
+      // oyuncunun gerçek girdisine ait. Oyuncu geri döndüğünde ilk atışında
+      // GameScene zaten gönderiyor.
+    },
+  }
+}
 
 export function installLifecycle(audio: Audio): void {
   if (installed || typeof document === 'undefined') return
   installed = true
-
-  const hide = (): void => {
-    musicWasPlaying = audio.music.isPlaying
-    menuMusicWasPlaying = audio.menuMusic.isPlaying
-    audio.stopAll()
-    audio.engine.suspend()
-    // Portal SDK'sı oyunun durduğunu bilmeli. `GameplaySession` zaten çift
-    // çağrıyı yutuyor, burada durum kontrolü gerekmiyor.
-    gameplay().stop()
-  }
-
-  const show = (): void => {
-    // `unlock` askıdaki bağlamı sürdürür; tarayıcı politikası gereği zaten
-    // bir kullanıcı etkileşimi geçmişte yaşandığı için izin veriliyor.
-    audio.engine.unlock()
-    if (musicWasPlaying) audio.music.start()
-    if (menuMusicWasPlaying) audio.menuMusic.start(1)
-    // `gameplayStart` BİLEREK gönderilmiyor: Poki sözleşmesinde bu olay
-    // oyuncunun gerçek girdisine ait. Oyuncu geri döndüğünde ilk atışında
-    // GameScene zaten gönderiyor.
-  }
+  const { hide, show } = makeLifecycle(audio)
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) hide()

@@ -45,7 +45,7 @@ import { ReplayPool, type Replayer } from './replay/pool'
 import type { ReplayOutcome } from './replay/job'
 import { judge, submissionOf, type Verdict } from './verify'
 import { suspicionOf } from './heuristics'
-import { heroCoinReward, heroPower } from '../src/core/powers'
+import { heroPower, levelCoinReward } from '../src/core/powers'
 import {
   OWNED_ITEM_FALLBACK_COINS,
   activeEvent,
@@ -759,13 +759,13 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
    * This answer is the only place the ranked seed is ever sent. Fresh
    * accounts cannot start one (see tombEligibility).
    */
-  async function startTomb(userId: string, squash32: number) {
+  async function startTomb(userId: string, _squash32: number) {
     return db.tx(async (q) => {
       const user = await lockUser(q, userId)
       if (!tombEligibility(user, now()).eligible) throw new HttpError(403, 'tomb_locked')
       const day = tombDayOf(now())
       await q.query("UPDATE runs SET status = 'abandoned' WHERE user_id = $1 AND status = 'open'", [user.id])
-      const params = tombParams(day, tombSeed(tombSecret, day), Math.max(16, Math.min(61, squash32)))
+      const params = tombParams(day, tombSeed(tombSecret, day))
       const run = await q.query<{ id: string }>(
         `INSERT INTO runs (user_id, level, seed, boosters, started_at, sim_version, params, mode, hero)
          VALUES ($1, $2, $3, '{}', $4, $5, $6, 'tomb', $7) RETURNING id`,
@@ -789,7 +789,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
    * stage or one already cleared. Campaign rules of the stage's level, the
    * equipped hero, no boosters.
    */
-  async function startEvent(userId: string, eventId: string | undefined, stage: number | undefined, squash32: number) {
+  async function startEvent(userId: string, eventId: string | undefined, stage: number | undefined, _squash32: number) {
     const ev = eventId ? eventById(eventId) : null
     if (!ev || stage === undefined) throw new HttpError(400, 'bad_request')
     const at = now()
@@ -801,7 +801,7 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       await q.query("UPDATE runs SET status = 'abandoned' WHERE user_id = $1 AND status = 'open'", [user.id])
       const seed = config.seed ? config.seed() >>> 0 : randomInt(0, 2 ** 31 - 1)
       const hero = user.equipped_skin?.startsWith('char_') ? user.equipped_skin.slice(5) : null
-      const params = eventParams(ev, stage, seed, Math.max(16, Math.min(61, squash32)), hero)
+      const params = eventParams(ev, stage, seed, hero)
       if (!params) throw new HttpError(400, 'bad_request')
       const run = await q.query<{ id: string }>(
         `INSERT INTO runs (user_id, level, seed, boosters, started_at, sim_version, params, mode, hero, event_id, event_stage)
@@ -1328,10 +1328,10 @@ export async function buildApp(db: Db, config: Config): Promise<FastifyInstance>
       // --- Rewards, computed here from the validated counters.
       const level = run.level
       const stars = starsFor(level, sub.shots, sub.cleared)
-      const { coinPerPickup, clearBase, clearPerLevel } = BALANCE.economy
-      // Pickpocket: +25% level coins when the power was used (replayed casts).
-      const rawCoins = heroCoinReward(
-        sub.coinsCollected * coinPerPickup + (sub.cleared ? clearBase + clearPerLevel * level : 0),
+      // Shared with the client (src/core/powers): path coins, clear reward,
+      // the golden marble, Pickpocket's +25% (replayed casts).
+      const rawCoins = levelCoinReward(
+        { coinsCollected: sub.coinsCollected, cleared: sub.cleared, level, goldenPopped: summary.goldenPopped ?? 0 },
         heroPower(ticket.params?.hero ?? null),
         sub.heroPowers ?? 0,
       )

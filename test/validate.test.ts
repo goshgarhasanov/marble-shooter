@@ -108,3 +108,23 @@ test('hero-power runs forged to 1 shot are rejected', () => {
     assert.equal(v.ok, false, `${hero} level ${level}`)
   }
 })
+
+test('sim-bot runs on the canonical board pass the sanity bounds (SIM_VERSION 2 calibration)', async () => {
+  // Fast early clears through a full meter, opening chain reactions, hero
+  // powers on a boss: all honest, none may trip the tripwire.
+  const { defaultParams } = await import('../src/core/sim/LevelSim')
+  const { playLevel, HUMAN, PERFECT, WEAK } = await import('../scripts/simBot')
+  const { submissionOf } = await import('../server/verify')
+  const cases: Array<[number, string | null, typeof HUMAN, number]> = [
+    [1, 'lion', HUMAN, 5031], [1, 'anubis', PERFECT, 5032], [8, 'fox', WEAK, 5249], [13, 'anubis', PERFECT, 5404],
+    [16, 'unicorn', PERFECT, 5497], [31, 'lion', WEAK, 5961], [50, 'anubis', HUMAN, 6551], [50, 'fox', PERFECT, 6550], [100, 'dragon', PERFECT, 8100],
+  ]
+  for (const [level, hero, skill, seed] of cases) {
+    const p = defaultParams(level, seed)
+    p.hero = hero
+    const { rec } = playLevel(p, skill, (seed % 2) + 1)
+    const sum = rec.sim.summary()
+    const v = validateRun(level, submissionOf(sum), sum.ticks / 60 + 0.5, heroPower(hero))
+    assert.ok(v.ok, `L${level} ${hero}: ${v.reasons.join(', ')}`)
+  }
+})

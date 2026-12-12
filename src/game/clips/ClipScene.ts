@@ -112,7 +112,7 @@ export class ClipScene extends Phaser.Scene {
     createAllTextures(this, { ...this.theme, frog: frogColor })
     buildScenery(this, l, level)
 
-    this.xf = fitBoard(l, sim.params.squash32)
+    this.xf = fitBoard(l)
     const s = this.xf.s
     const spacing = BALANCE.spacing * s
     const paths = sim.tracks.map((tr) => screenTrack(this.xf, tr.points))

@@ -10,6 +10,7 @@
  *
  * Everything here is pure: the host owns the chain and applies effects.
  */
+import { BALANCE } from '../balance'
 import { CHARACTER_POWERS, FROG_POWER, type CharacterPower } from '../catalog'
 import type { Rng } from '../rng'
 import type { Vec2 } from '../types'
@@ -135,6 +136,22 @@ export function castPower(rt: PowerRuntime, tick: number, board: PowerBoard, aim
 /** Effects of earlier casts that fall due at `tick`. Call once per tick. */
 export function stepPowers(rt: PowerRuntime, tick: number): PowerEffect[] {
   return duePending(rt, tick)
+}
+
+/**
+ * A level's coin reward: path coins, the clear reward, the golden marble's
+ * coins, then the Pickpocket bonus. The game and the server's replay both
+ * pay from this one function.
+ */
+export function levelCoinReward(
+  r: { coinsCollected: number; cleared: boolean; level: number; goldenPopped: number },
+  power: CharacterPower,
+  uses: number,
+): number {
+  const { coinPerPickup, clearBase, clearPerLevel, goldenCoins } = BALANCE.economy
+  const n = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0)
+  const base = n(r.coinsCollected) * coinPerPickup + (r.cleared ? clearBase + clearPerLevel * n(r.level) : 0) + Math.min(1, n(r.goldenPopped)) * goldenCoins
+  return heroCoinReward(base, power, n(uses))
 }
 
 /** Pickpocket's coin bonus (+25% by default) on a level's coin reward. */

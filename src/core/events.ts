@@ -313,10 +313,10 @@ export function stageUnlocked(stage: number, stagesCleared: number): boolean {
 }
 
 /** Simulation input of an event stage: campaign rules, the player's hero, no boosters. */
-export function eventParams(ev: GameEvent, stage: number, seed: number, squash32: number, hero: string | null): SimParams | null {
+export function eventParams(ev: GameEvent, stage: number, seed: number, hero: string | null): SimParams | null {
   const level = stageLevel(ev, stage)
   if (level === null) return null
-  const p = defaultParams(level, seed, squash32)
+  const p = defaultParams(level, seed)
   p.hero = hero
   return p
 }

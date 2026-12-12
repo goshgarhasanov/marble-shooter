@@ -34,14 +34,23 @@ export const roar: PowerRule = ({ rt, board }) => ({
   })),
 })
 
-/** Anubis: drags every chain back `magnitude`% of its track. */
+/**
+ * Anubis: drags every chain back `magnitude`% of its track — but at most
+ * `judgementMaxShare` of the way its front marble has come. On a short
+ * track (or with the chain just out of the start) the full share used to
+ * shove the whole visible chain into the start tunnel, out of reach.
+ */
 export const judgement: PowerRule = ({ rt, board }) => ({
-  effects: board.tracks.map((tr, track) => ({
-    kind: 'push' as const,
-    track,
-    distance: (tr.length * rt.magnitude) / 100,
-    pauseTicks: ticksOf(TUNING.judgementPause),
-  })),
+  effects: board.tracks.map((tr, track) => {
+    const lead = tr.segments[0]?.balls[0]
+    const travelled = lead ? Math.max(0, lead.d) : 0
+    return {
+      kind: 'push' as const,
+      track,
+      distance: Math.min((tr.length * rt.magnitude) / 100, (travelled * TUNING.judgementMaxShare) / 100),
+      pauseTicks: ticksOf(TUNING.judgementPause),
+    }
+  }),
 })
 
 /**

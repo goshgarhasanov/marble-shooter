@@ -107,7 +107,7 @@ test('stages open in order and play real campaign levels in the event world', ()
     ev.stages.forEach((lv, i) => {
       assert.equal(stageLevel(ev, i + 1), lv)
       assert.ok(lv >= 1 && lv <= 100)
-      const p = eventParams(ev, i + 1, 1234, 32, null)!
+      const p = eventParams(ev, i + 1, 1234, null)!
       assert.equal(p.level, lv)
       assert.equal(p.seed, 1234)
     })
