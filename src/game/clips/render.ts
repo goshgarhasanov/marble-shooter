@@ -14,7 +14,7 @@
  * at the moment and returns a still PNG share card instead.
  */
 import Phaser from 'phaser'
-import { CLIP, clipFileName, clipPhase, clipWindow, extensionOf, pickMime, type Highlight } from '../../core/clips'
+import { CLIP, clipFileName, clipWindow, extensionOf, pickMime, type Highlight } from '../../core/clips'
 import { fixWebmDuration } from '../../core/clips/webm'
 import { LevelSim, type RunLog, type SimParams } from '../../core/sim'
 import { BAND, drawCard, drawFrame, drawStill, H, W, type FrameInfo } from './compose'
@@ -259,13 +259,15 @@ export async function renderClip(req: ClipRequest, onProgress: (p: number, stage
           return reject(new ClipAbort(overflow ? 'too big' : 'aborted'))
         }
         const elapsed = now - startedAt
-        const ended = scene.hud.ended || clipPhase(win, elapsed).phase !== 'footage' && sim.tick >= win.to
+        const ended = scene.hud.ended
         if (ended && !cardFrom) cardFrom = Math.max(now, (scene.hud.endedAt || now) + linger)
         if (!cardFrom || now < cardFrom) {
           drawFrame(ctx, view, frameInfo(now, startedAt))
         } else {
           drawCard(ctx, card((now - cardFrom) / 350))
-          if (now - cardFrom >= win.endCardMs) {
+          // A short run (little footage) holds the card longer: 8 s at least.
+          const cardMs = Math.max(win.endCardMs, CLIP.minTotal * 1000 - (cardFrom - startedAt))
+          if (now - cardFrom >= cardMs) {
             game.events.off('postrender', onFrame)
             resolve()
             return

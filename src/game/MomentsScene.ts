@@ -87,7 +87,7 @@ export class MomentsScene extends Phaser.Scene {
     const rowH = Math.min(66 * ui, (bottom - top) / list.length)
     const panelW = Math.min(l.w * 0.94, 680 * ui)
     const x0 = cx - panelW / 2
-    const btnW = Math.min(panelW * 0.3, 170 * ui)
+    const btnW = Math.min(panelW * 0.28, 160 * ui)
     const fs = Math.max(11, Math.round(Math.min(17 * ui, rowH * 0.3)))
     const locale = getLocale()
     list.forEach((m, i) => {
@@ -107,7 +107,7 @@ export class MomentsScene extends Phaser.Scene {
         })
         .setOrigin(0, 0.5)
         .setDepth(10)
-      const btn = clipButton(this, x0 + panelW - btnW / 2 - 10 * ui, y, btnW, rowH * 0.72, m, { fontSize: fs, label: `🎬 ${tc('share')}` })
+      const btn = clipButton(this, x0 + panelW - btnW / 2 - 22 * ui, y, btnW, rowH * 0.72, m, { fontSize: fs, label: `🎬 ${tc('share')}` })
       btn.container.setDepth(11)
     })
   }
