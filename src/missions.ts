@@ -34,11 +34,42 @@ interface Saved {
 
 let cache: Saved | null = null
 let clock: () => Date = () => new Date()
+/**
+ * Online: the server's clock (ms). The server rolls missions, the login
+ * calendar and its daily caps over at UTC midnight by its own clock, so the
+ * device must too: a local-midnight rollover showed a claimable reward the
+ * server refused for hours (UTC+3: until 03:00). Offline: null, the device's
+ * local midnight.
+ */
+let serverClock: (() => number) | null = null
 
 /** Tests only: freeze the clock. */
 export function setClock(fn: () => Date): void {
   clock = fn
   cache = null
+}
+
+/** Online mode: count days in UTC by the server's clock (`serverNow`). */
+export function followServerDay(now: (() => number) | null): void {
+  if (serverClock === now) return
+  serverClock = now
+  cache = null
+}
+
+/** Today's key: the server's UTC day online, the local day offline. */
+function today(): string {
+  return serverClock ? new Date(serverClock()).toISOString().slice(0, 10) : dayKey(clock())
+}
+
+/** Milliseconds until missions and the daily reward roll over (by the same clock as `today`). */
+export function msUntilNextDay(): number {
+  if (serverClock) {
+    const now = serverClock()
+    return 86_400_000 - (((now % 86_400_000) + 86_400_000) % 86_400_000)
+  }
+  const now = clock()
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  return Math.max(0, next.getTime() - now.getTime())
 }
 
 function fresh(day: string, prev?: Saved): Saved {
@@ -52,8 +83,8 @@ function fresh(day: string, prev?: Saved): Saved {
 }
 
 function load(): Saved {
-  const today = dayKey(clock())
-  if (cache && cache.day === today) return cache
+  const day = today()
+  if (cache && cache.day === day) return cache
 
   let saved: Saved | null = null
   try {
@@ -63,8 +94,8 @@ function load(): Saved {
     saved = null
   }
 
-  if (!saved || !Array.isArray(saved.missions)) saved = fresh(today)
-  else if (saved.day !== today) saved = fresh(today, saved)
+  if (!saved || !Array.isArray(saved.missions)) saved = fresh(day)
+  else if (saved.day !== day) saved = fresh(day, saved)
 
   saved.dailyClaims = Math.max(0, Math.floor(Number(saved.dailyClaims) || 0))
   cache = saved
@@ -157,20 +188,21 @@ export interface ServerMissions {
 }
 
 /**
- * Server mode: adopt the server's missions and login calendar. The server
- * counts days in UTC; the cache is keyed to the LOCAL day so `load()` does
- * not regenerate it — the next sync corrects any edge-of-midnight drift.
+ * Server mode: adopt the server's missions and login calendar. Keyed to
+ * `today()`, which online is the server's UTC day (the server's own
+ * `missions.day`, unless the answer crossed midnight on its way: then the
+ * next sync corrects it).
  */
 export function replaceMissions(m: ServerMissions | undefined, daily: { day: number; claimedToday: boolean } | undefined): void {
   if (!m || !Array.isArray(m.list) || !daily) return
   const day = Math.max(1, Math.floor(Number(daily.day) || 1))
   cache = {
-    day: dayKey(clock()),
+    day: today(),
     missions: m.list,
     bonusClaimed: Boolean(m.bonusClaimed),
     // `dailyInfo` reads slot `claims - 1` once claimed, slot `claims` before.
     dailyClaims: daily.claimedToday ? day : day - 1,
-    lastDailyDay: daily.claimedToday ? dayKey(clock()) : null,
+    lastDailyDay: daily.claimedToday ? today() : null,
   }
   persist()
 }

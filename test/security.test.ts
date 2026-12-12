@@ -218,7 +218,7 @@ describe('L2 a replay timeout or crash is our fault: 503, the tomb attempt survi
     assert.equal(entry.rows[0].status, 'done')
   })
 
-  test('a log that keeps timing out is rejected on its third try (no endless retries)', async () => {
+  test('a log that keeps timing out is deferred on its third try, then rejected only if the long background replay fails too', async () => {
     const p = await newPlayer()
     const start = await req('POST', '/api/runs', p, { level: 1 })
     advance(60)
@@ -226,8 +226,13 @@ describe('L2 a replay timeout or crash is our fault: 503, the tomb attempt survi
     assert.equal((await req('POST', `/api/runs/${start.body.runId}/finish`, p, idleBody())).status, 503)
     assert.equal((await req('POST', `/api/runs/${start.body.runId}/finish`, p, idleBody())).status, 503)
     const third = await req('POST', `/api/runs/${start.body.runId}/finish`, p, idleBody())
-    assert.equal(third.status, 200)
-    assert.equal(third.body.accepted, false)
+    assert.equal(third.status, 202)
+    assert.equal(third.body.pending, true)
+    assert.equal(await runStatus(start.body.runId), 'deferred')
+    // No endless retries from the client: the ticket is no longer open.
+    assert.equal((await req('POST', `/api/runs/${start.body.runId}/finish`, p, idleBody())).status, 409)
+    faults = ['timeout']
+    assert.equal(await app.verifyDeferred(), 1)
     assert.equal(await runStatus(start.body.runId), 'rejected')
     // Our fault: no suspicion.
     const id = await publicId(p)
@@ -268,9 +273,9 @@ describe('M4 IPv6 clients are limited per /64; scrypt work is capped', () => {
 
   test('account creation from many addresses of one /64 shares one budget', async () => {
     const statuses: number[] = []
-    for (let i = 1; i <= 12; i++) statuses.push((await req('POST', '/api/session', undefined, undefined, `2001:db8:77:1::${i.toString(16)}`)).status)
-    assert.deepEqual(statuses.slice(0, 10), Array(10).fill(200))
-    assert.ok(statuses.slice(10).every((s) => s === 429), JSON.stringify(statuses))
+    for (let i = 1; i <= 32; i++) statuses.push((await req('POST', '/api/session', undefined, undefined, `2001:db8:77:1::${i.toString(16)}`)).status)
+    assert.deepEqual(statuses.slice(0, 30), Array(30).fill(200))
+    assert.ok(statuses.slice(30).every((s) => s === 429), JSON.stringify(statuses))
     // Another /64 has its own budget.
     assert.equal((await req('POST', '/api/session', undefined, undefined, '2001:db8:77:2::1')).status, 200)
   })

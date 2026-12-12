@@ -127,7 +127,14 @@ CREATE TABLE IF NOT EXISTS achievements (
 ALTER TABLE users ADD COLUMN IF NOT EXISTS gems integer NOT NULL DEFAULT 0 CHECK (gems >= 0);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS public_id text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_marbles text;
-UPDATE users SET public_id = 'MS-' || upper(substr(md5(id::text), 1, 8)) WHERE public_id IS NULL;
+-- Back-fill: 8 hex digits of md5(id). 32 bits can collide (about 1 % at
+-- 10k accounts), and a collision used to fail the unique index below and
+-- with it every boot. Now a clash takes md5(id || ':' || n) for the next n,
+-- oldest account first, so an id never changes once given. Duplicates left
+-- by an older back-fill whose index creation failed are re-issued the same
+-- way (the oldest account keeps the id). These hex ids contain 0 and 1,
+-- which new ids never do; login accepts both forms (normalizePublicId).
+DO $$ DECLARE r record; cand text; n int; BEGIN FOR r IN SELECT u.id FROM users u WHERE u.public_id IS NULL OR EXISTS (SELECT 1 FROM users o WHERE o.public_id = u.public_id AND (o.created_at, o.id) < (u.created_at, u.id)) ORDER BY u.created_at, u.id LOOP n := 0; LOOP cand := 'MS-' || upper(substr(md5(r.id::text || CASE WHEN n = 0 THEN '' ELSE ':' || n END), 1, 8)); EXIT WHEN NOT EXISTS (SELECT 1 FROM users WHERE public_id = cand AND id <> r.id); n := n + 1; END LOOP; UPDATE users SET public_id = cand WHERE id = r.id; END LOOP; END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS users_public_id ON users(public_id);
 
 -- v0.7: login code, so one account can be opened on another device.
@@ -251,12 +258,38 @@ CREATE TABLE IF NOT EXISTS event_claims (
 -- re-adding it on every migrate must not scan the table.
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS verify_tries integer NOT NULL DEFAULT 0;
 ALTER TABLE runs DROP CONSTRAINT IF EXISTS runs_status_check;
-ALTER TABLE runs ADD CONSTRAINT runs_status_check CHECK (status IN ('open', 'verifying', 'done', 'abandoned', 'rejected')) NOT VALID;
+ALTER TABLE runs ADD CONSTRAINT runs_status_check CHECK (status IN ('open', 'verifying', 'deferred', 'done', 'abandoned', 'rejected')) NOT VALID;
 
 -- v0.17: the audit trail is append-only for the app role (the owner's
 -- default privileges grant it UPDATE/DELETE on every new table). Only where
 -- that role exists: dev and test databases have no marble_app.
 DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'marble_app') THEN REVOKE UPDATE, DELETE, TRUNCATE ON admin_log FROM marble_app; END IF; END $$;
+
+-- v0.18: a run whose replay failed on OUR side (timeout, crash) on every
+-- try is not rejected: it is 'deferred' with its log and replayed later in
+-- the background with a long timeout, then paid or rejected.
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS deferred_log bytea;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS deferred_trace bytea;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS deferred_paused integer;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS deferred_at timestamptz;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS deferred_claimed timestamptz;
+CREATE INDEX IF NOT EXISTS runs_deferred ON runs(deferred_at) WHERE status = 'deferred';
+
+-- v0.18: offline progress a new account adopted from its device (the
+-- level it was created at). Only levels past it count as replayed clears.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS adopted_level integer NOT NULL DEFAULT 1;
+
+-- v0.18: purchase de-duplication. A purchase that carries a request id is
+-- answered from here on a repeat (double tap, retried request), not paid
+-- twice. Swept after a day.
+CREATE TABLE IF NOT EXISTS purchase_requests (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  request_id uuid NOT NULL,
+  answer     jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, request_id)
+);
+CREATE INDEX IF NOT EXISTS purchase_requests_age ON purchase_requests(created_at);
 
 -- Daily caps for actions the server cannot verify (rewarded ads).
 CREATE TABLE IF NOT EXISTS ad_rewards (

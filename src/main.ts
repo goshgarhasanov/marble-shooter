@@ -119,6 +119,23 @@ async function boot(): Promise<void> {
     }
   })
 
+  // Online mode: the session ended while this device holds the account's
+  // progress. Never replaced silently: the Account screen asks (log in again
+  // with id + code, or keep this device's progress in a new account). Not
+  // in the middle of a level: it waits for the player to leave it.
+  const askLostAccount = (): void => {
+    if (!net.sessionLost() || game.scene.isActive('account')) return
+    const active = game.scene.getScenes(true)
+    if (!active.length || game.scene.isActive('game')) {
+      setTimeout(askLostAccount, 2000)
+      return
+    }
+    for (const scene of active) scene.scene.stop()
+    game.scene.start('account')
+  }
+  net.onSessionLost(askLostAccount)
+  askLostAccount()
+
   // Manual RESIZE: follow the window in device pixels.
   const fit = (): void => {
     const w = Math.round(window.innerWidth * RS)

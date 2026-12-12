@@ -182,6 +182,16 @@ function sanitizeInventory(raw: unknown): Record<string, number> {
   return out
 }
 
+/**
+ * Whether a profile holds progress worth keeping: levels, stars, coins,
+ * gems or items. Online, a device with progress is never silently switched
+ * to a fresh empty account (src/net/server.ts, `ensureSession`).
+ */
+export function hasLocalProgress(p: Profile | null = loadProfile()): boolean {
+  if (!p) return false
+  return p.levelReached > 1 || p.coins > 0 || p.gems > 0 || p.owned.length > 0 || Object.keys(p.levelStars).length > 0
+}
+
 /** Kayıtlı profil var mı? Şu an çağrılmıyor; ilk açılış akışları için duruyor. */
 export function hasProfile(): boolean {
   return loadProfile() !== null

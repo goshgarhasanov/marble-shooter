@@ -634,19 +634,16 @@ describe('economy cheats', () => {
 
   test('ad double: once per run, only own run, only recently, daily cap', async () => {
     const p = await newPlayer()
-    const start = await p.call('POST', '/api/runs', { level: 1 })
-    advance(60)
-    await p.call('POST', `/api/runs/${start.body.runId}/finish`, finishBody(idleLog()))
+    const first = await playLevel(p, 1)
+    assert.ok(first.body.coinsEarned > 0)
     const thief = await newPlayer()
-    assert.equal((await thief.call('POST', `/api/runs/${start.body.runId}/double`, {})).status, 409)
-    const twice = await Promise.all([1, 2, 3].map(() => p.call('POST', `/api/runs/${start.body.runId}/double`, {})))
+    assert.equal((await thief.call('POST', `/api/runs/${first.runId}/double`, {})).status, 409)
+    const twice = await Promise.all([1, 2, 3].map(() => p.call('POST', `/api/runs/${first.runId}/double`, {})))
     assert.equal(twice.filter((r) => r.status === 200).length, 1)
 
-    const s2 = await p.call('POST', '/api/runs', { level: 1 })
-    advance(60)
-    await p.call('POST', `/api/runs/${s2.body.runId}/finish`, finishBody(idleLog()))
+    const second = await playLevel(p, 1)
     advance(11 * 60)
-    assert.equal((await p.call('POST', `/api/runs/${s2.body.runId}/double`, {})).status, 409)
+    assert.equal((await p.call('POST', `/api/runs/${second.runId}/double`, {})).status, 409)
   })
 
   test('rejected run cannot be doubled', async () => {
@@ -933,7 +930,7 @@ describe('farming', () => {
 describe('abuse limits', () => {
   test('account creation is rate-limited per IP', async () => {
     let limited = false
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < 40; i++) {
       const res = await app.inject({
         method: 'POST',
         url: '/api/session',

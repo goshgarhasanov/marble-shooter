@@ -12,7 +12,10 @@ import {
   dailyInfo,
   dailyMissions,
   isDone,
+  msUntilNextDay,
 } from '../missions'
+import { countdown } from '../core/events'
+import { formatLeft } from '../i18n/events'
 import { Audio } from '../audio'
 import { layoutOf, onResize } from './layout'
 import { createAllTextures, frogCursorCss, TEX } from './textures'
@@ -107,7 +110,23 @@ export class MissionsScene extends Phaser.Scene {
       bottomButtons.push(all.container)
     }
 
-    const top = title.y + 44 * l.ui
+    // When missions and the daily reward roll over: the server's UTC day
+    // online, local midnight offline (src/missions.ts, `today`).
+    const nextDay = this.add
+      .text(cx, title.y + 34 * l.ui, '', { fontFamily: FONT, fontSize: `${Math.round(14 * l.ui)}px`, color: PALETTE.muted })
+      .setOrigin(0.5)
+      .setDepth(10)
+    const tick = (): void => {
+      const left = msUntilNextDay()
+      nextDay.setText(t('newDayIn').replace('{t}', formatLeft(countdown(0, left))))
+    }
+    tick()
+    // The day turns while the screen is open: new missions, a new reward.
+    this.time.delayedCall(msUntilNextDay() + 1500, () => this.scene.restart())
+    this.time.addEvent({ delay: 30_000, loop: true, callback: tick })
+    items.push(nextDay)
+
+    const top = title.y + 54 * l.ui
     const bottom = back.container.y - 44 * l.ui
     const rows = 5 // daily + 3 missions + bonus
     const gap = 10 * l.ui

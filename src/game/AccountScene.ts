@@ -161,8 +161,16 @@ export class AccountScene extends Phaser.Scene {
 
     const hasProgress =
       profile.levelReached > 1 || profile.coins > 0 || profile.gems > 0 || profile.owned.length > 0
-    const warning = hasProgress && profile.id && !net.loginCodeIssued() ? t('loginLeaveWarning').replace('{id}', profile.id) : ''
-    const status = text(row(ROW.status), warning, 14, warning ? '#ffb86b' : PALETTE.muted, true)
+    // Signed out (session ended) with this device holding the account's
+    // progress: log in again, or keep the progress in a new account.
+    const lostId = net.sessionLost()
+    if (lostId) idInput.value = lostId
+    const warning = lostId
+      ? t('sessionLost').replace('{id}', lostId)
+      : hasProgress && profile.id && !net.loginCodeIssued()
+        ? t('loginLeaveWarning').replace('{id}', profile.id)
+        : ''
+    const status = text(row(ROW.status), warning, lostId ? 12 : 14, warning ? '#ffb86b' : PALETTE.muted, true)
     items.push(status)
 
     const submit = (): void => {
@@ -194,6 +202,18 @@ export class AccountScene extends Phaser.Scene {
     const switchGuest = (): void => {
       if (this.busy) return
       Audio.get().unlock()
+      if (lostId) {
+        // Nothing is left behind here (the old account stays on the server): one tap.
+        this.busy = true
+        status.setText('…').setColor(PALETTE.muted)
+        void net.startFresh(true).then((ok) => {
+          this.busy = false
+          if (!this.scene.isActive()) return
+          if (ok) transitionTo(this, 'profile')
+          else status.setText(t('netError')).setColor(PALETTE.red)
+        })
+        return
+      }
       if (!armed) {
         armed = true
         const id = profile.id ?? ''
@@ -220,7 +240,7 @@ export class AccountScene extends Phaser.Scene {
         status.setText(t('netError')).setColor(PALETTE.red)
       })
     }
-    const guestBtn = makeButton(this, cx, row(ROW.guest), Math.min(panelW * 0.6, 260 * u), 40 * u, t('newGuest'), switchGuest, {
+    const guestBtn = makeButton(this, cx, row(ROW.guest), Math.min(panelW * 0.6, 260 * u), 40 * u, lostId ? t('keepLocal') : t('newGuest'), switchGuest, {
       fontSize: Math.round(15 * u),
       accent: 0xff8a5b,
     })

@@ -116,8 +116,8 @@ export class ReplayPool implements Replayer {
         slot.busy = null
         slot.timer = null
         this.replace(slot)
-        p.resolve({ ok: false, error: 'timeout', detail: `> ${this.timeoutMs} ms` })
-      }, this.timeoutMs)
+        p.resolve({ ok: false, error: 'timeout', detail: `> ${p.job.timeoutMs ?? this.timeoutMs} ms` })
+      }, p.job.timeoutMs ?? this.timeoutMs)
       slot.worker.postMessage({ id: p.id, job: p.job })
     }
   }

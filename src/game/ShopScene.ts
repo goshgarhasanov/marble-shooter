@@ -894,12 +894,18 @@ export class ShopScene extends Phaser.Scene {
     return card
   }
 
+  /** A chest purchase is on its way: further taps are ignored (they were a second purchase). */
+  private chestBusy = false
+
   private async openChest(item: ShopItem, chest: Phaser.GameObjects.Image): Promise<void> {
-    if (this.overlay) return
+    if (this.overlay || this.chestBusy) return
     let prizeId: string | undefined
     if (net.SERVER_MODE) {
       // The server rolls and pays; its answer replaces the local profile.
-      const res = await net.openChest(item.id)
+      this.chestBusy = true
+      const res = await net.openChest(item.id).finally(() => {
+        this.chestBusy = false
+      })
       if (!res) return
       prizeId = res.itemId
     } else {

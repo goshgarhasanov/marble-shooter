@@ -16,10 +16,21 @@
  * another account (player id + login code from `newLoginCode()`); its full
  * state replaces the local one, and the guest account stays on the server
  * untouched (never merged — see docs/SECURITY.md, "Accounts").
+ *
+ * A session that ends (unused for 180 days, or signed out by a new login
+ * code on another device) never silently turns a real profile into a fresh
+ * empty guest: when the device holds an account's progress, the account is
+ * marked LOST (`sessionLost()`, `onSessionLost`) and the player chooses:
+ * log in again with player id + code, or `startFresh(true)` (a new account
+ * that keeps this device's levels and stars, within the server's bounds).
+ * A device that never had an account (account creation was refused, e.g. a
+ * busy school network) creates one as soon as it can, and that account
+ * adopts the device's offline progress (docs/SECURITY.md, "Offline progress").
  */
 import { replaceAchievements, unlockedIds } from '../achievements'
-import { dailyInfo, dailyMissions, replaceMissions, type ServerMissions } from '../missions'
-import { GUEST_NAME, loadProfile, replaceProfile, type Profile } from '../profile'
+import { serverNow, setServerTime } from '../liveEvents'
+import { dailyInfo, dailyMissions, followServerDay, replaceMissions, type ServerMissions } from '../missions'
+import { GUEST_NAME, hasLocalProgress, loadProfile, replaceProfile, type Profile } from '../profile'
 import { SIM_VERSION, encodeLog, encodeTrace, toBase64, type Recorder, type SimParams } from '../core/sim'
 
 // `?.`: tests import this module outside Vite, where `import.meta.env` is absent.
@@ -32,6 +43,10 @@ export function setServerModeForTests(on: boolean): void {
   pendingSync = 0
   latest = null
   needResync = false
+  lostAccount = null
+  creationBlockedUntil = 0
+  lastRunId = null
+  chestsInFlight.clear()
 }
 const BASE = '/api'
 const TIMEOUT_MS = 8000
@@ -54,6 +69,8 @@ export interface ServerProfile {
   achievements: string[]
   /** Chapters whose chest was opened. */
   chests?: number[]
+  /** The server's clock (ms): the day (UTC) of missions and the login calendar. */
+  serverNow?: number
 }
 
 let queue: Promise<unknown> = Promise.resolve()
@@ -108,6 +125,10 @@ function visibleDigest(): string {
  */
 function apply(p: ServerProfile | undefined): void {
   if (!p || typeof p !== 'object') return
+  if (typeof p.serverNow === 'number') setServerTime(p.serverNow)
+  followServerDay(serverNow)
+  // A server profile arrived: this device has a working session again.
+  lostAccount = null
   const prevId = loadProfile()?.id ?? null
   const before = visibleDigest()
   replaceProfile({
@@ -146,14 +167,14 @@ interface RawResponse {
   retryAfterMs: number | null
 }
 
-async function raw(method: string, path: string, body?: unknown): Promise<RawResponse> {
+async function raw(method: string, path: string, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<RawResponse> {
   const res = await fetch(BASE + path, {
     method,
     credentials: 'same-origin',
     cache: 'no-store',
     headers: { 'content-type': 'application/json', 'x-requested-with': 'marble' },
     body: body === undefined ? (method === 'GET' ? undefined : '{}') : JSON.stringify(body),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   let data: any = null
   try {
@@ -169,15 +190,12 @@ async function raw(method: string, path: string, body?: unknown): Promise<RawRes
 const RETRY_BUDGET_MS = 75_000
 
 /** One request with session renewal and rate-limit retries. */
-async function send(method: string, path: string, body?: unknown): Promise<RawResponse> {
+async function send(method: string, path: string, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<RawResponse> {
   // The cookie is HttpOnly, so its presence cannot be checked: just try.
-  // A restored session answers directly; only a 401 creates a guest account
-  // (creation is rate-limited per IP, a session restore must not spend it).
-  let res = await raw(method, path, body)
-  if (res.status === 401) {
-    await createSession()
-    res = await raw(method, path, body)
-  }
+  // A restored session answers directly; only a 401 may create an account
+  // (creation is rate-limited per address, a session restore must not spend it).
+  let res = await raw(method, path, body, timeoutMs)
+  if (res.status === 401 && (await ensureSession())) res = await raw(method, path, body, timeoutMs)
   // Rate limited: wait out the window instead of dropping the action (a
   // dropped equip/purchase made the server profile disagree with the
   // screen). Other 429s (the daily ad cap) are final. 503: the server is
@@ -189,7 +207,7 @@ async function send(method: string, path: string, body?: unknown): Promise<RawRe
     if (left <= 0) break
     const wait = res.retryAfterMs !== null ? res.retryAfterMs + 250 : 1500 * 2 ** Math.min(attempt, 4)
     await new Promise((resolve) => setTimeout(resolve, Math.min(wait, left)))
-    res = await raw(method, path, body)
+    res = await raw(method, path, body, timeoutMs)
   }
   return res
 }
@@ -202,7 +220,7 @@ function call<T = any>(
   method: string,
   path: string,
   body?: unknown,
-  opts: { sync?: boolean; resync?: boolean } = {},
+  opts: { sync?: boolean; resync?: boolean; timeoutMs?: number } = {},
 ): Promise<T | null> {
   if (!SERVER_MODE) return Promise.resolve(null)
   const sync = opts.sync ?? true
@@ -210,7 +228,7 @@ function call<T = any>(
   const run = async (): Promise<T | null> => {
     let res: RawResponse | null = null
     try {
-      res = await send(method, path, body)
+      res = await send(method, path, body, opts.timeoutMs)
     } catch {
       res = null
     }
@@ -251,18 +269,76 @@ function settle(): void {
   }
 }
 
-/** New guest account + session cookie (`POST /session` also renews a valid one). */
-async function createSession(): Promise<void> {
-  const res = await raw('POST', '/session')
-  if (res.status !== 200) throw new Error('session')
-  // The profile comes with the request that needed the session.
+// ------------------------------------------------------------ session recovery
+
+/** Public id of the account whose session ended while this device holds its progress. */
+let lostAccount: string | null = null
+/** Account creation was refused (budget): do not ask again before this time. */
+let creationBlockedUntil = 0
+const lostListeners = new Set<(id: string) => void>()
+
+/** The account this device was signed out of with its progress still here (null: none). */
+export const sessionLost = (): string | null => lostAccount
+
+/** Called once when a session ends on a device that holds that account's progress. */
+export function onSessionLost(fn: (id: string) => void): () => void {
+  lostListeners.add(fn)
+  return () => lostListeners.delete(fn)
+}
+
+/**
+ * The device's offline progress, offered to a NEW account (the server keeps
+ * levels and stars within its bounds and some coins; nothing else).
+ */
+function adoption(): { adopt: Record<string, unknown> } | undefined {
+  const p = loadProfile()
+  if (!p || !hasLocalProgress(p)) return undefined
+  return {
+    adopt: {
+      ...(p.name && p.name !== GUEST_NAME ? { name: p.name.slice(0, 64) } : {}),
+      levelReached: Math.min(101, Math.max(1, p.levelReached)),
+      levelStars: Object.fromEntries(Object.entries(p.levelStars).filter(([l, n]) => Number(l) >= 1 && Number(l) <= 100 && n >= 1)),
+      coins: Math.min(1_000_000_000, Math.max(0, p.coins)),
+    },
+  }
+}
+
+/**
+ * The request got 401: there is no valid session. Returns whether one now
+ * exists (the request is then sent again).
+ *  - The device holds an ACCOUNT's progress (it has a player id and
+ *    progress): never replaced silently. The account is marked lost and the
+ *    player decides (log in again, or `startFresh`).
+ *  - Otherwise a new account is created; a device that never had one
+ *    offers its offline progress for adoption.
+ */
+async function ensureSession(): Promise<boolean> {
+  if (lostAccount) return false
+  const p = loadProfile()
+  if (p?.id && hasLocalProgress(p)) {
+    lostAccount = p.id
+    for (const fn of [...lostListeners]) fn(p.id)
+    return false
+  }
+  if (Date.now() < creationBlockedUntil) return false
+  const res = await raw('POST', '/session', p?.id ? undefined : adoption())
+  if (res.status === 200) return true
+  // Refused (budget) or failed: keep playing locally, try again later.
+  creationBlockedUntil = Date.now() + (res.retryAfterMs ?? 60_000)
+  return false
 }
 
 // ------------------------------------------------------------ public API
 
 /** Called once at boot: sign in (or create the anonymous account) and pull the profile. */
 export function boot(): void {
-  if (SERVER_MODE) void call('GET', '/me')
+  if (!SERVER_MODE) return
+  followServerDay(serverNow)
+  // Any use of a session renews it on the server (sliding expiry, cookie
+  // re-sent), so the plain profile read is the renewal. Not POST /session:
+  // without a session that would create an account straight away, past
+  // the lost-account check of `ensureSession`.
+  void call('GET', '/me')
 }
 
 export interface RunRequest {
@@ -381,6 +457,8 @@ export async function createDuel(runId: string): Promise<string | null> {
  */
 export async function openRun(req: RunRequest): Promise<RunTicket | null> {
   if (!SERVER_MODE) return null
+  // Whatever happens to this run, the previous one can no longer be doubled.
+  lastRunId = null
   const mode = req.mode
   // Practice runs (tomb practice, a duel replayed for fun) are never sent.
   if ((mode.kind === 'daily' && !mode.ranked) || (mode.kind === 'duel' && mode.practice)) return null
@@ -413,24 +491,58 @@ export async function openRun(req: RunRequest): Promise<RunTicket | null> {
  */
 export async function finishRun(ticket: RunTicket, rec: Recorder): Promise<FinishResult | null> {
   if (!SERVER_MODE) return null
-  lastRunId = ticket.runId
+  lastRunId = null
   const trace = rec.trace()
-  return call<FinishResult>('POST', `/runs/${ticket.runId}/finish`, {
-    simVersion: SIM_VERSION,
-    log: toBase64(encodeLog(rec.log())),
-    trace: toBase64(encodeTrace(trace)),
-    pausedMs: trace.pausedMs,
-  })
+  const res = await call<FinishResult>(
+    'POST',
+    `/runs/${ticket.runId}/finish`,
+    {
+      simVersion: SIM_VERSION,
+      log: toBase64(encodeLog(rec.log())),
+      trace: toBase64(encodeTrace(trace)),
+      pausedMs: trace.pausedMs,
+    },
+    // The server may queue the replay for a few seconds before answering.
+    { timeoutMs: 20_000 },
+  )
+  // Only a run the server accepted (and paid) can be doubled.
+  if (res?.accepted) lastRunId = ticket.runId
+  return res
 }
 
-export function doubleLastRun(): void {
+/** The run the "coins ×2" offer applies to: the last finished run, if the server paid it. */
+export const doublableRun = (): string | null => lastRunId
+
+/**
+ * Rewarded "coins ×2" for the run just finished. Only that run, only once:
+ * the id is consumed here, and nothing is sent when the current level had
+ * no server run (no ticket, refused, not paid). The server also refuses
+ * any run but the account's latest.
+ */
+export function doubleLastRun(runId?: string): void {
   if (!SERVER_MODE) return
-  void call('GET', '/health').then(() => {
-    if (lastRunId) void call('POST', `/runs/${lastRunId}/double`)
+  // Queued behind the finish, so a tap before its answer still finds the id.
+  void call('GET', '/health', undefined, { sync: false }).then(() => {
+    const id = runId ?? lastRunId
+    if (!id || id !== lastRunId) return
+    lastRunId = null
+    void call('POST', `/runs/${id}/double`)
   })
 }
 
-export const buy = (itemId: string): void => void (SERVER_MODE && call('POST', '/shop/buy', { itemId }))
+/** A fresh id for one purchase intent (the server answers a repeat without charging again). */
+function requestId(): string {
+  const c = globalThis.crypto
+  if (c?.randomUUID) return c.randomUUID()
+  const b = new Uint8Array(16)
+  c.getRandomValues(b)
+  b[6] = (b[6] & 0x0f) | 0x40
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
+export const buy = (itemId: string): void => void (SERVER_MODE && call('POST', '/shop/buy', { itemId, requestId: requestId() }))
 export const equip = (itemId: string | undefined): void =>
   void (SERVER_MODE && call('POST', '/shop/equip', { itemId: itemId ?? null }))
 export const equipMarbles = (itemId: string | undefined): void =>
@@ -445,9 +557,17 @@ export const equipCosmetic = (slot: 'trail' | 'aimStyle', itemId: string | undef
  */
 export async function openChest(itemId: string): Promise<{ itemId: string } | null | undefined> {
   if (!SERVER_MODE) return undefined
-  const res = await call<{ prize?: string }>('POST', '/shop/buy', { itemId })
-  return res?.prize ? { itemId: res.prize } : null
+  // A second tap while the first is on its way is the SAME purchase: it
+  // gets the same answer (and the server dedupes the request id anyway).
+  const pending = chestsInFlight.get(itemId)
+  if (pending) return pending
+  const p = call<{ prize?: string }>('POST', '/shop/buy', { itemId, requestId: requestId() })
+    .then((res) => (res?.prize ? { itemId: res.prize } : null))
+    .finally(() => chestsInFlight.delete(itemId))
+  chestsInFlight.set(itemId, p)
+  return p
 }
+const chestsInFlight = new Map<string, Promise<{ itemId: string } | null>>()
 
 export const claimMission = (index: number): void => void (SERVER_MODE && call('POST', `/missions/${index}/claim`))
 export const claimBonus = (): void => void (SERVER_MODE && call('POST', '/missions/bonus'))
@@ -484,6 +604,7 @@ export function newGuest(): Promise<boolean> {
       if (res.status === 200 && res.data?.profile && res.data.profile.id !== before) {
         latest = res.data.profile
         needResync = false
+        lostAccount = null
         ok = true
       }
     } catch {
@@ -491,6 +612,39 @@ export function newGuest(): Promise<boolean> {
     }
     pendingSync--
     if (!ok) needResync = true
+    settle()
+    return ok
+  }
+  const p = queue.then(run, run)
+  queue = p
+  return p
+}
+
+/**
+ * After a lost session (`sessionLost()`): the player chose to go on without
+ * logging in. Opens a new account; with `keepLocal` it adopts this device's
+ * progress (levels and stars within the server's bounds, some coins). The
+ * old account stays on the server and can still be opened with its code.
+ */
+export function startFresh(keepLocal: boolean): Promise<boolean> {
+  if (!SERVER_MODE) return Promise.resolve(false)
+  pendingSync++
+  const run = async (): Promise<boolean> => {
+    let ok = false
+    try {
+      // Drop whatever cookie is left (an expired session) before creating.
+      await raw('POST', '/session/logout')
+      const res = await raw('POST', '/session', keepLocal ? adoption() : undefined)
+      if (res.status === 200 && res.data?.profile) {
+        latest = res.data.profile
+        needResync = false
+        lostAccount = null
+        ok = true
+      } else if (res.status === 429) creationBlockedUntil = Date.now() + (res.retryAfterMs ?? 60_000)
+    } catch {
+      ok = false
+    }
+    pendingSync--
     settle()
     return ok
   }

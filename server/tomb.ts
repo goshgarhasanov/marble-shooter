@@ -33,9 +33,14 @@ export type TombLock = 'account_age' | 'progress'
  * cannot: it would be a free way to learn the day's ranked seed and hand it
  * to a main account. `readyAt` is when the age rule stops blocking.
  */
-export function tombEligibility(user: { created_at: Date | string; level_reached: number }, at: Date): { eligible: boolean; reason: TombLock | null; readyAt: string | null } {
+export function tombEligibility(
+  user: { created_at: Date | string; level_reached: number; adopted_level?: number | null },
+  at: Date,
+): { eligible: boolean; reason: TombLock | null; readyAt: string | null } {
   const readyAt = new Date(new Date(user.created_at).getTime() + TOMB_MIN_ACCOUNT_HOURS * 3_600_000)
-  if (user.level_reached - 1 < TOMB_MIN_CLEARS) return { eligible: false, reason: 'progress', readyAt: null }
+  // Only levels cleared on THIS server count: levels a new account adopted
+  // from its device's offline save (adopted_level) were never replayed.
+  if (user.level_reached - Math.max(1, user.adopted_level ?? 1) < TOMB_MIN_CLEARS) return { eligible: false, reason: 'progress', readyAt: null }
   if (readyAt.getTime() > at.getTime()) return { eligible: false, reason: 'account_age', readyAt: readyAt.toISOString() }
   return { eligible: true, reason: null, readyAt: null }
 }

@@ -186,6 +186,11 @@ type Dict = {
   newGuest: string
   newGuestConfirm: string
   newGuestLoseWarning: string
+  /** The session ended while this device holds the account's progress ({id}). */
+  sessionLost: string
+  keepLocal: string
+  /** Missions / daily reward roll over in {t}. */
+  newDayIn: string
   loggedIn: string
   // Daily missions and login calendar ({n} = target)
   missions: string
@@ -358,6 +363,9 @@ const STRINGS: Record<Locale, Dict> = {
     newGuest: 'Yeni misafir hesabı',
     newGuestConfirm: 'Tekrar dokun: bu cihaz yeni bir misafir hesabı açar. {id} hesabına kimliği ve koduyla dönebilirsin.',
     newGuestLoseWarning: 'Dikkat: {id} hesabının kodu yok, ona geri dönemezsin. Yine de geçmek için tekrar dokun.',
+    sessionLost: '{id} hesabından çıkış yapıldı. Her şeyi geri almak için oyuncu kimliği ve giriş koduyla gir ya da bu cihazdaki ilerlemeyle yeni bir hesapla devam et (bölümler 20\'ye kadar, yıldızlar ve biraz altın).',
+    keepLocal: 'Bu cihazdaki ilerlemeyle devam et',
+    newDayIn: 'Yeni gün: {t}',
     loggedIn: 'Giriş yapıldı: {id}',
     claimAll: 'HEPSİNİ AL',
     missions: 'GÖREVLER',
@@ -528,6 +536,9 @@ const STRINGS: Record<Locale, Dict> = {
     newGuest: 'Yeni qonaq hesabı',
     newGuestConfirm: 'Yenə toxun: bu cihaz yeni qonaq hesabı açır. {id} hesabına ID və kodu ilə qayıda bilərsən.',
     newGuestLoseWarning: 'Diqqət: {id} hesabının kodu yoxdur, ona qayıda bilməzsən. Yenə də keçmək üçün yenə toxun.',
+    sessionLost: '{id} hesabından çıxış edildi. Hər şeyi qaytarmaq üçün oyunçu ID-si və giriş kodu ilə daxil ol, ya da bu cihazdakı irəliləyişlə yeni hesabla davam et (20-ci səviyyəyədək, ulduzlar və bir az qızıl).',
+    keepLocal: 'Bu cihazdakı irəliləyişlə davam et',
+    newDayIn: 'Yeni gün: {t}',
     loggedIn: 'Daxil olundu: {id}',
     claimAll: 'HAMISINI AL',
     missions: 'TAPŞIRIQLAR',
@@ -698,6 +709,9 @@ const STRINGS: Record<Locale, Dict> = {
     newGuest: 'Новый гостевой аккаунт',
     newGuestConfirm: 'Нажмите ещё раз: на этом устройстве откроется новый гостевой аккаунт. В {id} можно вернуться по ID и коду.',
     newGuestLoseWarning: 'Внимание: у аккаунта {id} нет кода, вернуться в него будет нельзя. Нажмите ещё раз, чтобы всё равно перейти.',
+    sessionLost: 'Вы вышли из аккаунта {id}. Войдите по ID игрока и коду, чтобы вернуть всё, или продолжите с прогрессом этого устройства в новом аккаунте (уровни до 20, звёзды и немного монет).',
+    keepLocal: 'Продолжить с прогрессом устройства',
+    newDayIn: 'Новый день через {t}',
     loggedIn: 'Вход выполнен: {id}',
     claimAll: 'ЗАБРАТЬ ВСЁ',
     missions: 'ЗАДАНИЯ',
@@ -868,6 +882,9 @@ const STRINGS: Record<Locale, Dict> = {
     newGuest: 'Switch to a new guest',
     newGuestConfirm: 'Tap again: this device opens a new guest account. You can come back to {id} with its id and code.',
     newGuestLoseWarning: 'Careful: {id} has no login code, so you could never come back to it. Tap again to switch anyway.',
+    sessionLost: 'Signed out of {id}. Log in with its player id and login code to get everything back, or carry on with this device\'s progress in a new account (levels up to 20, stars and some coins).',
+    keepLocal: 'Keep this device\'s progress',
+    newDayIn: 'New day in {t}',
     loggedIn: 'Logged in: {id}',
     claimAll: 'CLAIM ALL',
     missions: 'MISSIONS',

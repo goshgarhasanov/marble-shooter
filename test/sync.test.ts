@@ -253,9 +253,10 @@ test('the account fills up with every kind of state, then issues a login code', 
 })
 
 test('second device: login replaces ALL local state, nothing of the guest leaks in', async () => {
-  // Device B: another cookie jar, a guest with its own progress...
+  // Device B: another cookie jar and an empty local save, then a guest with its own progress...
   jar = null
   net.setServerModeForTests(true)
+  profile.createProfile(profile.GUEST_NAME)
   net.boot()
   await net.idle()
   const guest = await serverMe()

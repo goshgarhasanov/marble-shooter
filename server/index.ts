@@ -55,13 +55,15 @@ const app = await buildApp(db, {
   tombSecret: env('TOMB_SECRET'),
 })
 
-// Housekeeping: expired sessions and stale tickets.
+// Housekeeping: expired sessions (sliding: unused for 180 days), stale
+// tickets, purchase answers kept for de-duplication.
 const sweep = async (): Promise<void> => {
   try {
     await db.query('DELETE FROM sessions WHERE expires_at < now()')
     await db.query(
-      "UPDATE runs SET status = 'abandoned' WHERE status IN ('open', 'verifying') AND started_at < now() - interval '2 hours'",
+      "UPDATE runs SET status = 'abandoned' WHERE status IN ('open', 'verifying') AND deferred_log IS NULL AND started_at < now() - interval '2 hours'",
     )
+    await db.query("DELETE FROM purchase_requests WHERE created_at < now() - interval '1 day'")
   } catch (err) {
     app.log.error(err, 'sweep failed')
   }
@@ -69,7 +71,9 @@ const sweep = async (): Promise<void> => {
 // A finish claims its ticket ('verifying') for the length of one replay. A
 // ticket still claimed at boot was cut off by a restart: give it back to
 // its player (or abandon it when they already opened another run).
+// A deferred run cut off in its background replay goes back to the queue.
 try {
+  await db.query("UPDATE runs SET status = 'deferred', deferred_claimed = NULL WHERE status = 'verifying' AND deferred_log IS NOT NULL")
   await db.query(
     `UPDATE runs r SET status = 'open' WHERE r.status = 'verifying'
        AND NOT EXISTS (SELECT 1 FROM runs o WHERE o.user_id = r.user_id AND o.status = 'open')`,

@@ -15,6 +15,8 @@ export interface ReplayJob {
   trace?: Uint8Array
   /** Tick cap (never above LOG_LIMITS.maxTicks). */
   maxTicks: number
+  /** Wall-clock limit for this job; the pool's default when absent (deferred runs get longer). */
+  timeoutMs?: number
 }
 
 export interface ReplayOk {

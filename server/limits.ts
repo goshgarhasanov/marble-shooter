@@ -79,3 +79,62 @@ export class Semaphore {
     return this.active + this.waiting.length
   }
 }
+
+/**
+ * Wider block of a client address: IPv4 per /24, IPv6 per /48 (a site).
+ * A second, larger budget on the block stops one network from rotating
+ * through its neighbours' addresses for fresh per-address buckets.
+ */
+export function blockKey(ip: string | undefined): string {
+  const key = ipKey(ip)
+  if (key.startsWith('ip6:')) return 'blk6:' + key.slice(4).split(':').slice(0, 3).join(':') + '::/48'
+  const v4 = /^ip:(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/.exec(key)
+  return v4 ? 'blk:' + v4[1] + '.0/24' : 'blk:' + key
+}
+
+/**
+ * Token buckets keyed by client: `capacity` tokens (the burst), refilled
+ * continuously at `perHour`. In memory: a restart refills everyone, which
+ * only ever errs on the generous side. Full buckets are dropped when the
+ * map grows, so memory stays bounded by the clients active in the last
+ * refill period.
+ */
+export class TokenBuckets {
+  private readonly buckets = new Map<string, { tokens: number; at: number }>()
+
+  constructor(
+    readonly capacity: number,
+    readonly perHour: number,
+    private readonly maxKeys = 50_000,
+  ) {}
+
+  private level(key: string, nowMs: number): number {
+    const b = this.buckets.get(key)
+    if (!b) return this.capacity
+    return Math.min(this.capacity, b.tokens + ((nowMs - b.at) * this.perHour) / 3_600_000)
+  }
+
+  /** Whether one token is available (nothing is taken). */
+  has(key: string, nowMs: number): boolean {
+    return this.level(key, nowMs) >= 1
+  }
+
+  /** Takes one token; false (and nothing taken) when the bucket is empty. */
+  take(key: string, nowMs: number): boolean {
+    const tokens = this.level(key, nowMs)
+    if (tokens < 1) return false
+    this.buckets.set(key, { tokens: tokens - 1, at: nowMs })
+    if (this.buckets.size > this.maxKeys) this.prune(nowMs)
+    return true
+  }
+
+  /** Seconds until the next token. */
+  retryAfter(key: string, nowMs: number): number {
+    const missing = 1 - this.level(key, nowMs)
+    return missing <= 0 ? 0 : Math.ceil((missing * 3600) / this.perHour)
+  }
+
+  private prune(nowMs: number): void {
+    for (const [key] of this.buckets) if (this.level(key, nowMs) >= this.capacity) this.buckets.delete(key)
+  }
+}
