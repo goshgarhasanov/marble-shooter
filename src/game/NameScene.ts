@@ -12,10 +12,10 @@ import { overlayDom } from './domOverlay'
 const INPUT_ID = 'ms-name-input'
 
 /**
- * Panel içeriğinin ölçeklenmemiş yükseklikleri. Panel bunların toplamından
- * kuruluyor: eskiden yükseklik ekran oranıydı ve KAYDET düğmesi panelin
- * alt kenarından TAŞIYORDU (bkz. ekran görüntüsü) — yarısı dışarıda,
- * çerçeveyle kesişen okunmaz bir düğme.
+ * Unscaled heights of the panel contents. The panel is built from their
+ * sum: the height used to be a screen fraction and the SAVE button
+ * OVERFLOWED the panel's bottom edge, half outside, an unreadable button
+ * cutting through the frame.
  */
 const BLOCK = {
   pad: 26,
@@ -24,22 +24,22 @@ const BLOCK = {
   input: 58,
   hint: 24,
   save: 60,
-  /** Öğeler arası boşluklar (sırayla başlık→alt yazı→giriş→ipucu→kaydet). */
+  /** Gaps between items (in order: title -> subtitle -> input -> hint -> save). */
   gaps: [12, 20, 8, 16],
 }
 
 /**
- * Ad belirleme ekranı. Profil ekranından açılır — oynamadan önce ad sormak
- * portalda sürtünme yarattığı için artık açılışta gösterilmiyor; oyuncu
- * doğrudan oynar, adını isterse sonradan koyar.
+ * Name screen (scene key `name`). Opened from the profile screen: asking
+ * for a name before playing added friction on portals, so it no longer
+ * shows at launch; the player plays right away and may set a name later.
  *
- * Her zaman `renameProfile` kullanılıyor, `createProfile` değil: misafir
- * oyuncunun o ana kadar biriktirdiği istatistikler ad koyarken silinmemeli.
+ * Always uses `renameProfile`, never `createProfile`: the stats a guest
+ * has gathered so far must not be wiped when they set a name. Online, the
+ * name also goes to the server (`PUT /api/me/name`, checked in server/names.ts).
  *
- * Metin girişi için gerçek bir HTML `<input>` kullanılıyor (Phaser DOM
- * elemanı): mobilde sistem klavyesini açan, kopyala-yapıştır ve dil
- * desteği olan tek makul yol. Canvas içine klavye çizmek bunların
- * hiçbirini vermezdi.
+ * Text input uses a real HTML `<input>` (a Phaser DOM element): the only
+ * sane way to get the mobile system keyboard, copy-paste and IME support.
+ * Drawing a keyboard on the canvas would give none of these.
  */
 export class NameScene extends Phaser.Scene {
   constructor() {
@@ -68,7 +68,7 @@ export class NameScene extends Phaser.Scene {
     )
     backBtn.container.setDepth(10)
 
-    // --- Kurbağa + panel tek blok, dikeyde ortalanmış ---
+    // --- Frog + panel as one block, centred vertically ---
     const frogH = 92 * l.ui
     const areaTop = l.h * 0.06
     const areaBottom = backBtn.container.y - 46 * l.ui
@@ -86,13 +86,13 @@ export class NameScene extends Phaser.Scene {
     panelTexture(this, key, panelW, panelH, PALETTE.goldInt, { radius: 22 })
     const panel = this.add.image(cx, panelCy, key).setDepth(5)
 
-    // Karşılama kurbağası; panelin üstüne oturuyor.
+    // Welcome frog; sits on top of the panel.
     const frog = this.add
       .image(cx, blockTop + frogH / 2, TEX.frog)
       .setDisplaySize(84 * l.ui, 84 * l.ui)
       .setDepth(10)
 
-    // İçerik yukarıdan aşağı bir imleçle diziliyor — hiçbir öğe panelden taşmaz.
+    // Contents are laid out top-down with a cursor, so no item overflows the panel.
     let y = panelCy - panelH / 2 + BLOCK.pad * u
 
     const title = this.add
@@ -115,7 +115,7 @@ export class NameScene extends Phaser.Scene {
       .text(cx, y + (BLOCK.sub * u) / 2, t('enterName'), {
         fontFamily: FONT,
         fontSize: `${Math.round(18 * u)}px`,
-        // Eski `dim` gri koyu panelde zar zor seçiliyordu.
+        // The old `dim` grey was barely visible on the dark panel.
         color: PALETTE.muted,
         align: 'center',
         wordWrap: { width: panelW - 60 * u },
@@ -163,9 +163,9 @@ export class NameScene extends Phaser.Scene {
     )
     saveBtn.container.setDepth(10)
 
-    // Yazmaya başlayınca uyarı kalksın; hata mesajı ekranda takılı kalmasın.
+    // Typing clears the warning, so an error message does not get stuck on screen.
     input.addEventListener('input', () => hint.setText(''))
-    // Enter ile de gönderilsin.
+    // Submit with Enter too.
     input.addEventListener('keydown', (e) => {
       if ((e as KeyboardEvent).key === 'Enter') submit()
     })
@@ -202,8 +202,8 @@ export class NameScene extends Phaser.Scene {
     const dom = overlayDom(this, html, x, y)
     const input = dom.getChildByID(INPUT_ID) as HTMLInputElement
 
-    // Masaüstünde imleç hazır olsun; mobilde otomatik odak klavyeyi
-    // beklenmedik anda açabildiği için zorlamıyoruz.
+    // On desktop have the caret ready; on mobile autofocus may pop the
+    // keyboard at an unexpected moment, so it is not forced.
     if (!this.sys.game.device.os.android && !this.sys.game.device.os.iOS) {
       this.time.delayedCall(120, () => input.focus())
     }

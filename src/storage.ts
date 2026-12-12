@@ -1,32 +1,34 @@
 /**
- * localStorage sarmalayıcısı.
+ * localStorage wrapper. EVERY persistent key goes through here (tested in
+ * test/storage.test.ts); never touch `localStorage` directly.
  *
- * Oyun portallarda FARKLI ORIGIN'Lİ bir iframe içinde servis ediliyor.
- * Safari'nin izleme korumasında, "site verilerini engelle" ayarında ve gizli
- * sekmede localStorage'a erişmek SecurityError fırlatır. Çıplak bir getItem
- * çağrısı — ki açılışta dil okunurken tam olarak bu oluyordu — oyunu komple
- * siyah ekrana düşürür. Poki bu korumayı açıkça şart koşuyor.
+ * Portals serve the game in a CROSS-ORIGIN iframe. Under Safari's tracking
+ * protection, with "block site data" and in private tabs, touching
+ * localStorage throws SecurityError. One bare getItem call (exactly what
+ * happened when the language was read at boot) drops the whole game to a
+ * black screen. Poki explicitly requires this protection.
  *
- * Erişim yoksa bellek içi yedeğe düşülür: oyun tam oynanır kalır, sadece sekme
- * kapanınca ayarlar ve profil kaybolur.
+ * Without access we fall back to an in-memory copy: the game stays fully
+ * playable, settings and profile are just lost when the tab closes. The
+ * cloud save (src/platform/cloudSync.ts) reads and writes the same keys.
  */
 
-/** Bu oturumda yazdıklarımız. Her zaman en güncel kopya burasıdır. */
+/** What we wrote this session. Always the most recent copy. */
 const memory = new Map<string, string>()
 
-/** null = erişim yok. undefined = henüz denenmedi. */
+/** null = no access. undefined = not tried yet. */
 let backend: Storage | null | undefined
 
 function store(): Storage | null {
   if (backend !== undefined) return backend
 
   try {
-    // `window` değil `globalThis`: oyun bir web worker'da veya test koşucusunda
-    // çalıştığında `window` tanımsız olur ve buradaki ReferenceError sessizce
-    // kalıcılığı komple kapatırdı. Tarayıcıda ikisi zaten aynı nesne.
+    // `globalThis`, not `window`: when the game runs in a web worker or a test
+    // runner `window` is undefined, and the ReferenceError here would silently
+    // switch persistence off entirely. In the browser both are the same object.
     const s = globalThis.localStorage
-    // Varlık kontrolü yetmez: Safari gizli sekmede okumaya izin verip yazma
-    // kotasını 0 yaptığı için hata ancak ilk setItem'da ortaya çıkıyordu.
+    // An existence check is not enough: Safari's private tab allows reads but
+    // sets the write quota to 0, so the error only showed on the first setItem.
     const probe = '__ms_probe__'
     s.setItem(probe, '1')
     s.removeItem(probe)
@@ -38,6 +40,7 @@ function store(): Storage | null {
   return backend
 }
 
+/** Reads a key (memory copy first). Never throws. */
 export function getItem(key: string): string | null {
   const cached = memory.get(key)
   if (cached !== undefined) return cached
@@ -49,31 +52,33 @@ export function getItem(key: string): string | null {
   }
 }
 
+/** Writes a key to memory and, when possible, to localStorage. Never throws. */
 export function setItem(key: string, value: string): void {
   memory.set(key, value)
 
   try {
     store()?.setItem(key, value)
   } catch {
-    // Kota doldu veya erişim ortada iptal edildi. Bellekteki kopya yeterli.
+    // Quota full or access revoked mid-session. The memory copy is enough.
   }
 }
 
+/** Removes a key. Never throws. */
 export function removeItem(key: string): void {
   memory.delete(key)
 
   try {
     store()?.removeItem(key)
   } catch {
-    // Yok sayılır: silinmesi gereken şey zaten okunamıyor.
+    // Ignored: what should be deleted cannot be read anyway.
   }
 }
 
 /**
- * Kalıcılık gerçekten çalışıyor mu?
+ * Does persistence really work?
  *
- * Şu an hiçbir ekran sormuyor; "ilerlemen kaydedilmeyecek" uyarısını
- * göstermek isteyen ekran için duruyor.
+ * No screen asks today; kept for a screen that wants to warn "your progress
+ * will not be saved".
  */
 export function isPersistent(): boolean {
   return store() !== null

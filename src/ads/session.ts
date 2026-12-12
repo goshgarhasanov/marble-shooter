@@ -1,29 +1,29 @@
 import type { AdProvider } from './AdProvider'
 
 /**
- * `gameplayStart` / `gameplayStop` ikilisini tek yerden yönetir.
+ * Manages the `gameplayStart` / `gameplayStop` pair in one place.
  *
- * Portal SDK'ları bu iki olayın SIRAYLA gelmesini şart koşuyor: art arda iki
- * start ya da iki stop göndermek Poki QA'sinde doğrudan reddedilme sebebi.
- * Her sahnenin bunu kendi başına doğru yapmasını ummak yerine bayrak burada
- * duruyor — çift çağrı sessizce yutuluyor.
+ * Portal SDKs require the two events to ALTERNATE: sending two starts or
+ * two stops in a row is a direct rejection reason in Poki QA. Instead of
+ * hoping every scene gets it right on its own, the flag lives here and a
+ * duplicate call is silently swallowed (test/ads.test.ts).
  *
- * Ayrıca reklam gösterirken oyunun durduğunu portala bildirmek için de aynı
- * kanal kullanılır: reklam öncesi stop, reklam sonrası start.
+ * The same channel also tells the portal the game is stopped while an ad
+ * shows: stop before the ad, start after it.
  */
 export class GameplaySession {
   private active = false
 
   constructor(private readonly ads: AdProvider) {}
 
-  /** Oyuncunun ilk gerçek girdisinde çağrılır — sahne açılışında DEĞİL. */
+  /** Called on the player's first real input, NOT when the scene opens. */
   start(): void {
     if (this.active) return
     this.active = true
     this.ads.gameplayStart()
   }
 
-  /** Menü, bölüm sonu, duraklat, reklam — oynanışın kesildiği her an. */
+  /** Menu, level end, pause, ad: every moment gameplay is interrupted. */
   stop(): void {
     if (!this.active) return
     this.active = false

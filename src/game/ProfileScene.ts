@@ -1,3 +1,8 @@
+/**
+ * Profile screen (scene key `profile`): avatar, name, join date, the stats
+ * grid, and buttons to rename (NameScene), open the account screen
+ * (online), reset stats (two-step) and go back.
+ */
 import Phaser from 'phaser'
 import { getLocale, t } from '../i18n'
 import { formatPlayTime, getProfile, resetStats } from '../profile'
@@ -9,11 +14,11 @@ import { gildTitle, tombBackdrop } from './tombUi'
 import { equippedShooterKey } from './characters/equipped'
 import { tc } from '../i18n/clips'
 
-/** Bir istatistik satırının ölçeklenmemiş yüksekliği. */
+/** Unscaled height of one stats row. */
 const STAT_ROW = 42
 const PANEL_PAD = 24
 
-/** Sayacı olan istatistik satırı: değer sayıyla dolduğu için ham sayı tutulur. */
+/** A stats row with a counter: the raw number is kept because the value counts up. */
 interface StatRow {
   label: string
   value: number
@@ -22,7 +27,7 @@ interface StatRow {
 }
 
 export class ProfileScene extends Phaser.Scene {
-  /** Sıfırlama iki adımlı: yanlışlıkla istatistik silinmesin. */
+  /** Reset is two-step, so stats are not deleted by accident. */
   private confirmingReset = false
 
   constructor() {
@@ -42,7 +47,7 @@ export class ProfileScene extends Phaser.Scene {
     const s = profile.stats
     const locale = getLocale()
     const num = (v: number): string => v.toLocaleString(locale)
-    /** Hiç kaydı olmayan istatistik: sıfır yerine kısa çizgi, ama SÖNÜK. */
+    /** A stat with no record: a short dash instead of zero, but DIM. */
     const times = (v: number): string => (v > 0 ? `x${v}` : '—')
 
     const cx = l.w / 2
@@ -66,13 +71,13 @@ export class ProfileScene extends Phaser.Scene {
       },
     ]
 
-    // Dar ekranda tek sütun, geniş ekranda iki sütun.
+    // One column on narrow screens, two on wide ones.
     const cols = l.isPortrait || l.w < 620 ? 1 : 2
     const perCol = Math.ceil(rows.length / cols)
 
-    // --- Başlık öbeği + panel TEK BLOK olarak ortalanıyor ---
-    // Panel yüksekliği satır sayısından türetiliyor: sabit oran, dikey
-    // telefonda panelin altında kocaman ölü boşluk bırakıyordu.
+    // --- Title group + panel are centred as ONE BLOCK ---
+    // The panel height comes from the row count: a fixed fraction left a huge
+    // dead gap under the panel on a portrait phone.
     const headerH = 86 * l.ui
     const gap = 26 * l.ui
     const areaTop = l.h * 0.05
@@ -91,7 +96,7 @@ export class ProfileScene extends Phaser.Scene {
 
     const header = this.buildHeader(profile, locale, cx, blockTop + headerH / 2, panelW, l.ui)
 
-    // --- İstatistik ızgarası ---
+    // --- Stats grid ---
     const colW = (panelW - 56 * u) / cols
     const startX = cx - panelW / 2 + 28 * u
     const startY = panelCy - panelH / 2 + PANEL_PAD * u
@@ -120,17 +125,17 @@ export class ProfileScene extends Phaser.Scene {
           fontFamily: FONT,
           fontSize: `${Math.round((row.highlight ? 22 : 19) * u)}px`,
           fontStyle: 'bold',
-          // Sıfır değer altın vurgu almasın: "en uzun kombo yok" bir başarı
-          // değil, boş bir kutu.
+          // A zero value gets no gold accent: "no longest combo" is not an
+          // achievement, it is an empty box.
           color: row.highlight && row.value > 0 ? PALETTE.gold : PALETTE.text,
         })
         .setOrigin(1, 0.5)
       cell.add(value)
 
-      // Sayılar 0'dan hedefe dolar — istatistik "kazanılmış" hissettirsin.
+      // Numbers count up from 0 to the target, so stats feel "earned".
       countUp(this, value, row.value, row.format, { delay: 320 + i * 45, duration: 780 })
 
-      // İnce ayırıcı; eski 0.07 alfa koyu panelde görünmüyordu.
+      // Thin separator; the old 0.07 alpha was invisible on the dark panel.
       if (line < perCol - 1) {
         cell.add(
           this.add.rectangle(colW / 2 - 12 * u, STAT_ROW * u * 0.5, colW - 24 * u, 1, 0xffffff, 0.13),
@@ -147,7 +152,7 @@ export class ProfileScene extends Phaser.Scene {
     onResize(this, () => this.scene.restart())
   }
 
-  /** Avatar + ad + katılım tarihi. */
+  /** Avatar + name + join date. */
   private buildHeader(
     profile: ReturnType<typeof getProfile>,
     locale: string,
@@ -255,7 +260,7 @@ export class ProfileScene extends Phaser.Scene {
     return parts
   }
 
-  /** Alt sıra: ad değiştir · sıfırla · geri. */
+  /** Bottom row: rename . reset . back. */
   private buildButtons(
     l: ReturnType<typeof layoutOf>,
     cx: number,
@@ -289,7 +294,7 @@ export class ProfileScene extends Phaser.Scene {
         if (!this.confirmingReset) {
           this.confirmingReset = true
           resetBtn.setLabel(t('confirm'))
-          // Onay penceresi kapanırsa kazara silme riski kalmasın.
+          // If the confirmation closes, no accidental deletion risk remains.
           this.time.delayedCall(3000, () => {
             if (!this.scene.isActive()) return
             this.confirmingReset = false
@@ -314,7 +319,7 @@ export class ProfileScene extends Phaser.Scene {
       { fontSize: Math.round(16 * l.ui), accent: PALETTE.borderInt },
     )
 
-    // Derinlik 10: süzülen mermerler (derinlik 1) düğmelerin üstüne çiziliyordu.
+    // Depth 10: the drifting marbles (depth 1) were drawn over the buttons.
     resetBtn.container.setVisible(canReset)
     if (!canReset) resetBtn.setEnabled(false)
     return [rename.container, resetBtn.container, back.container].map((c) => c.setDepth(10))

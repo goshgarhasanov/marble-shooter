@@ -1,21 +1,22 @@
 import { getSettings } from '../settings'
 /**
- * Anons sesi: "Double!", "Triple!", "Combo!" — tür klasiği.
+ * Announcer: "Double!", "Triple!", "Combo!", a genre classic.
  *
- * Tarayıcının kendi konuşma sentezini (speechSynthesis) kullanıyor, yani
- * ses dosyası yok ve boyut bütçesine katkısı sıfır. Perde düşürülüp hız
- * hafif artırılarak "spiker" karakterine yaklaştırılıyor.
+ * Uses the browser's own speech synthesis (speechSynthesis), so no audio
+ * file and zero size cost. Pitch lowered and rate slightly raised to get
+ * closer to an "announcer" character.
  *
- * Anonslar bilerek İngilizce: tür konvansiyonu bu ve her dil için düzgün
- * TTS sesi bulunacağının garantisi yok. Konuşma sentezi desteklenmiyorsa
- * sessizce devre dışı kalır — oyun etkilenmez.
+ * Callouts are deliberately English: it is the genre convention, and there
+ * is no guarantee of a decent TTS voice for every language. Without speech
+ * synthesis it silently disables itself; the game is unaffected.
  *
- * METİN İngilizce kalıyor, SES SEÇİMİ akıllı: `lang` eskiden sabit 'en-US'
- * idi ve yalnızca Rusça sesi kurulu bir cihazda tarayıcı hiç konuşmuyordu
- * (eşleşen ses yok → sessizlik). Artık önce İngilizce ses, sonra oyuncunun
- * dili, sonra cihazın varsayılanı deneniyor; `lang` de seçilen sesten
- * türetiliyor. Hiçbir ses bulunamazsa dil hiç belirtilmiyor ve karar
- * tarayıcıya kalıyor — konuşamıyorsa sessizce geçer, oyun etkilenmez.
+ * The TEXT stays English, the VOICE CHOICE is smart: `lang` used to be a
+ * fixed 'en-US', and on a device with only a Russian voice installed the
+ * browser did not speak at all (no matching voice -> silence). Now an
+ * English voice is tried first, then the player's language, then the
+ * device default; `lang` is derived from the chosen voice. If no voice is
+ * found no language is set and the browser decides; if it cannot speak it
+ * passes silently.
  */
 
 import { getLocale } from '../i18n'
@@ -31,7 +32,7 @@ const BIG = ['Incredible', 'Unbelievable', 'Legendary']
 
 export class Voice {
   private preferred: SpeechSynthesisVoice | null = null
-  /** Seçimin hangi dil için yapıldığı — dil değişince yeniden seçilir. */
+  /** Which language the choice was made for; re-chosen when the language changes. */
   private pickedFor = ''
   private lastSpokenAt = 0
 
@@ -41,7 +42,7 @@ export class Voice {
     this.supported = typeof window !== 'undefined' && 'speechSynthesis' in window
     if (!this.supported) return
 
-    // Ses listesi çoğu tarayıcıda asenkron dolar; ilk denemede boş gelebilir.
+    // The voice list fills asynchronously in most browsers; it may be empty at first.
     this.pick()
     window.speechSynthesis.addEventListener('voiceschanged', () => {
       this.pickedFor = ''
@@ -50,13 +51,13 @@ export class Voice {
   }
 
   /**
-   * Ses seçimi, tercih sırasıyla:
-   *   1. derin/erkek adlı İngilizce ses — spiker karakterine en yakını
-   *   2. herhangi bir İngilizce ses — metin İngilizce, doğal eşleşme
-   *   3. oyuncunun kendi dilindeki ses — İngilizce yoksa aksanlı ama DUYULUR
-   *   4. cihazın varsayılanı / listedeki ilk ses
+   * Voice choice, in order of preference:
+   *   1. an English voice with a deep/male name: closest to an announcer
+   *   2. any English voice: the text is English, a natural match
+   *   3. a voice in the player's own language: accented but AUDIBLE
+   *   4. the device default / the first in the list
    *
-   * Hiçbiri yoksa null döner ve `say` sessizce vazgeçer.
+   * If none exists it returns null and `say` silently gives up.
    */
   private pick(): SpeechSynthesisVoice | null {
     const locale = getLocale()
@@ -64,8 +65,8 @@ export class Voice {
     if (!this.supported) return null
 
     const voices = window.speechSynthesis.getVoices()
-    // Liste henüz dolmadıysa seçimi ÖNBELLEKLEME: 'voiceschanged' gelince
-    // ya da bir sonraki anonsta yeniden denensin.
+    // If the list has not filled yet, do NOT cache the choice: try again on
+    // 'voiceschanged' or at the next callout.
     if (voices.length === 0) return null
 
     const english = voices.filter((v) => v.lang.toLowerCase().startsWith('en'))
@@ -83,7 +84,7 @@ export class Voice {
     return this.preferred
   }
 
-  /** Combo seviyesine göre anons. combo < 2 ise sessiz kalır. */
+  /** Callout by combo level. Silent when combo < 2. */
   callout(combo: number, removed: number): string | null {
     if (combo >= 6) return BIG[Math.min(combo - 6, BIG.length - 1)]
     if (combo >= 2) return CALLOUTS[combo] ?? 'Combo'
@@ -94,7 +95,7 @@ export class Voice {
   say(text: string, volume: number): void {
     if (!this.supported || volume <= 0 || getSettings().sfxOff || getSettings().muted) return
 
-    // Üst üste binmeyi engelle: hızlı zincirlemede son anons kazanır.
+    // Prevent overlap: in fast chain reactions the last callout wins.
     const now = performance.now()
     if (now - this.lastSpokenAt < 260) window.speechSynthesis.cancel()
     this.lastSpokenAt = now
@@ -103,14 +104,14 @@ export class Voice {
     const utterance = new SpeechSynthesisUtterance(text)
     if (voice) {
       utterance.voice = voice
-      // `lang` seçilen sesten geliyor; ikisi çelişirse bazı tarayıcılar
-      // konuşmayı tamamen iptal ediyor.
+      // `lang` comes from the chosen voice; when the two disagree some
+      // browsers cancel the utterance entirely.
       utterance.lang = voice.lang
     }
-    // Liste boşsa `lang`'a HİÇ dokunulmuyor. Bazı gömülü tarayıcılar
-    // `getVoices()` için boş dizi döndürüp yine de konuşuyor; sabit 'en-US'
-    // yazmak tam da o cihazlarda anonsu susturuyordu. Karar tarayıcıya
-    // bırakılıyor: konuşabiliyorsa konuşur, konuşamıyorsa sessizce geçer.
+    // With an empty list `lang` is NOT touched at all. Some embedded browsers
+    // return an empty array from `getVoices()` and still speak; writing a
+    // fixed 'en-US' silenced the callout on exactly those devices. The
+    // browser decides: if it can speak it does, otherwise it passes silently.
     utterance.pitch = 0.45
     utterance.rate = 1.05
     utterance.volume = Math.min(volume, 1)

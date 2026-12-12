@@ -4,17 +4,18 @@ import * as profile from '../src/profile'
 import * as wallet from '../src/wallet'
 
 /**
- * Cüzdan oyunun tek "kaybedilebilir" değeri: bakiyeyi eksiye düşüren veya
- * yetersiz bakiyede ürün veren bir hata, oyuncunun kazandığını çalar. Bu
- * yüzden harcama tek adımda ve yetersizken HİÇ dokunmadan reddediliyor.
+ * The wallet is the game's only "losable" value: a bug that drives the
+ * balance negative or hands out an item on an insufficient balance steals
+ * what the player earned. So spending is one step and is refused WITHOUT
+ * touching anything when short.
  *
- * Cüzdan profilde saklandığı için her test profili sıfırdan kurarak başlar.
+ * The wallet is stored in the profile, so each test starts by rebuilding it.
  */
 
 /**
- * Cüzdanı sıfırlar. Modül kopyasını tazelemek yerine profili yeniden
- * kurmak zorundayız: `wallet` kendi `profile` örneğine bağlı, sorgu dizeli
- * bir import ikisini AYRI modül grafiklerine bölerdi.
+ * Resets the wallet. We must rebuild the profile instead of refreshing the
+ * module copy: `wallet` is bound to its own `profile` instance, and a
+ * query-string import would split the two into SEPARATE module graphs.
  */
 function freshWallet(): void {
   profile.createProfile('Tester')
@@ -37,8 +38,8 @@ test('negatif ve NaN girdiler bakiyeyi bozmaz', () => {
   freshWallet()
   wallet.addCoins(50)
 
-  // Ödül hesapları bölme/çarpma içeriyor; tek bir NaN bakiyeyi kalıcı olarak
-  // "NaN" yapar ve oyuncu bir daha hiçbir şey satın alamaz.
+  // Reward maths involves division/multiplication; a single NaN makes the
+  // balance "NaN" for good and the player can never buy anything again.
   assert.equal(wallet.addCoins(Number.NaN), 50)
   assert.equal(wallet.addCoins(-100), 50)
   assert.equal(wallet.coins(), 50)
@@ -63,7 +64,7 @@ test('abonelik her değişimde bildirir, iptal sonrası susar', () => {
 
   wallet.addCoins(60)
   wallet.spendCoins(40)
-  wallet.spendCoins(1000) // reddedilir: bildirim çıkmamalı
+  wallet.spendCoins(1000) // refused: no notification must fire
   assert.deepEqual(seen, [60, 20])
 
   off()

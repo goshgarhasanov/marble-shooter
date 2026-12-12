@@ -5,6 +5,12 @@
  */
 import type { PowerId } from './types'
 
+/**
+ * Changing any value here changes replays: bump `SIM_VERSION` and
+ * regenerate the goldens (docs/DEVELOPING.md). Server bounds that depend on
+ * a power (`MAX_POPS_PER_CAST`, `EXTRA_MARBLES_PER_CAST`) live below and are
+ * read by server/validate.ts.
+ */
 export const TUNING = {
   /** Meter units per popped marble: 2 = +1 pop (the meter counts halves). */
   halfPerPop: 2,

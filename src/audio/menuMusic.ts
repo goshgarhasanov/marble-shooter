@@ -22,6 +22,7 @@
  */
 import { impulseBuffer } from './master'
 
+/** Tempo and loop shape of the title theme (24 bars at 76 BPM, ~76 s). */
 export const BPM = 76
 export const STEPS_PER_BAR = 16
 export const BARS = 24
@@ -33,6 +34,7 @@ export const SCALE = [0, 1, 4, 5, 7, 8, 11]
 /** D3 */
 export const ROOT = 50
 
+/** Scale degree (double harmonic scale on D, may be negative or above one octave) to MIDI note. */
 export function degreeToMidi(degree: number): number {
   const oct = Math.floor(degree / SCALE.length)
   const i = ((degree % SCALE.length) + SCALE.length) % SCALE.length
@@ -63,6 +65,7 @@ const iv = [3, 5, 7] // G Bb D
 const bVI = [5, 7, 8] // Bb D Eb (sus colour)
 const VII = [6, 8, 10] // C# Eb F#... tense leading chord
 
+/** The six 4-bar sections of the theme and which parts play in each. */
 export const SECTIONS: Section[] = [
   { name: 'rise', drone: 1, choir: 0.6, ney: true, oud: 0, drums: 0, horns: false, bigDrum: false, chords: [I, I, bII, I] },
   { name: 'procession', drone: 1, choir: 0.5, ney: false, oud: 1, drums: 1, horns: false, bigDrum: true, chords: [I, bII, iv, I] },
@@ -72,6 +75,7 @@ export const SECTIONS: Section[] = [
   { name: 'descent', drone: 1, choir: 0.7, ney: true, oud: 0, drums: 0.5, horns: false, bigDrum: true, chords: [bII, I, bII, I] },
 ]
 
+/** One arranged note (pure data; `MenuMusic` only plays them). */
 export interface Note {
   /** Step within the section (0..63). */
   step: number
@@ -165,6 +169,7 @@ export function oudFor(loop: number, bar: number, chordRoot: number): Note[] {
 const LOOKAHEAD = 0.3
 const TICK_MS = 40
 
+/** Plays the arranged title theme on an AudioEngine with a lookahead scheduler. */
 export class MenuMusic {
   private readonly out: GainNode
   private readonly dry: GainNode

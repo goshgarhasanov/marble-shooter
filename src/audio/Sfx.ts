@@ -1,8 +1,8 @@
 import { AudioEngine, envelope } from './AudioEngine'
 
 /**
- * Prosedürel ses efektleri. Her ses birkaç osilatör ve gürültü katmanından
- * kuruluyor — dosya yok, hepsi anlık sentez.
+ * Procedural sound effects. Each sound is built from a few oscillators and
+ * noise layers: no files, all synthesised on the fly.
  */
 export class Sfx {
   constructor(private readonly engine: AudioEngine) {}
@@ -11,7 +11,7 @@ export class Sfx {
     return this.engine.ctx
   }
 
-  /** Tek osilatör + zarf. `to` verilirse frekans kayar (pitch sweep). */
+  /** One oscillator + envelope. With `to` the frequency glides (pitch sweep). */
   private tone(
     type: OscillatorType,
     from: number,
@@ -32,7 +32,7 @@ export class Sfx {
     osc.stop(t + dur + 0.05)
   }
 
-  /** Filtrelenmiş gürültü patlaması — vurmalı ve "tık" karakteri verir. */
+  /** Filtered noise burst: gives percussion and "click" character. */
   private noise(
     t: number,
     dur: number,
@@ -108,7 +108,7 @@ export class Sfx {
     car.stop(t + dur + 0.05)
   }
 
-  /** Atış: hava basıncı + düşen ıslık. */
+  /** Shot: an air puff plus a falling whistle. */
   shoot(): void {
     const t = this.engine.now
     const j = this.jitter(40)
@@ -117,7 +117,7 @@ export class Sfx {
     this.noise(t, 0.06, 0.12, { type: 'highpass', from: 1400 })
   }
 
-  /** Topun zincire çarpması: sert cam "tok" sesi. */
+  /** A marble hitting the chain: a hard glass "tock". */
   impact(): void {
     const t = this.engine.now
     const j = this.jitter(60)
@@ -128,12 +128,12 @@ export class Sfx {
   }
 
   /**
-   * Patlama. Combo yükseldikçe ton yükselir — oyuncu zincirlemeyi
-   * bakmadan, sadece duyarak anlar. Bu, tür için kritik geri bildirim.
+   * Explosion. The pitch rises with the combo: the player hears a chain
+   * reaction without watching. This is critical feedback for the genre.
    */
   match(combo: number, ballCount: number): void {
     const t = this.engine.now
-    const step = Math.min(combo - 1, 10) * 2 // her combo 2 yarım ses yukarı
+    const step = Math.min(combo - 1, 10) * 2 // each combo step is 2 semitones higher
     const base = 523.25 * Math.pow(2, step / 12) * this.jitter(30)
     const pan = (Math.random() - 0.5) * 0.5
 
@@ -145,22 +145,22 @@ export class Sfx {
     this.tone('triangle', base * 2 * this.jitter(8), base * 2, t + 0.02, 0.3, 0.05)
     if (combo >= 2) this.engine.duck(0.55, 0.012, 0.45)
 
-    // Alt vuruş: patlamaya ağırlık verir.
+    // Low thump: gives the explosion weight.
     this.tone('sine', 110, 46, t, 0.2, 0.34)
 
-    // Cam kırılması: top sayısıyla birlikte uzar.
+    // Glass shatter: lengthens with the marble count.
     const shatter = 0.16 + Math.min(ballCount, 8) * 0.03
     this.noise(t, shatter, 0.2, { type: 'bandpass', from: 5200, to: 700, q: 0.9 })
   }
 
-  /** Top takası: iki kısa blip. */
+  /** Marble swap: two short blips. */
   swap(): void {
     const t = this.engine.now
     this.tone('triangle', 520, 520, t, 0.05, 0.13)
     this.tone('triangle', 760, 760, t + 0.06, 0.06, 0.13)
   }
 
-  /** Tehlike bölgesine girildi: alçak uyarı nabzı. */
+  /** Entered the danger zone: a low warning pulse. */
   danger(): void {
     const t = this.engine.now
     this.tone('sawtooth', 150, 96, t, 0.5, 0.16)
@@ -178,7 +178,7 @@ export class Sfx {
   win(): void {
     const t = this.engine.now
     this.engine.duck(0.4, 0.02, 1.2)
-    // Yükselen majör arpej.
+    // Rising major arpeggio.
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5]
     notes.forEach((f, i) => {
       const pan = (i / (notes.length - 1) - 0.5) * 0.8
@@ -196,7 +196,7 @@ export class Sfx {
     this.tone('triangle', f * 1.5, f * 1.5, t + 0.05, 0.14, 0.06)
   }
 
-  /** Menü/ayar düğmeleri. */
+  /** Menu/settings buttons. */
   uiClick(): void {
     const t = this.engine.now
     const j = this.jitter(50)
@@ -208,7 +208,7 @@ export class Sfx {
     this.tone('sine', 1100, 1100, this.engine.now, 0.04, 0.05)
   }
 
-  /** Anons öncesi çalan kısa yükseliş — sesli callout'a güç katar. */
+  /** Short riser before a callout: gives the voice line punch. */
   stinger(combo: number): void {
     const t = this.engine.now
     this.engine.duck(0.5, 0.015, 0.6)

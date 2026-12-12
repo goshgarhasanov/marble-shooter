@@ -3,35 +3,39 @@ import { getSettings } from '../settings'
 import { RS } from './dpr'
 
 /**
- * Ekran boyutundan türetilen yerleşim. Sabit 960x640 tasarıma göre
- * ölçeklenmiyor — gerçek görüntü alanına göre YENİDEN kuruluyor.
+ * Layout derived from the screen size. It is NOT scaled from a fixed
+ * 960x640 design; it is REBUILT from the real viewport.
  *
- * Bu fark önemli: sabit tasarımı ortalayıp kenarlara siyah bant koymak
- * (Scale.FIT) telefonda oyunu ekranın ortasında küçücük bırakıyordu.
- * Burada sarmalın kendisi ekranın en-boy oranına göre şekil alıyor.
+ * The difference matters: centring a fixed design with black bars
+ * (Scale.FIT) left the game tiny in the middle of a phone screen. Here the
+ * play area takes its shape from the screen's aspect ratio.
+ *
+ * Units: px in device pixels of the canvas (CSS px x RS, see dpr.ts) unless
+ * a field says CSS px. The simulation's board is canonical; simView.ts fits
+ * it into `Layout`'s play area.
  */
 export interface Layout {
   w: number
   h: number
   isPortrait: boolean
   /**
-   * Yazı ve düğme ölçeği (küçük ekranda okunabilirliği korur).
-   * Oyuncunun metin boyutu tercihi (`settings.textScale`) buna ÇARPAN olarak
-   * giriyor — yani tek bir sayıyı büyütmek tüm arayüzü büyütüyor.
+   * Text and button scale (keeps small screens readable).
+   * The player's text size preference (`settings.textScale`) enters as a
+   * MULTIPLIER, so raising one number enlarges the whole UI.
    */
   ui: number
-  /** Oyun dünyası ölçeği — top boyutu ve hızlar bununla çarpılır. */
+  /** Game world scale: marble size and speeds are multiplied by it. */
   scale: number
   hudTop: number
   hudBottom: number
   /**
-   * Sistem çubuklarının (çentik, ana ekran göstergesi, yuvarlak köşe) yediği
-   * kenar payları — `env(safe-area-inset-*)` değerleri, CSS pikseli.
+   * Insets eaten by system bars (notch, home indicator, rounded corners):
+   * the `env(safe-area-inset-*)` values, in CSS px.
    *
-   * Oyun alanı bunları zaten hesaba katıyor. HUD öğelerini ekranın MUTLAK
-   * kenarına yerleştiren kod (`Hud.ts`) bu payları kendi konumlarına eklemeli:
-   * çentikli telefonda ses/☰ düğmeleri ve tehlike şeridi sistem çubuğunun
-   * altında kalıyor.
+   * The play area already accounts for them. Code that places HUD items at
+   * the ABSOLUTE screen edge (`Hud.ts`) must add these insets to its own
+   * positions: on a notched phone the sound/menu buttons and the danger strip
+   * end up under the system bar otherwise.
    */
   safeTop: number
   safeBottom: number
@@ -51,10 +55,10 @@ export interface Layout {
   shooter: { x: number; y: number }
 }
 
-/** Tasarımın referans sarmal yarıçapı; `scale` buna göre hesaplanır. */
+/** The design's reference spiral radius; `scale` is computed against it. */
 const REFERENCE_OUTER = 244
 
-/** Güvenli alan payları (CSS pikseli). */
+/** Safe-area insets (CSS px). */
 export interface SafeInsets {
   top: number
   bottom: number
@@ -65,13 +69,12 @@ export interface SafeInsets {
 const NO_INSETS: SafeInsets = { top: 0, bottom: 0, left: 0, right: 0 }
 
 /**
- * `env(safe-area-inset-*)` değerlerini okur.
+ * Reads the `env(safe-area-inset-*)` values.
  *
- * Doğrudan `--safe-top` özel değişkenini okumak İŞE YARAMAZ: özel değişkenin
- * hesaplanmış değeri `env(...)` ifadesinin kendisi olarak döner, sayı olarak
- * değil. Bu yüzden index.html'de değişkenleri DOLGU (padding) olarak kullanan
- * görünmez bir ölçüm kutusu duruyor — dolgunun hesaplanmış değeri her zaman
- * çözülmüş pikseldir.
+ * Reading the `--safe-top` custom property directly DOES NOT WORK: a custom
+ * property's computed value comes back as the `env(...)` expression itself,
+ * not as a number. So index.html holds an invisible measuring box that uses
+ * the variables as PADDING; padding's computed value is always resolved px.
  */
 function readSafeInsets(): SafeInsets {
   if (typeof document === 'undefined') return NO_INSETS
@@ -90,36 +93,37 @@ function readSafeInsets(): SafeInsets {
   }
 }
 
+/** Builds the layout for a canvas of `w` x `h` device px (pure apart from the settings and safe-area reads). */
 export function computeLayout(w: number, h: number): Layout {
   const isPortrait = h > w
   // Layout is in canvas pixels; safe-area insets are read in CSS pixels.
   const css = readSafeInsets()
   const safe = { top: css.top * RS, bottom: css.bottom * RS, left: css.left * RS, right: css.right * RS }
 
-  // Arayüz ölçeği ekranın DAR kenarına bağlı: dikey telefonda yazılar
-  // okunaklı kalsın, geniş masaüstünde de abartılı büyümesin. Oyuncunun metin
-  // boyutu tercihi bunun ÜSTÜNE çarpan olarak biniyor: taban değer dikey
-  // telefonda hep alt sınıra (0,62) çakılıyor ve yazılar 9-11 px'e düşüyordu,
-  // tarayıcının kendi yakınlaştırması da tuvalin üstünde çalışmıyor.
+  // The UI scale follows the screen's SHORT side: text stays readable on a
+  // portrait phone and does not grow huge on a wide desktop. The player's
+  // text size preference multiplies ON TOP: the base value always hit the
+  // floor (0.62) on a portrait phone and text dropped to 9-11 px, and the
+  // browser's own zoom does not work on the canvas.
   const ui =
     Phaser.Math.Clamp(Math.min(w / RS / 900, h / RS / 620), 0.62, 1.3) * getSettings().textScale * RS
 
-  // Sistem çubukları oyun alanından düşülüyor: çentiğin altına top yürümesin.
+  // System bars are subtracted from the play area: no marble walks under the notch.
   const hudTop = 96 * ui + safe.top
   const hudBottom = 68 * ui + safe.bottom
 
   const availW = w - 26 * ui - safe.left - safe.right
   const availH = h - hudTop - hudBottom
 
-  // Sarmalı ekranın oranına oturt: yatayda geniş elips, dikeyde dar elips.
-  // Sınırlar geniş tutuldu; daha dar bir aralık uzun telefonlarda alt tarafta
-  // kullanılmayan boşluk bırakıyordu.
+  // Fit the spiral to the screen's aspect: a wide ellipse in landscape, a
+  // narrow one in portrait. The bounds are kept wide; a narrower range left
+  // unused space at the bottom of tall phones.
   const squash = Phaser.Math.Clamp(availW / availH, 0.5, 1.9)
   const outer = Math.min(availW / 2 / squash, availH / 2) * 0.97
   const inner = outer * 0.4
 
-  // Yatayda çentik tek kenarda olabilir (telefon yan yatınca); sarmal iki
-  // payın ORTASINA oturuyor, yoksa çentik tarafına kayıyor.
+  // In landscape the notch may be on one side only (phone turned); the
+  // spiral sits in the MIDDLE of the two insets, otherwise it shifts towards the notch.
   const cx = safe.left + (w - safe.left - safe.right) / 2
   const cy = hudTop + availH / 2
 
@@ -140,13 +144,14 @@ export function computeLayout(w: number, h: number): Layout {
   }
 }
 
+/** The layout for a scene's current canvas size. */
 export function layoutOf(scene: Phaser.Scene): Layout {
   return computeLayout(scene.scale.width, scene.scale.height)
 }
 
 /**
- * Yeniden boyutlandırmayı geciktirerek dinler. Pencere sürüklenirken
- * onlarca resize olayı gelir; her birinde sahne kurmak pahalı ve titrek olur.
+ * Listens for resizes with a debounce. Dragging a window fires dozens of
+ * resize events; rebuilding the scene on each one is expensive and flickers.
  */
 export function onResize(scene: Phaser.Scene, handler: (l: Layout) => void, delay = 220): void {
   let timer: Phaser.Time.TimerEvent | null = null

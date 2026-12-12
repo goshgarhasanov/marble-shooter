@@ -55,6 +55,7 @@ export const STREAMS = {
   hero: 6,
 } as const
 
+/** Name of one independent random stream (see `STREAMS`). */
 export type StreamName = keyof typeof STREAMS
 
 /** One independent generator per stream, all derived from the run seed. */
@@ -67,8 +68,13 @@ export function streamRng(seed: number, stream: StreamName): Rng {
   return sfc32(s0, s1, s2, s3)
 }
 
+/** One `Rng` per stream name. */
 export type Streams = Record<StreamName, Rng>
 
+/**
+ * Builds every named stream for a run seed. Call once per attempt; never
+ * share a stream between subsystems (an extra draw would shift the other).
+ */
 export function makeStreams(seed: number): Streams {
   const out = {} as Streams
   for (const name of Object.keys(STREAMS) as StreamName[]) out[name] = streamRng(seed, name)

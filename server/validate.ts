@@ -13,6 +13,7 @@
 import { BALANCE, FROG_POWER, GOLDEN_BONUS, POWER_CONFIG, RULES, levelSpec, peakSpeedFactor, tracksOf, type CharacterPower } from '../src/core'
 import { powerBounds } from '../src/core/powers'
 
+/** Counters of a finished run as the replay (not the client) reports them. */
 export interface RunSubmission {
   cleared: boolean
   levelScore: number
@@ -33,6 +34,7 @@ export interface RunSubmission {
   durationMs: number
 }
 
+/** Result of the plausibility checks: ok, or the reason it was refused. */
 export interface Verdict {
   ok: boolean
   /** Reasons for rejection (empty when ok). */

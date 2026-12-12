@@ -13,6 +13,7 @@ import { SIM_VERSION } from './version'
 /** Aim samples at most every this many ticks (~10 Hz). */
 const TRACE_EVERY = 6
 
+/** Wraps a `LevelSim`: applies and logs inputs, steps ticks, produces the `RunLog`. */
 export class Recorder {
   readonly sim: LevelSim
   readonly records: LogRecord[] = []

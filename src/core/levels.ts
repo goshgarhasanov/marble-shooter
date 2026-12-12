@@ -1,20 +1,27 @@
 /**
- * Bölüm tanımları.
+ * Level definitions.
  *
- * Oyun tek prosedürel sarmaldan çıkıp bölümlere ayrılıyor. Her bölüm dört şeyi
- * değiştiriyor: YOL (masa), RENK SAYISI, HIZ ve GÖRSEL TEMA (kurbağa rengi
- * dahil). Dördü birden değişince aynı mekanik on iki kez taze hissettiriyor —
- * portalda oyuncuyu kaybettiren şey "hep aynı" hissidir.
+ * The game goes from one procedural spiral to separate levels. Each level
+ * changes four things: the TRACK (table), the NUMBER OF COLOURS, the SPEED
+ * and the VISUAL THEME (frog colour included). With all four changing, the
+ * same mechanic feels fresh many times over; "it is always the same" is
+ * what loses players on a portal.
  *
- * Bu dosya Phaser'a dokunmaz: eğri üretimi `src/core/sim/paths.ts`, görünüm
- * sahne tablosunda (`src/core/scenes.ts`). Burada sadece SAYILAR var, böylece
- * zorluk eğrisi tarayıcı açmadan test edilebiliyor.
+ * This file does not touch Phaser: curves are built in
+ * `src/core/sim/paths.ts`, the look comes from the scene table
+ * (`src/core/scenes.ts`). Only NUMBERS live here, so the difficulty curve
+ * can be tested without a browser (test/levels.test.ts, scripts/simBot.ts).
+ *
+ * GOTCHA: these numbers feed the deterministic simulation. Any change that
+ * alters a level changes its replays: bump `SIM_VERSION` in
+ * src/core/sim/version.ts and regenerate the goldens (docs/DEVELOPING.md).
+ * To add a mechanic see "How to add a level mechanic" there.
  */
 
 import { BALANCE } from './balance'
 import { mulberry32, pick } from './rng'
 
-/** Yolun şekli — üretimi `src/core/sim/paths.ts` yapar. */
+/** Track shape; built by `src/core/sim/paths.ts`. */
 export type PathKind =
   | 'spiral'
   | 'doubleSpiral'
@@ -26,23 +33,24 @@ export type PathKind =
 /** Track palette id: the scenery picks it (src/core/scenes.ts), `src/game/theme.ts` resolves it. */
 export type ThemeId = 'temple' | 'jungle' | 'ice' | 'volcano' | 'dusk' | 'abyss'
 
+/** Everything that defines a level's difficulty (pure numbers; see `levelSpec`). */
 export interface LevelSpec {
-  /** 1'den başlar. */
+  /** Starts at 1. */
   number: number
   path: PathKind
-  /** Bu bölümde kaç farklı renk var (3..6). Az renk = kolay eşleşme. */
+  /** Number of different colours in this level (3..6). Fewer colours = easier matches. */
   colors: number
-  /** Zincir yürüyüş hızı çarpanı. */
+  /** Chain march speed factor. */
   speed: number
-  /** Bölümdeki toplam top. */
+  /** Total marbles in the level. */
   balls: number
-  /** Zuma çubuğu hedefi: bu puana ulaşınca besleme kesilir. */
+  /** Meter target: reaching this score cuts the feed. */
   meterTarget: number
   /**
-   * Üç yıldız için makul atış sayısı. Tabloda verilmezse `balls` ve
-   * `colors`'tan türetilir; elle yazılan değer türetilene göre önceliklidir,
-   * çünkü tek tek bölümlerin yolu (dar viraj, uzun düzlük) parı türetmenin
-   * göremediği kadar değiştirebiliyor.
+   * Reasonable shot count for three stars. Derived from `balls` and
+   * `colors` when the table omits it; a hand-written value wins over the
+   * derived one because a single level's track (a tight bend, a long
+   * straight) can shift par more than the derivation can see.
    */
   parShots: number
   /** Marbles already on the track when the level starts. */
@@ -82,6 +90,7 @@ export interface LevelSpec {
  */
 export type Mechanic = 'ice' | 'shots' | 'boss' | 'timer' | 'stone' | 'tide' | 'twin' | 'chameleon'
 
+/** Extra rules of a level (ice, clock, shot limit, boss, twin tracks...); built by `mechanicsOf`. */
 export interface LevelRules {
   /** Fraction of marbles locked in ice (1 hit). */
   ice: number
@@ -436,11 +445,11 @@ export function isLastLevel(n: number): boolean {
 }
 
 /**
- * Par atış sayısı.
+ * Par shot count.
  *
- * Teorik taban: bir atış zincirden net `ballsPerShot` top eksiltir (attığın
- * top zincire girer, üçlü patlar). Bunun altına inen bir par 3 yıldızı
- * imkânsız kılar, o yüzden `parSlack` her zaman 1'in üstünde.
+ * Theoretical floor: one shot removes a net `ballsPerShot` marbles from the
+ * chain (the shot marble joins, a triple pops). A par below that would make
+ * 3 stars impossible, so `parSlack` is always above 1.
  */
 function parFor(balls: number, colors: number): number {
   const { ballsPerShot, parSlack, parPerColor } = BALANCE.stars
@@ -449,11 +458,11 @@ function parFor(balls: number, colors: number): number {
 }
 
 /**
- * Bölüm sonu yıldızı — ölçüt SÜRE DEĞİL, ATIŞ VERİMLİLİĞİ.
+ * End-of-level stars: the criterion is SHOT EFFICIENCY, NOT TIME.
  *
- * Bitirilmeyen bölüm 0 yıldız alır; bitirilen bölüm par ne kadar aşılırsa
- * aşılsın en az 1 yıldız alır. Bunun sebebi ilerlemenin yıldıza bağlanacak
- * olması: bitirdiği bölümden sıfır alan oyuncu tıkanır ve oyunu bırakır.
+ * An uncleared level gets 0 stars; a cleared level gets at least 1 star no
+ * matter how far par was exceeded. Progress is tied to stars, and a player
+ * who gets zero for a level they finished gets stuck and quits.
  */
 export function starsFor(level: number, shotsFired: number, cleared: boolean): 0 | 1 | 2 | 3 {
   if (!cleared) return 0
@@ -461,8 +470,8 @@ export function starsFor(level: number, shotsFired: number, cleared: boolean): 0
   const par = levelSpec(level).parShots
   const shots = Math.max(0, Math.floor(shotsFired))
 
-  // Eşikler yuvarlanmış tam sayı: "par * 1.3 atışla 2 yıldız" sözü ondalık
-  // karşılaştırmada tutmuyordu (33.8 > 33.8 değil ama 34 > 33.8).
+  // Thresholds are rounded integers: "2 stars within par * 1.3 shots" did
+  // not hold with a decimal comparison (33.8 > 33.8 is false but 34 > 33.8).
   if (shots <= par) return 3
   if (shots <= Math.round(par * BALANCE.stars.twoStar)) return 2
   return 1

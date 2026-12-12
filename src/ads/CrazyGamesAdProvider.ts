@@ -4,10 +4,10 @@ import { loadScript } from './loadScript'
 /**
  * CrazyGames SDK v3.
  *
- * Basic Launch aşamasında SDK zorunlu değil ve reklamlar kapalı; o dönemde
- * `requestAd` "adsDisabledBasicLaunch" hatası döner. Bunu bir kez görünce
- * ödüllü düğmesini kapatıyoruz — basıldığında hiçbir şey olmayan bir düğme,
- * hiç olmayan düğmeden kötüdür.
+ * During Basic Launch the SDK is optional and ads are off; `requestAd` then
+ * returns an "adsDisabledBasicLaunch" error. Once we see that, we switch the
+ * rewarded button off: a button that does nothing when pressed is worse
+ * than no button at all.
  *
  * https://docs.crazygames.com/sdk/intro/
  */
@@ -45,12 +45,12 @@ export class CrazyGamesAdProvider implements AdProvider {
 
       await sdk.init()
       this.sdk = sdk
-      // 'disabled' ortamı: oyun portal dışında açılmış, reklam gelmeyecek.
+      // 'disabled' environment: the game was opened outside the portal, no ads will come.
       if (sdk.environment === 'disabled') this.rewardedDisabled = true
 
       this.sdk.game.loadingStart()
     } catch (err) {
-      // SDK yoksa oyun yine tam çalışmalı — sadece reklamsız.
+      // Without the SDK the game must still work fully, only without ads.
       console.warn('[ads] CrazyGames SDK başlatılamadı, reklamsız devam ediliyor', err)
       this.sdk = null
     }
@@ -61,8 +61,8 @@ export class CrazyGamesAdProvider implements AdProvider {
   }
 
   /**
-   * Reklam çağrısı hiçbir zaman reddedilmez: hata da "reklam gösterilemedi"
-   * anlamına gelir ve oyun akışı bundan etkilenmemeli.
+   * An ad call never rejects: an error also means "no ad could be shown",
+   * and the game flow must not be affected by it.
    */
   private request(type: 'midgame' | 'rewarded'): Promise<boolean> {
     const sdk = this.sdk

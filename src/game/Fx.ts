@@ -5,45 +5,50 @@ import { TEX } from './textures'
 import { FONT } from './ui'
 
 /**
- * "Game feel" katmanı. Oynanış mantığına hiç dokunmaz, sadece geri bildirim
- * üretir: kıvılcım, savrulan toplar, şok halkası, ekran sarsıntısı, puan balonu.
+ * The "game feel" layer. Never touches gameplay logic, only produces
+ * feedback: sparks, flung marbles, shock rings, screen shake, score pops.
  *
- * Bir marble shooter'da oyunun tadının yarısı buradadır — patlama tatmin
- * edici değilse mekanik ne kadar doğru olursa olsun oyun sıkıcı hissettirir.
+ * In a marble shooter half the taste of the game is here: if the explosion
+ * is not satisfying, the game feels dull however correct the mechanics are.
  *
- * İki kural bu dosyayı şekillendiriyor:
- *  - HİÇBİR efekt çalışma anında doku üretmez. Her şey `textures.ts`'in bir kez
- *    çizdiği spark/glow/ring/marble dokularını tint'leyerek kullanır.
- *  - Kısa ömürlü nesneler HAVUZLANIR. Saniyede onlarca Image/Text yaratıp yok
- *    etmek düşük güçlü telefonda çöp toplayıcıyı tetikliyor ve kare atlatıyordu.
+ * Two rules shape this file:
+ *  - NO effect generates a texture at runtime. Everything tints the
+ *    spark/glow/ring/marble textures `textures.ts` painted once.
+ *  - Short-lived objects are POOLED. Creating and destroying dozens of
+ *    Image/Text objects per second triggered the garbage collector on
+ *    low-end phones and dropped frames.
  */
 
 /**
- * `prefers-reduced-motion` sorgusu. `MediaQueryList` canlıdır — ayar oyun
- * açıkken değişse bile `matches` güncel kalır, dinleyici kurmaya gerek yok.
+ * The `prefers-reduced-motion` query. `MediaQueryList` is live: `matches`
+ * stays current even if the setting changes while the game is open, no
+ * listener needed.
  *
- * Efektler kapatılmaz, KISILIR: hareket/sarsıntı/flaş gider, renk ve konum
- * bilgisi kalır. Tamamen kapatmak oyuncuyu geri bildirimsiz bırakırdı.
+ * Effects are not switched off but TONED DOWN: motion/shake/flash go, colour
+ * and position information stay. Switching them off entirely would leave
+ * the player without feedback.
  */
 const motionQuery =
   typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
     : null
 
+/** True when the OS asks for reduced motion (read live). */
 export function reducedMotion(): boolean {
   return motionQuery?.matches ?? false
 }
 
-/** Havuz üst sınırı: tepe eşzamanlılığın üstü boşuna bellekte durmasın. */
+/** Pool cap: anything above peak concurrency would just sit in memory. */
 const POOL_LIMIT = 64
 
+/** Per-scene effects: particles, pooled images/texts, shakes and flashes. Render-only. */
 export class Fx {
   private readonly bursts = new Map<number, Phaser.GameObjects.Particles.ParticleEmitter>()
   private readonly trail: Phaser.GameObjects.Particles.ParticleEmitter
   private readonly sparks: Phaser.GameObjects.Particles.ParticleEmitter
   private readonly embers: Phaser.GameObjects.Particles.ParticleEmitter
 
-  // Kısa ömürlü nesne havuzları — bkz. dosya başlığı.
+  // Short-lived object pools; see the file header.
   private readonly imagePool: Phaser.GameObjects.Image[] = []
   private readonly labelPool: Phaser.GameObjects.Text[] = []
 
@@ -70,7 +75,7 @@ export class Fx {
       })
       .setDepth(24)
 
-    // Çarpma kıvılcımı: beyaz-sıcak çekirdek, hızlı ve keskin.
+    // Impact spark: white-hot core, fast and sharp.
     this.sparks = scene.add
       .particles(0, 0, TEX.spark, {
         speed: { min: 220 * k, max: 760 * k },
@@ -84,7 +89,7 @@ export class Fx {
       })
       .setDepth(32)
 
-    // Patlama sonrası havada süzülen közler.
+    // Embers drifting in the air after an explosion.
     this.embers = scene.add
       .particles(0, 0, TEX.spark, {
         speed: { min: 30 * k, max: 140 * k },
@@ -112,8 +117,8 @@ export class Fx {
       })
       .setDepth(31)
 
-    // Hareket kısıtlıyken parçacıklar daha kısa yaşar: ekranda daha az şey
-    // uçuşur ama vuruşun nerede olduğu yine görünür.
+    // With reduced motion particles live shorter: less flies around the
+    // screen, but where the hit was is still visible.
     if (reduced) {
       this.sparks.lifespan = { min: 90, max: 180 }
       this.embers.lifespan = { min: 300, max: 600 }
@@ -129,9 +134,9 @@ export class Fx {
   // ------------------------------------------------------------------ havuz
 
   /**
-   * Havuzdan bir Image alır. Havuzdan gelen nesnenin ESKİ durumu kalır, o
-   * yüzden kullanılan her özellik burada sıfırlanıyor — unutulan tek özellik
-   * (ör. angle) sonraki efektte açıklaması zor bir hataya dönüşür.
+   * Takes an Image from the pool. A pooled object keeps its OLD state, so
+   * every property in use is reset here; a single forgotten property (e.g.
+   * angle) becomes a hard-to-explain bug in the next effect.
    */
   private takeImage(texture: string, depth: number): Phaser.GameObjects.Image {
     const img = this.imagePool.pop() ?? this.scene.add.image(0, 0, texture)
@@ -166,11 +171,11 @@ export class Fx {
   }
 
   /**
-   * Efekt renkleri de renk körlüğü paletinden geçmeli.
+   * Effect colours must go through the colour-blind palette too.
    *
-   * Mermer dokusu çizilirken çeviriliyor (`textures.drawMarble`), ama tint ve
-   * kamera flaşı ham renk kimliğini kullanıyordu: renk körlüğü modunda patlama
-   * efektinin rengi patlayan topun rengiyle çakışmıyordu.
+   * The marble texture is translated when drawn (`textures.drawMarble`), but
+   * tints and the camera flash used the raw colour id: in colour-blind mode
+   * the explosion's colour did not match the popped marble's colour.
    */
   private burstFor(color: number): Phaser.GameObjects.Particles.ParticleEmitter {
     let emitter = this.bursts.get(color)
@@ -194,11 +199,11 @@ export class Fx {
     return emitter
   }
 
-  // ----------------------------------------------------------------- efektler
+  // ------------------------------------------------------------------ effects
 
   /**
-   * Mermi zincire değdiği an: beyaz kıvılcım saçılması + renkli közler.
-   * Kısa ama sert — vuruşun "temas ettiği" hissini veren şey bu.
+   * The moment a shot touches the chain: a white spark spray + coloured embers.
+   * Short but hard; this is what gives the hit its feeling of "contact".
    */
   impactSparks(x: number, y: number, color: number): void {
     const reduced = reducedMotion()
@@ -209,8 +214,8 @@ export class Fx {
     this.embers.setParticleTint(marbleColorOf(color))
     this.embers.explode(reduced ? 3 : 6, x, y)
 
-    // Beyaz çakma: renk körü oyuncu için de "vurdum" sinyali RENK değil
-    // PARLAKLIK olsun diye her zaman beyaz.
+    // White flash: so the "I hit" signal is BRIGHTNESS, not COLOUR, for
+    // colour-blind players too, it is always white.
     const flash = this.takeImage(TEX.glow, 33)
     flash
       .setPosition(x, y)
@@ -233,12 +238,12 @@ export class Fx {
   }
 
   /**
-   * Patlama. Toplar yok olmaz — dışarı savrulup dönerek söner.
-   * Aniden kaybolmaları oyunu ucuz gösteriyordu.
+   * Explosion. Marbles do not just vanish; they fly outwards and fade
+   * spinning. Disappearing at once made the game look cheap.
    *
-   * Okunurluk üç kanaldan birden veriliyor: rengin kendisi, beyaz çekirdek
-   * flaşı ve dışarı doğru genişleyen halkalar. Renk körü bir oyuncu renk
-   * kanalını kaybetse de hareket ve parlaklık kanalları duruyor.
+   * Readability comes through three channels at once: the colour itself, a
+   * white core flash and rings expanding outwards. A colour-blind player who
+   * loses the colour channel still has motion and brightness.
    */
   matchExplosion(positions: Vec2[], color: number, combo: number): void {
     const reduced = reducedMotion()
@@ -469,8 +474,9 @@ export class Fx {
   }
 
   /**
-   * Merminin arkasında bıraktığı iz. Renkli izin ortasına beyaz bir çekirdek
-   * atılıyor: koyu zeminde ve renk körlüğünde iz yalnız renge kalmasın.
+   * The trail a shot leaves behind. A white core goes in the middle of the
+   * coloured trail, so on dark floors and under colour blindness the trail
+   * does not rely on colour alone.
    */
   trailAt(x: number, y: number, color: number): void {
     this.trail.setParticleTint(marbleColorOf(color))
@@ -481,7 +487,7 @@ export class Fx {
     }
   }
 
-  /** Yükselerek kaybolan puan/kombo yazısı. */
+  /** Score/combo text that rises and fades. */
   popup(x: number, y: number, text: string, color: number, size = 30): void {
     const reduced = reducedMotion()
     const label = this.takeLabel()

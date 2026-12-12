@@ -4,10 +4,10 @@ import { loadScript } from './loadScript'
 /**
  * Poki SDK v2.
  *
- * Poki'nin olay sözleşmesi katı: `gameplayStart` ilk oyuncu girdisinde,
- * `gameplayStop` her kesintide ve ikisi art arda tekrarlanamaz. Bu kural
- * `GameplaySession` (src/ads/session.ts) tarafından garanti ediliyor,
- * sağlayıcı sadece iletiyor.
+ * Poki's event contract is strict: `gameplayStart` on the first player
+ * input, `gameplayStop` on every interruption, and neither may repeat
+ * back to back. `GameplaySession` (src/ads/session.ts) guarantees the rule;
+ * the provider only forwards.
  *
  * https://developers.poki.com/guide/sdk-html5
  */
@@ -33,7 +33,7 @@ export class PokiAdProvider implements AdProvider {
       const sdk = (window as unknown as { PokiSDK?: PokiSdk }).PokiSDK
       if (!sdk) throw new Error('Poki SDK bulunamadı')
 
-      // Poki'nin kendi tavsiyesi: init başarısız olsa bile oyunu yükle.
+      // Poki's own advice: load the game even if init fails.
       await sdk.init().catch(() => undefined)
       this.sdk = sdk
     } catch (err) {
@@ -49,8 +49,8 @@ export class PokiAdProvider implements AdProvider {
   async rewarded(placement: Placement): Promise<boolean> {
     void placement
     if (!this.sdk) return false
-    // Ses kısma çağrı yerinde yapılıyor (GameScene → Audio.duck), burada
-    // ikinci kez yapmaya gerek yok.
+    // Audio ducking is done at the call site (GameScene -> Audio.duck); no
+    // need to do it a second time here.
     return this.sdk.rewardedBreak().catch(() => false)
   }
 

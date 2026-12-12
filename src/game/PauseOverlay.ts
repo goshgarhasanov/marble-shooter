@@ -1,3 +1,8 @@
+/**
+ * In-level pause layer (opened from the HUD menu button or ESC): resume,
+ * restart (or "give up" in ranked runs), menu, and an inline settings
+ * sub-panel. Owned by GameScene; built once and toggled.
+ */
 import Phaser from 'phaser'
 import { Audio } from '../audio'
 import { t } from '../i18n'
@@ -32,39 +37,39 @@ export interface PauseOptions {
 }
 
 /**
- * Oyun sonu paneli 60'ta; duraklatma onun da üstünde durmalı.
+ * The game-over panel is at depth 60; pause must sit above it.
  *
- * Tam 70: makeButton'ın hover parıltıları da 70'te doğuyor ve aynı derinlikte
- * SONRA eklenen çizilir — daha yüksek bir değerde parıltılar panelin arkasında
- * kalıp görünmez oluyordu.
+ * Exactly 70: makeButton's hover sparkles are also born at 70, and at the
+ * same depth whatever is added LATER is drawn on top; at a higher value the
+ * sparkles stayed behind the panel and became invisible.
  */
 const DEPTH = 70
 
 /**
- * Duraklatma katmanı: karartma + panel + dört düğme.
+ * Pause layer: dimmer + panel + four buttons.
  *
- * Nesneler bir kez kurulup gizleniyor (Hud'ın oyun sonu paneliyle aynı
- * yaklaşım): duraklatma sık açılıp kapanır, her seferinde doku ve düğme
- * üretmek görünür bir takılma yaratır.
+ * The objects are built once and hidden (same approach as the HUD's
+ * game-over panel): pause opens and closes often, and generating textures
+ * and buttons every time causes a visible hitch.
  *
- * AYARLAR düğmesi ayrı bir SAHNE açmıyor, bu katmanın içinde ikinci bir
- * panel gösteriyor. Sebebi somut: `SettingsScene`'in "geri" düğmesi her
- * durumda menüye dönüyor — oradan geçen oyuncu yarım kalan bölümünü
- * kaybederdi. Ayarların oyunun ortasında ulaşılabilir olması ise şart:
- * sesi kısmak için bölümü feda etmek gerekmemeli.
+ * The SETTINGS button does not open a separate SCENE but shows a second
+ * panel inside this layer. The reason is concrete: `SettingsScene`'s "back"
+ * button always returns to the menu, so a player passing through it would
+ * lose their unfinished level. Settings must still be reachable mid-game:
+ * turning the sound down should not cost a level.
  */
 export class PauseOverlay {
   private readonly root: Phaser.GameObjects.Container
-  /** Ayarlar alt paneli — ana panelle asla aynı anda görünmez. */
+  /** Settings sub-panel; never visible together with the main panel. */
   private readonly settingsRoot: Phaser.GameObjects.Container
   /**
-   * Sessizlik anahtarı. HUD'daki 🔇 düğmesi aynı değeri değiştirebildiği
-   * için panel her açılışta buradan güncel duruma eşitleniyor.
+   * Mute switch. The HUD's mute button can change the same value, so the
+   * panel syncs to the current state every time it opens.
    */
   private muteToggle: ToggleHandle | null = null
   /**
-   * Ölçek animasyonu SADECE bu nesnelere uygulanır. Düğme container'ı
-   * ölçeklenemez: içindeki girdi Zone'u bozulur (bkz. ui.ts/makeButton).
+   * The scale animation is applied ONLY to these objects. A button container
+   * cannot be scaled: its input Zone breaks (see ui.ts/makeButton).
    */
   private readonly pop: (Phaser.GameObjects.Image | Phaser.GameObjects.Text)[]
   private readonly handleShutdown: () => void
@@ -92,11 +97,11 @@ export class PauseOverlay {
     const titleGap = 18 * ui
     const ROWS = 4
 
-    // Ölçüler Hud'ın oyun sonu paneliyle aynı büyüklükte dursun diye seçildi;
-    // aynı anda görünmeseler de iki panelin farklı boyda olması ucuz durur.
+    // Sizes chosen to match the HUD's game-over panel; even though they never
+    // show together, two panels of different sizes look cheap.
     //
-    // Panel yüksekliği içeriğinden TÜRETİLİYOR, ekranın oranından değil:
-    // yatay telefonda (844x390) oransal bir yükseklik düğmeleri taşırıyor.
+    // The panel height is DERIVED from its content, not the screen aspect:
+    // on a landscape phone (844x390) a proportional height made buttons overflow.
     const panelW = Math.min(l.w * 0.9, 520 * ui)
     const panelH = padY * 2 + titleH + titleGap + ROWS * btnH + (ROWS - 1) * gap
     const btnW = Math.min(panelW * 0.76, 360 * ui)
@@ -108,7 +113,7 @@ export class PauseOverlay {
     const key = `panel_pause_${Math.round(panelW)}x${Math.round(panelH)}`
     panelTexture(scene, key, panelW, panelH, PALETTE.goldInt, { radius: 22 })
 
-    // Karartma tıklanabilir: altındaki düğme ve topların üstüne basılmasın.
+    // The dimmer is clickable, so the buttons and marbles under it cannot be pressed.
     const dim = scene.add.rectangle(0, 0, l.w, l.h, 0x05070d, 0.8).setOrigin(0)
     dim.setInteractive()
 
@@ -129,8 +134,8 @@ export class PauseOverlay {
       top + padY + titleH + titleGap + btnH / 2 + i * (btnH + gap)
 
     const fontSize = Math.round(19 * ui)
-    // Devam et altın (birincil eylem), diğer ikisi gri — Hud'daki oyun sonu
-    // panelinin renk dili birebir aynı.
+    // Resume is gold (primary action), the other two grey: exactly the colour
+    // language of the HUD's game-over panel.
     const resume = makeButton(scene, cx, rowY(0), btnW, btnH, t('resume'), callbacks.onResume, {
       fontSize,
     })
@@ -165,9 +170,9 @@ export class PauseOverlay {
       { fontSize, accent: 0x8b97ad },
     )
 
-    // Düğmeler MUTLAK koordinatlarla kuruluyor ve kök container 0,0'da:
-    // makeButton'ın hover parıltısı container.x/y'yi dünya koordinatı
-    // sayıyor, kaydırılmış bir ebeveynde parıltılar ekranın köşesine düşerdi.
+    // Buttons are built at ABSOLUTE coordinates with the root container at
+    // 0,0: makeButton's hover sparkle treats container.x/y as world
+    // coordinates, so in a shifted parent the sparkles landed in the screen corner.
     this.root = scene.add
       .container(0, 0, [
         dim,
@@ -189,12 +194,12 @@ export class PauseOverlay {
   }
 
   /**
-   * Ayarlar alt paneli: müzik, ses efekti, anons ve SESSİZLİK.
+   * Settings sub-panel: music, sound effects, callouts and MUTE.
    *
-   * Sessizlik bilerek kaydırıcıların YANINDA: eskiden HUD'daki 🔇 düğmesi
-   * ayrı bir anahtara yazıyordu ve Ayarlar bunu ne gösteriyor ne
-   * değiştiriyordu. Oyuncu sessize alıp müziği sonuna kadar açıyor, hiç ses
-   * duymuyor ve sebebini hiçbir ekranda göremiyordu.
+   * Mute is deliberately NEXT TO the sliders: the HUD's mute button used to
+   * write a separate key that Settings neither showed nor changed. The
+   * player muted, turned music all the way up, heard nothing and could not
+   * see why on any screen.
    */
   private buildSettings(l: Layout, panelW: number): Phaser.GameObjects.Container {
     const scene = this.scene
@@ -246,7 +251,7 @@ export class PauseOverlay {
 
     let y = top + padY + titleH + titleGap
 
-    // --- Müzik ve ses efekti kaydırıcıları ---
+    // --- Music and sound effect sliders ---
     for (const row of [
       { label: t('music'), value: settings.music, apply: (v: number) => updateSettings({ music: v }) },
       { label: t('sound'), value: settings.sfx, apply: (v: number) => updateSettings({ sfx: v }) },
@@ -271,7 +276,7 @@ export class PauseOverlay {
 
     y += 16 * ui
 
-    // --- Anons sesi ve sessizlik anahtarları ---
+    // --- Callout and mute switches ---
     const toggleW = Math.round(120 * ui)
     const toggleH = Math.round(42 * ui)
     const labels = { on: t('on'), off: t('off') }
@@ -293,8 +298,8 @@ export class PauseOverlay {
     y += controlRow
 
     items.push(rowLabel(y + controlRow / 2, t('masterSound'), inner - toggleW - 24 * ui))
-    // Anahtar "sessiz mi?" değil "ses açık mı?" gösteriyor: AÇIK/KAPALI
-    // etiketi diğer satırlarla aynı yöne baksın, oyuncu ters okumasın.
+    // The switch shows "is sound on?", not "is it muted?": the ON/OFF label
+    // points the same way as the other rows, so the player does not read it backwards.
     this.muteToggle = makeToggle(
       scene,
       left + inner - toggleW / 2,
@@ -384,8 +389,8 @@ export class PauseOverlay {
   private openSettings(): void {
     if (this.destroyed) return
     this.settingsOpen = true
-    // HUD'daki 🔇 düğmesi arada kullanılmış olabilir: anahtar açılırken
-    // gerçek duruma eşitleniyor.
+    // The HUD's mute button may have been used meanwhile: the switch is synced
+    // to the real state when the panel opens.
     this.muteToggle?.setValue(!Audio.get().muted)
     this.root.setVisible(false)
     this.settingsRoot.setVisible(true).setAlpha(0)
@@ -407,7 +412,7 @@ export class PauseOverlay {
     return this.open
   }
 
-  /** Ayarlar alt paneli açık mı? ESC gibi kısayollar önce onu kapatmalı. */
+  /** Is the settings sub-panel open? Shortcuts like ESC must close it first. */
   get isSettingsOpen(): boolean {
     return this.settingsOpen
   }

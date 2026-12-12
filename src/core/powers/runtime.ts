@@ -40,6 +40,7 @@ export interface PowerRuntime {
   coinBonus: boolean
 }
 
+/** Fresh runtime for one level attempt: empty meter, no timers, nothing armed. */
 export function createRuntime(id: PowerId, power: CharacterPower): PowerRuntime {
   return {
     id,
@@ -80,6 +81,7 @@ export function addPops(rt: PowerRuntime, count: number, combo = 1): boolean {
   return was < cap && rt.meter >= cap
 }
 
+/** Meter fill 0..1 for the HUD badge. */
 export function meterFraction(rt: PowerRuntime): number {
   return Math.min(1, rt.meter / capacity(rt))
 }
@@ -111,14 +113,17 @@ export function shotSpeedScale(rt: PowerRuntime, tick: number): number {
   return tick < rt.rapidUntil ? TUNING.rapidSpeed : 1
 }
 
+/** Penguin's bank shot is active at `tick` (shots bounce off the walls). */
 export function bankActive(rt: PowerRuntime, tick: number): boolean {
   return tick < rt.bankUntil
 }
 
+/** Owl's foresight is active at `tick` (the HUD shows the colour queue). */
 export function foresightActive(rt: PowerRuntime, tick: number): boolean {
   return tick < rt.foresightUntil
 }
 
+/** Fox's pickpocket coin magnet is active at `tick` (the sim grabs every coin on the board). */
 export function magnetActive(rt: PowerRuntime, tick: number): boolean {
   return tick < rt.magnetUntil
 }

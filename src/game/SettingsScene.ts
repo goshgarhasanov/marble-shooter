@@ -1,3 +1,10 @@
+/**
+ * Settings screen (scene key `settings`): master sound, music/effects
+ * volume, voice callouts, language, marble symbols, colour-blind mode with
+ * a live marble preview, and text size. Writes through `updateSettings`
+ * (src/settings.ts) and applies audio levels immediately; texture-affecting
+ * options restart the scene so the preview repaints.
+ */
 import Phaser from 'phaser'
 import { Audio } from '../audio'
 import { BALANCE } from '../core'
@@ -26,18 +33,18 @@ import {
 import { RS } from './dpr'
 import { gildTitle, tombBackdrop } from './tombUi'
 
-/** Satır yükseklikleri (ölçeklenmemiş): kaydırıcı iki katlı, diğerleri tek. */
+/** Row heights (unscaled): the slider is two-storey, the others single. */
 const SLIDER_ROW = 92
 const CONTROL_ROW = 70
-/** Etiketi ÜSTTE, rozetleri tam genişlikte olan satır (renk körlüğü modu). */
+/** Row with the label ON TOP and badges at full width (colour-blind mode). */
 const PICKER_ROW = 100
-/** Altı mermerin önizleme şeridi. */
+/** Preview strip of the six marbles. */
 const PREVIEW_ROW = 52
 const PANEL_PAD = 26
-/** İki grup arasındaki ayırıcının kapladığı boşluk. */
+/** Space taken by the separator between two groups. */
 const GROUP_GAP = 12
 
-/** Panelin ölçeklenmemiş toplam yüksekliği — `contentScale` bununla kırpar. */
+/** Unscaled total panel height; `contentScale` clamps against it. */
 const PANEL_CONTENT =
   PANEL_PAD * 2 +
   SLIDER_ROW * 2 +
@@ -47,16 +54,17 @@ const PANEL_CONTENT =
   PREVIEW_ROW
 
 /**
- * Dokunmatik hedefin en küçük kenarı (CSS pikseli).
+ * Smallest side of a touch target (CSS px).
  *
- * WCAG 2.5.8 asgarisi 24×24; burada 44 kullanılıyor çünkü rozetler dar bir
- * satırda yan yana ve ui=0,62'de görsel rozet 30×21 px'e iniyor. Görünen
- * rozet küçülse bile TIKLANAN alan bu ölçünün altına inmiyor.
+ * The WCAG 2.5.8 minimum is 24x24; 44 is used here because the badges sit
+ * side by side in a narrow row and at ui=0.62 the visual badge shrinks to
+ * 30x21 px. Even when the visible badge shrinks, the TAPPED area never goes
+ * below this size.
  */
 const MIN_TOUCH = 44
 
 export class SettingsScene extends Phaser.Scene {
-  /** `contentScale` için geçerli arayüz ölçeği. */
+  /** Current UI scale for `contentScale`. */
   private uiBase = 1
 
   constructor() {
@@ -98,11 +106,12 @@ export class SettingsScene extends Phaser.Scene {
     )
     backBtn.container.setDepth(10)
 
-    // --- Başlık + panel TEK BLOK olarak ortalanıyor ---
-    // Panel yüksekliği içerikten türetiliyor: eskiden ekran yüksekliğinin sabit
-    // bir oranıydı, dikey telefonda satırlar üstte sıkışıp panelin altında
-    // kocaman boşluk kalıyordu. Başlık da ekranın tepesine çivilenmişti;
-    // panelle arasında koca bir boşluk açılıyordu. Şimdi ikisi bir blok.
+    // --- Title + panel are centred as ONE BLOCK ---
+    // The panel height is derived from the content: it used to be a fixed
+    // fraction of the screen height, so on a portrait phone the rows were
+    // squeezed at the top with a huge gap at the bottom of the panel. The
+    // title was nailed to the top of the screen too, leaving a big gap to the
+    // panel. Now the two are one block.
     const gap = 30 * l.ui
     const areaTop = l.h * 0.07
     const areaBottom = backBtn.container.y - 46 * l.ui
@@ -124,18 +133,18 @@ export class SettingsScene extends Phaser.Scene {
     const right = cx + panelW / 2 - 28 * u
     const inner = right - left
 
-    // Satırların üst kenarları; her satır kendi yüksekliğinin içinde yerleşir.
+    // Top edges of the rows; each row lays out within its own height.
     let top = panelCy - panelH / 2 + PANEL_PAD * u
     const rows: Phaser.GameObjects.Container[] = []
 
-    // --- Ana ses ---
-    // Kaydırıcıların ÜSTÜNDE: bu ana anahtar, onlar da altındaki ayrıntı.
-    // Sessize alma eskiden yalnız HUD'daki 🔇 düğmesindeydi ve burada hiç
-    // görünmüyordu; oyuncu sesi neden duymadığını göremiyordu.
+    // --- Master sound ---
+    // ABOVE the sliders: this is the master switch, they are the detail below.
+    // Mute used to exist only as the HUD's mute button and was not visible
+    // here at all; the player could not see why they heard nothing.
     rows.push(this.soundRow(top, CONTROL_ROW * u, left, inner, u, !Audio.get().muted))
     top += CONTROL_ROW * u
 
-    // --- Müzik ---
+    // --- Music ---
     rows.push(
       this.sliderRow(top, SLIDER_ROW * u, left, inner, u, t('music'), settings.music, (v) => {
         updateSettings({ music: v })
@@ -153,8 +162,8 @@ export class SettingsScene extends Phaser.Scene {
     )
     top += SLIDER_ROW * u
 
-    // Ses ayarları ile tercihler arasında ince bir ayırıcı: dört satır
-    // eşit aralıkla dizilince hepsi tek yığın gibi okunuyordu.
+    // A thin separator between sound settings and preferences: with four rows
+    // evenly spaced they all read as one pile.
     const dividers = [this.divider(cx, top + 2 * u, inner)]
     top += GROUP_GAP * u
 
@@ -166,29 +175,29 @@ export class SettingsScene extends Phaser.Scene {
     rows.push(this.languageRow(top, CONTROL_ROW * u, left, inner, u))
     top += CONTROL_ROW * u
 
-    // Erişilebilirlik grubu kendi ayırıcısının altında: renk körlüğü ve metin
-    // boyutu, ses/dil tercihlerinden ayrı bir karar kümesi.
+    // The accessibility group sits under its own separator: colour blindness
+    // and text size are a set of decisions apart from sound/language preferences.
     dividers.push(this.divider(cx, top + 2 * u, inner))
     top += GROUP_GAP * u
 
-    // --- Toplarda şekil ---
+    // --- Symbols on marbles ---
     rows.push(this.symbolRow(top, CONTROL_ROW * u, left, inner, u, settings.symbols))
     top += CONTROL_ROW * u
 
-    // --- Renk körlüğü modu ---
+    // --- Colour-blind mode ---
     rows.push(this.colorModeRow(top, PICKER_ROW * u, left, inner, u, settings.colorMode))
     top += PICKER_ROW * u
 
-    // --- Altı mermerin canlı önizlemesi ---
-    // Ayarın ne yaptığı ancak topun kendisi görülünce anlaşılıyor; iki ayar da
-    // (palet ve şekil) doğrudan burada okunuyor.
+    // --- Live preview of the six marbles ---
+    // What the setting does is only understood by seeing the marble itself;
+    // both settings (palette and symbols) read directly here.
     rows.push(this.previewRow(top, PREVIEW_ROW * u, left, inner, u))
     top += PREVIEW_ROW * u
 
-    // --- Yazı boyutu ---
+    // --- Text size ---
     rows.push(this.textSizeRow(top, CONTROL_ROW * u, left, inner, u, settings.textScale))
 
-    // Panel önce açılır, satırlar sonra sırayla düşer.
+    // The panel opens first, then the rows drop in one by one.
     appear(this, [title], { delay: 0, dy: -18 })
     appear(this, [panel], { delay: 60, dy: 26 })
     appear(this, rows, { delay: 150, step: 45, dy: 18 })
@@ -199,9 +208,9 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   /**
-   * İçerik ölçeği. Taban `l.ui`, ama küçük ekranda 0.62'ye kadar düşen bu
-   * değer ayar satırlarını okunmaz hâle getiriyordu — bir alt sınır konuldu.
-   * Panel dikeyde sığmıyorsa taşmak yerine ölçek kırpılır.
+   * Content scale. The base is `l.ui`, but that value, dropping to 0.62 on
+   * small screens, made the settings rows unreadable, so there is a floor.
+   * If the panel does not fit vertically the scale is clamped instead of overflowing.
    */
   private contentScale(available: number): number {
     return Math.min(Math.max(this.uiBase, 0.82), available / PANEL_CONTENT)
@@ -211,7 +220,7 @@ export class SettingsScene extends Phaser.Scene {
     return this.add.rectangle(cx, y, width, 1, 0xffffff, 0.14).setDepth(9)
   }
 
-  /** Etiket + değer rozeti + tam genişlik kaydırıcı. */
+  /** Label + value badge + full-width slider. */
   private sliderRow(
     top: number,
     height: number,
@@ -240,19 +249,19 @@ export class SettingsScene extends Phaser.Scene {
       { ui: u },
     )
 
-    // Satır tek container'da toplanıyor: giriş animasyonu ve hizalama tek
-    // noktadan yönetilsin, alt öğeler birbirinden kaymasın.
+    // The row is gathered in one container, so the entrance animation and
+    // alignment are handled in one place and children do not drift apart.
     return this.add
       .container(left, top, [text, badge.bg, badge.text, slider.container])
       .setDepth(10)
   }
 
   /**
-   * Etiket + ana ses anahtarı.
+   * Label + master sound switch.
    *
-   * Anahtar OLUMLU okunuyor ("Tüm ses: AÇIK"), yani gösterdiği değer
-   * `!muted`. "Sessiz: AÇIK" satırı paneldeki diğer satırlarla ters yöne
-   * bakıyor ve hangi hâlin ses verdiği okunmuyordu.
+   * The switch reads POSITIVELY ("All sound: ON"), so the value it shows is
+   * `!muted`. A "Mute: ON" row pointed the opposite way to the other rows in
+   * the panel, and which state gave sound could not be read.
    */
   private soundRow(
     top: number,
@@ -282,7 +291,7 @@ export class SettingsScene extends Phaser.Scene {
     return this.add.container(left, top, [text, toggle.container]).setDepth(10)
   }
 
-  /** Etiket + gerçek açık/kapalı anahtarı. */
+  /** Label + a real on/off switch. */
   private voiceRow(
     top: number,
     height: number,
@@ -295,8 +304,8 @@ export class SettingsScene extends Phaser.Scene {
     const toggleW = Math.round(126 * u)
     const toggleH = Math.round(46 * u)
 
-    // Etiket anahtarın soluna kadar sarılır: uzun çeviriler (RU/AZ) üst üste
-    // binmesin.
+    // The label wraps up to the left of the switch, so long translations
+    // (RU/AZ) do not overlap.
     const text = this.label(0, cy, t('voice'), u, width - toggleW - 24 * u)
 
     const toggle = makeToggle(
@@ -319,13 +328,13 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   /**
-   * Etiket + dil rozetleri.
+   * Label + language badges.
    *
-   * `ui.ts`'teki `makeLanguageRow` yerine burada elle çiziliyor: orada
-   * `setInteractive` METNİN üstünde ve ui=0,62'de tıklanabilir alan ~16×13 px
-   * kalıyor — WCAG 2.5.8'in 24×24 asgarisinin çok altı. Buradaki `pillGroup`
-   * hedefi rozetin kendisine, hem de en az 44×44'e büyütüyor. Görüntü aynı
-   * (aynı `pillTexture`, aynı renkler), değişen sadece hedefin boyu.
+   * Drawn by hand here instead of `makeLanguageRow` from `ui.ts`: there
+   * `setInteractive` sits ON THE TEXT and at ui=0.62 the clickable area is
+   * ~16x13 px, far below WCAG 2.5.8's 24x24 minimum. `pillGroup` here grows
+   * the target to the badge itself, and to at least 44x44. The look is the
+   * same (same `pillTexture`, same colours); only the target size changes.
    */
   private languageRow(
     top: number,
@@ -362,7 +371,7 @@ export class SettingsScene extends Phaser.Scene {
     return row
   }
 
-  /** Etiket + toplardaki şekil anahtarı. */
+  /** Label + marble symbols switch. */
   private symbolRow(
     top: number,
     height: number,
@@ -385,8 +394,8 @@ export class SettingsScene extends Phaser.Scene {
       value,
       (next) => {
         updateSettings({ symbols: next })
-        // Dokular ayara göre ÜRETİLİYOR; önizlemenin yenilenmesi için sahne
-        // baştan kuruluyor. Anahtarın kendi animasyonu bitsin diye kısa gecikme.
+        // Textures are GENERATED from the setting; the scene is rebuilt so the
+        // preview refreshes. A short delay lets the switch's own animation finish.
         this.time.delayedCall(200, () => this.scene.restart())
       },
       { on: t('on'), off: t('off') },
@@ -397,11 +406,11 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   /**
-   * Renk körlüğü modu: etiket ÜSTTE, dört rozet tam genişlikte altta.
+   * Colour-blind mode: label ON TOP, four badges at full width below.
    *
-   * Tek satıra sıkıştırılmıyor çünkü rozet metinleri uzun ("ДЕЙТЕРАН") ve
-   * dört tane — yan yana dizince ya metin taşıyor ya rozet 24 px'in altına
-   * iniyor.
+   * Not squeezed into one row because the badge texts are long
+   * ("ДЕЙТЕРАН") and there are four: side by side either the text spills or
+   * the badge drops below 24 px.
    */
   private colorModeRow(
     top: number,
@@ -445,8 +454,8 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   /**
-   * Altı mermerin canlı şeridi — seçilen paleti ve şekilleri gerçek dokularla
-   * gösterir. Ayarın etkisini anlatmanın en kısa yolu topun kendisi.
+   * Live strip of the six marbles: shows the chosen palette and symbols with
+   * the real textures. The marble itself is the shortest way to explain the setting.
    */
   private previewRow(
     top: number,
@@ -465,7 +474,7 @@ export class SettingsScene extends Phaser.Scene {
     return this.add.container(left, top, marbles).setDepth(10)
   }
 
-  /** Etiket + metin ölçeği rozetleri (%100 / %125 / %150). */
+  /** Label + text scale badges (100 % / 125 % / 150 %). */
   private textSizeRow(
     top: number,
     height: number,
@@ -503,9 +512,10 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   /**
-   * Yatay rozet grubu. Görsel rozet ölçekle küçülür ama TIKLANAN dikdörtgen
-   * asla `MIN_TOUCH`'ın altına inmez; hedef rozetin ortasında büyür, komşu
-   * rozetlerle çakışmaz çünkü aynı miktarda büyüyorlar.
+   * Horizontal badge group. The visual badge shrinks with scale but the
+   * TAPPED rectangle never goes below `MIN_TOUCH`; the target grows around
+   * the badge centre and does not collide with neighbours because they grow
+   * by the same amount.
    */
   private pillGroup(
     row: Phaser.GameObjects.Container,
@@ -585,9 +595,9 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   /**
-   * Değer rozeti: çıplak altın rakam koyu panelde kayboluyordu ve kaydırıcıyla
-   * ilişkisi belirsizdi. Kendi rozetinin içinde hem okunuyor hem de "bu satırın
-   * değeri" olduğu bir bakışta anlaşılıyor.
+   * Value badge: a bare gold number got lost on the dark panel and its
+   * relation to the slider was unclear. In its own badge it both reads and
+   * is understood at a glance as "this row's value".
    */
   private valueBadge(
     x: number,

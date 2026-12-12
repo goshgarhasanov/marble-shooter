@@ -1,78 +1,84 @@
 /**
- * Reklam katmanı soyutlaması.
+ * Ad layer abstraction.
  *
- * Aynı oyun kodu üç farklı gelir kanalında çalışacak:
- *   - web / Poki        → Poki SDK
- *   - web / CrazyGames  → CrazyGames SDK
- *   - mobil / Capacitor → LevelPlay mediation
+ * The same game code runs on several revenue channels:
+ *   - web / Poki        -> Poki SDK
+ *   - web / CrazyGames  -> CrazyGames SDK
+ *   - Yandex, Telegram  -> their platform back-ends (src/platform/)
+ *   - mobile / Capacitor -> LevelPlay mediation (planned)
  *
- * Oyun bunlardan hangisinde çalıştığını bilmemeli. Bu arayüzü 1. günden
- * koymak, sonradan üç ayrı SDK'yı oynanış koduna serpiştirmekten çok ucuz.
+ * The game must not know which one it runs on. Putting this interface in
+ * on day one is far cheaper than sprinkling several SDKs through gameplay
+ * code later. WHEN an ad may show is decided by `AdPolicy`
+ * (src/platform/adPolicy.ts), not by providers.
  */
 /**
- * Yerleşim adları. Portal panellerinde gelir bu adlara göre ayrışıyor, o
- * yüzden serbest dize yerine tek listede duruyorlar: aynı yerleşimi iki
- * farklı yazımla göndermek raporu sessizce ikiye böler.
+ * Placement names. Portal dashboards split revenue by these names, so they
+ * live in one list instead of free strings: sending the same placement with
+ * two spellings silently splits the report in two.
  *
- * HEPSİ İSTEĞE BAĞLI. Hiçbiri ilerlemenin önünde durmuyor — ödüllü reklamı
- * ilerleme kapısı yapmak Poki'de doğrudan ret sebebi.
+ * ALL ARE OPTIONAL. None stands in the way of progress: making a rewarded
+ * ad a progress gate is a direct rejection reason on Poki.
  */
 export const PLACEMENT = {
-  /** Kaybedilen bölümde canlanma. */
+  /** Revive in a lost level. */
   continue: 'continue',
-  /** Bölüm KAZANILDIKTAN sonra toplanan coin'i ikiye katlama. */
+  /** Double the coins collected AFTER a level is won. */
   doubleCoins: 'double-coins',
-  /** Bölüm başında "bombayla başla" denemesi. */
+  /** "Start with a bomb" offer at the start of a level. */
   levelBooster: 'level-booster',
-  /** Bölüm araları geçiş reklamı (ödüllü değil). */
+  /** Interstitial between levels (not rewarded). */
   levelEnd: 'level-end',
 } as const
 
+/** One of the `PLACEMENT` values. */
 export type Placement = (typeof PLACEMENT)[keyof typeof PLACEMENT]
 
+/** What every ad back-end implements. Calls never throw; a failure means "no ad". */
 export interface AdProvider {
   readonly name: string
 
   init(): Promise<void>
 
   /**
-   * Ödüllü reklam gerçekten gösterilebilir mi?
+   * Can a rewarded ad really be shown?
    *
-   * Arayüz buna bakarak karar veriyor: envanter yoksa "Reklam izle" düğmesi
-   * hiç çizilmiyor. Basıldığında hiçbir şey olmayan bir düğme, olmayan
-   * düğmeden çok daha kötü.
+   * The UI decides by this: without inventory the "Watch ad" button is not
+   * drawn at all. A button that does nothing when pressed is far worse than
+   * no button.
    */
   rewardedAvailable(): boolean
 
   /**
-   * Ödüllü reklam. Kullanıcı sonuna kadar izlediyse true döner.
+   * Rewarded ad. Returns true if the user watched to the end.
    *
-   * `placement` raporlama içindir; akışı değiştirmez. Bilinen adlar için
-   * `PLACEMENT` sabitini kullan.
+   * `placement` is for reporting; it does not change the flow. Use the
+   * `PLACEMENT` constant for known names.
    */
   rewarded(placement: Placement): Promise<boolean>
 
-  /** Geçiş reklamı. Bölüm aralarında; sık kullanma, D1 retention'ı düşürür. */
+  /** Interstitial. Between levels; do not overuse, it lowers D1 retention. */
   interstitial(placement: Placement): Promise<void>
 
   /**
-   * Portal SDK'ları oynanışın ne zaman başlayıp durduğunu bilmek ister
-   * (reklamı doğru anda göstermek için). Poki bunu zorunlu tutuyor.
+   * Portal SDKs want to know when gameplay starts and stops (to show ads at
+   * the right moment). Poki requires it.
    */
   gameplayStart(): void
   gameplayStop(): void
   loadingFinished(): void
 }
 
-/** Geliştirme ortamı için: hiçbir şey göstermez, ödüllüyü hep başarılı sayar. */
+/** For development: shows nothing, always counts the rewarded ad as watched. */
 export class NullAdProvider implements AdProvider {
   readonly name = 'null'
 
   async init(): Promise<void> {}
 
   /**
-   * Geliştirmede true: ödüllü akış SDK olmadan denenebilsin. Üretimde false,
-   * çünkü gerçek reklam yokken bedava "devam et" vermek dengeyi bozar.
+   * True in development so the rewarded flow can be tried without an SDK.
+   * False in production, because a free "continue" without a real ad would
+   * break the balance.
    */
   rewardedAvailable(): boolean {
     return import.meta.env.DEV
@@ -87,9 +93,9 @@ export class NullAdProvider implements AdProvider {
     console.info(`[ads] geçiş reklamı atlandı: ${placement}`)
   }
 
-  // Geliştirmede portal olaylarını konsoldan doğrulayabilmek için yazılıyor:
-  // sekme gizlendiğinde `gameplayStop`un gerçekten gittiği ancak böyle
-  // görülebiliyor.
+  // Logged in development so portal events can be checked from the console:
+  // only this way can you see that `gameplayStop` really goes out when the
+  // tab is hidden.
   gameplayStart(): void {
     console.info('[ads] gameplayStart')
   }

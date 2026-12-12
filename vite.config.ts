@@ -15,8 +15,8 @@ export function devHost(env: Record<string, string | undefined> = process.env): 
 }
 
 export default defineConfig({
-  // Portallar (Poki / CrazyGames) oyunu bir alt klasörden servis eder.
-  // Mutlak yol kullanırsan build orada çalışmaz.
+  // Portals (Poki / CrazyGames) serve the game from a subfolder.
+  // With absolute paths the build does not work there.
   base: './',
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   build: {
@@ -26,8 +26,8 @@ export default defineConfig({
     chunkSizeWarningLimit: 1500,
     rollupOptions: {
       output: {
-        // Phaser'ı ayrı chunk'ta tut: oyun kodu değiştiğinde tarayıcı
-        // önbelleği motoru yeniden indirmesin.
+        // Keep Phaser in its own chunk: when game code changes, the browser
+        // cache does not download the engine again.
         manualChunks: { phaser: ['phaser'] },
       },
     },

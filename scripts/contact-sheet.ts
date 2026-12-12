@@ -1,3 +1,10 @@
+/**
+ * Dev tool: contact sheet of the shop characters (open/blink pairs, with
+ * sample marbles) for eyeballing the art in src/game/characters/.
+ *
+ *   OUT=/tmp/sheet.png npx tsx scripts/contact-sheet.ts [id,id,...]
+ *   env: SZ (cell px, 300), COLS (4), NOMARBLE=1 (no marbles), OUT (png path)
+ */
 import { createCanvas } from '@napi-rs/canvas'
 import { writeFileSync } from 'node:fs'
 import { CHARACTER_ART } from '../src/game/characters/index.ts'

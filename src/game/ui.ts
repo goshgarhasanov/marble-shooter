@@ -1,3 +1,13 @@
+/**
+ * Shared UI kit for every scene: palette, fonts, panel/badge textures,
+ * scene transitions, staggered entrances, count-ups, buttons, sliders,
+ * toggles and the language picker.
+ *
+ * Use these instead of hand-built widgets so screens share one look and the
+ * accessibility fixes (tap target sizes, readable disabled states, reduced
+ * motion) apply everywhere. Sizes are device px; multiply design sizes by
+ * `layout.ui` (src/game/layout.ts). Visual direction: docs/research/premium-look-and-feel.md.
+ */
 import Phaser from 'phaser'
 import { Audio } from '../audio'
 import { TEX } from './textures'
@@ -8,8 +18,10 @@ import { paintGildedPanel, toneOfAccent } from './gildedPaint'
 /** Carved display face shared with the title screen (egyptMenu.ANCIENT_FONT). */
 const ANCIENT_FONT = '"Cinzel Decorative", "Trajan Pro", Georgia, serif'
 
+/** Body text font stack (the carved display face is `ANCIENT_FONT`). */
 export const FONT = 'Trebuchet MS, Segoe UI, Verdana, sans-serif'
 
+/** UI colours (numbers for Phaser fills, strings for text). */
 export const PALETTE = {
   gold: '#f5d90a',
   goldInt: 0xf5d90a,
@@ -18,42 +30,43 @@ export const PALETTE = {
   red: '#e5484d',
   green: '#30a46c',
 
-  // --- Arayüz yüzeyleri ---
-  // Eski palet sadece "altın + soluk gri" idi; kaydırıcı rayı, kapalı düğme ve
-  // seçilmemiş dil rozeti hep aynı sönük griye düşüyor, koyu zeminde
-  // kayboluyordu. Aşağıdaki tonlar KADEMELİ: her etkileşimli öğenin dolu/boş,
-  // seçili/seçilmemiş hâli arasında gözle görülür bir parlaklık farkı var.
+  // --- UI surfaces ---
+  // The old palette was only "gold + pale grey"; slider rails, off buttons
+  // and unselected language badges all fell to the same dull grey and
+  // vanished on dark floors. The tones below are GRADED: every interactive
+  // element has a visible brightness difference between full/empty and
+  // selected/unselected.
 
-  /** Boş ray / kapalı anahtar gövdesi — zeminden belirgin biçimde AÇIK. */
+  /** Empty rail / off switch body: clearly LIGHTER than the floor. */
   surface: '#26324a',
   surfaceInt: 0x26324a,
-  /** Yükseltilmiş rozet (seçilmemiş dil, değer etiketi arkası). */
+  /** Raised badge (unselected language, behind value labels). */
   raised: '#2f3d59',
   raisedInt: 0x2f3d59,
-  /** Yüzey kenarı — koyu zeminde sınırı çizer, öğe "yüzer" görünür. */
+  /** Surface edge: draws the border on a dark floor, the element looks "floating". */
   border: '#6a7ea6',
   borderInt: 0x6a7ea6,
 
-  /** İkincil metin: eski `dim` gövde metni için fazla soluktu. */
+  /** Secondary text: the old `dim` was too faint for body text. */
   muted: '#b6c2d9',
   mutedInt: 0xb6c2d9,
 
-  /** Açık anahtar dolgusu. */
+  /** On-switch fill. */
   on: '#2fbf71',
   onInt: 0x2fbf71,
-  /** Açık anahtarın üzerindeki yazı — yeşil üstüne KOYU okunur. */
+  /** Text on an on-switch: DARK reads on green. */
   onText: '#06210f',
-  /** Seçili altın rozetin üzerindeki yazı. */
+  /** Text on the selected gold badge. */
   goldText: '#171203',
 
-  /** Kaydırıcı dolgusunun açık ucu — düz altın yerine hacimli görünsün. */
+  /** Light end of the slider fill, so it looks rounded instead of flat gold. */
   goldLightInt: 0xfff08a,
 }
 
 /**
- * İşletim sistemi "hareketi azalt" diyorsa true. Girişler, sayaçlar ve sahne
- * geçişleri bu durumda anında tamamlanır — animasyon bir bilgi taşımıyor,
- * sadece süsleme; erişilebilirlik için feda edilebilir.
+ * True if the OS asks to "reduce motion". Entrances, counters and scene
+ * transitions then complete instantly: the animation carries no
+ * information, it is only decoration, and can be sacrificed for accessibility.
  */
 export function reducedMotion(): boolean {
   try {
@@ -64,8 +77,8 @@ export function reducedMotion(): boolean {
 }
 
 /**
- * Yaldızlı çerçeveli panel dokusu. Menü, HUD ve düğmeler aynı görsel dili
- * paylaşsın diye tek yerden üretiliyor.
+ * Gilded framed panel texture. Generated in one place so the menu, the HUD
+ * and the buttons share one visual language.
  */
 export function panelTexture(
   scene: Phaser.Scene,
@@ -84,8 +97,8 @@ export function panelTexture(
 }
 
 /**
- * Yuvarlak köşeli düz rozet dokusu. Dil seçici ve değer etiketleri gibi küçük
- * öğeler için panelTexture'ın gradyanı fazla ağır kaçıyor.
+ * Flat rounded badge texture. For small items like the language picker and
+ * value labels, panelTexture's gradient is too heavy.
  */
 export function pillTexture(
   scene: Phaser.Scene,
@@ -119,12 +132,13 @@ export function pillTexture(
 }
 
 /**
- * Sahne geçişi. `scene.start` tek karede zıplıyordu; burada kamera kısa bir
- * fade ile kararıp yeni sahneye devrediyor.
+ * Scene transition. `scene.start` jumped in a single frame; here the camera
+ * fades out briefly and hands over to the new scene.
  *
- * Kamera olayına GÜVENİLMİYOR: önceki geçişten kalan bir efekt varsa Phaser
- * yeni fadeOut'u yok sayar ve 'camerafadeoutcomplete' hiç tetiklenmez —
- * düğme siyah ekranda ölü kalırdı. Zamanlayıcı her koşulda çalışır.
+ * The camera event is NOT trusted: if an effect from a previous transition
+ * is still around, Phaser ignores the new fadeOut and
+ * 'camerafadeoutcomplete' never fires; the button would be dead on a black
+ * screen. A timer works in every case.
  */
 export function transitionTo(scene: Phaser.Scene, key: string, data?: object): void {
   const flag = scene as Phaser.Scene & { __leaving?: boolean }
@@ -140,7 +154,7 @@ export function transitionTo(scene: Phaser.Scene, key: string, data?: object): v
   scene.time.delayedCall(215, () => scene.scene.start(key, data))
 }
 
-/** Sahne açılışındaki yumuşak giriş — `transitionTo`'nun karşılığı. */
+/** Soft entrance when a scene opens; the counterpart of `transitionTo`. */
 export function fadeInScene(scene: Phaser.Scene): void {
   const flag = scene as Phaser.Scene & { __leaving?: boolean }
   flag.__leaving = false
@@ -149,8 +163,8 @@ export function fadeInScene(scene: Phaser.Scene): void {
 }
 
 /**
- * Öğeleri sırayla (stagger) içeri sokar. Hepsini aynı anda göstermek ekranı
- * tek hamlede "yapıştırıyor"; kademeli giriş göze hiyerarşiyi de anlatıyor.
+ * Brings items in one after another (stagger). Showing all at once "slaps"
+ * the screen in one go; a staggered entrance also tells the eye the hierarchy.
  */
 export function appear(
   scene: Phaser.Scene,
@@ -180,8 +194,8 @@ export function appear(
 }
 
 /**
- * Sayıyı 0'dan hedefe sayarak doldurur. Profil ekranında istatistikler
- * "kazanılmış" hissettirsin diye; hareket kısıtlıysa doğrudan yazılır.
+ * Counts a number up from 0 to the target, so profile stats feel "earned";
+ * with reduced motion it is written directly.
  */
 export function countUp(
   scene: Phaser.Scene,
@@ -209,6 +223,7 @@ export function countUp(
   })
 }
 
+/** What `makeButton` returns: the container plus label/enable controls. */
 export interface ButtonHandle {
   container: Phaser.GameObjects.Container
   setLabel(text: string): void
@@ -216,15 +231,15 @@ export interface ButtonHandle {
 }
 
 /**
- * Basılabilir düğme.
+ * Pressable button.
  *
- * GİRDİ ve GÖRSEL bilerek ayrı nesnelerde:
- *  - Girdi bir `Zone` üzerinde. Zone'un isabet alanı kendi genişlik/yüksekliği
- *    olduğundan tüm yüzey tıklanabilir; imleç sadece kenarda değil her yerde
- *    "pointer" olur.
- *  - Animasyon iç container'da. Özel isabet alanı olan bir Container'ı
- *    ölçeklemek Phaser'da isabet testini bozuyor (düğme büyüyor ama
- *    tıklanmıyordu) — o yüzden girdi taşıyan nesne asla ölçeklenmiyor.
+ * INPUT and VISUALS are deliberately on separate objects:
+ *  - Input is on a `Zone`. A Zone's hit area is its own width/height, so the
+ *    whole surface is clickable and the cursor turns into "pointer"
+ *    everywhere, not just at the edge.
+ *  - Animation is on the inner container. Scaling a Container with a custom
+ *    hit area breaks hit testing in Phaser (the button grew but could not be
+ *    clicked), so the object carrying input is never scaled.
  */
 export function makeButton(
   scene: Phaser.Scene,
@@ -252,15 +267,15 @@ export function makeButton(
 
   const bg = scene.add.image(0, 0, key)
 
-  // Sürekli hafifçe nefes alan kenar parıltısı — durağan düğme cansız görünür.
+  // An edge glow that keeps gently breathing: a static button looks lifeless.
   const glow = scene.add
     .image(0, 0, key)
     .setTint(tone === 'turquoise' || tone === 'malachite' ? 0x7affe0 : 0xffd060)
     .setBlendMode(Phaser.BlendModes.ADD)
     .setAlpha(0.04)
 
-  // Basma anında çakan beyaz parlama. Yalnız ölçek küçülmesi dokunmatik
-  // ekranda parmağın altında kalıyor, geri bildirim görünmüyordu.
+  // White flash at the moment of pressing. A scale-down alone stayed under
+  // the finger on touch screens; the feedback was not visible.
   const flash = scene.add
     .image(0, 0, key)
     .setTint(0xffffff)
@@ -314,7 +329,7 @@ export function makeButton(
     paused: reducedMotion(),
   })
 
-  // Girdi katmanı: asla ölçeklenmez, isabet alanı tüm yüzeyi kaplar.
+  // Input layer: never scaled, its hit area covers the whole surface.
   const zone = scene.add.zone(0, 0, w, h).setInteractive({ useHandCursor: true })
 
   const container = scene.add.container(x, y, [visual, zone])
@@ -354,8 +369,8 @@ export function makeButton(
       duration: 240,
       ease: 'Quad.easeOut',
     })
-    // Geri çağrıyı tween'in onComplete'inden AYIR: sahne değişiminde tween
-    // yok edilirse tıklama yutuluyordu.
+    // DETACH the callback from the tween's onComplete: if the tween was
+    // destroyed by a scene change, the click was swallowed.
     scene.time.delayedCall(90, onClick)
   })
 
@@ -368,8 +383,8 @@ export function makeButton(
     },
     setEnabled: (value) => {
       enabled = value
-      // Devre dışı düğme SÖNÜK ama OKUNUR kalmalı: 0.55 alfa yazıyı koyu
-      // zeminde görünmez yapıyordu ("ON" düğmesi kayboluyordu).
+      // A disabled button must stay DIM but READABLE: 0.55 alpha made the text
+      // invisible on dark floors (the "ON" button vanished).
       if (value) gold()
       else text.setColor(PALETTE.muted)
       bg.setTint(value ? 0xffffff : 0x9a9aa6)
@@ -399,7 +414,7 @@ export function pressBounce(scene: Phaser.Scene, target: Phaser.GameObjects.Cont
   })
 }
 
-/** Düğme kenarından fırlayan küçük parıltılar. */
+/** Small sparkles shooting from the button edge. */
 function sparkleBurst(
   scene: Phaser.Scene,
   x: number,
@@ -433,20 +448,21 @@ function sparkleBurst(
   }
 }
 
+/** What `makeSlider` returns. */
 export interface SliderHandle {
   container: Phaser.GameObjects.Container
   setValue(value: number): void
 }
 
 /**
- * 0..1 arası sürüklenebilir ayar çubuğu.
+ * Draggable setting bar, 0..1.
  *
- * Eski hâlinde ray ile dolgu arasındaki fark ayırt edilmiyordu (ikisi de koyu
- * gri), 70 ile 80 aynı görünüyordu. Şimdi:
- *  - boş ray AÇIK lacivert + belirgin kenar,
- *  - dolu kısım altın gradyan,
- *  - tutamak beyaz göbek + altın halka + koyu dış halka (her zeminde ayrışır),
- *  - sürüklerken tutamak büyür ve arkasında hale yanar.
+ * In the old version rail and fill could not be told apart (both dark
+ * grey), 70 and 80 looked the same. Now:
+ *  - the empty rail is LIGHT navy with a clear edge,
+ *  - the filled part is a gold gradient,
+ *  - the handle is a white core + gold ring + dark outer ring (stands out on any floor),
+ *  - while dragging the handle grows and a halo lights up behind it.
  */
 export function makeSlider(
   scene: Phaser.Scene,
@@ -464,7 +480,7 @@ export function makeSlider(
 
   const bar = scene.add.graphics()
 
-  // Tutamağın arkasındaki hale — sürüklerken parlar, boştayken sönük durur.
+  // Halo behind the handle: glows while dragging, dim when idle.
   const halo = scene.add
     .image(0, 0, TEX.glow)
     .setDisplaySize(knobR * 5, knobR * 5)
@@ -472,8 +488,8 @@ export function makeSlider(
     .setBlendMode(Phaser.BlendModes.ADD)
     .setAlpha(0.16)
 
-  // Tutamak iki halkalı: koyu dış halka altın dolgunun üstünde de,
-  // açık ray üzerinde de tutamağın sınırını çizer.
+  // Two-ring handle: the dark outer ring marks the handle's edge both over
+  // the gold fill and over the light rail.
   const knobRing = scene.add.circle(0, 0, knobR + 3, 0x0a1020, 0.95)
   const knob = scene.add.circle(0, 0, knobR, 0xfffdf2)
   knob.setStrokeStyle(Math.max(3, Math.round(3.5 * ui)), PALETTE.goldInt)
@@ -483,13 +499,13 @@ export function makeSlider(
   const draw = (): void => {
     bar.clear()
 
-    // Boş ray.
+    // Empty rail.
     bar.fillStyle(0x1a2437, 1)
     bar.fillRoundedRect(0, -r, width, th, r)
     bar.lineStyle(2, PALETTE.borderInt, 0.9)
     bar.strokeRoundedRect(0, -r, width, th, r)
 
-    // Dolu kısım: altın gövde + üstünde açık bir vurgu şeridi (hacim hissi).
+    // Filled part: gold body + a light highlight strip on top (sense of volume).
     const fw = Math.max(current * width, current > 0 ? th : 0)
     if (fw > 0) {
       bar.fillStyle(PALETTE.goldInt, 1)
@@ -506,7 +522,7 @@ export function makeSlider(
 
   draw()
 
-  // Girdi yine ayrı bir Zone'da — çubuğun her yerine basılabilsin.
+  // Input again on a separate Zone, so the bar can be pressed anywhere.
   const zone = scene.add
     .zone(width / 2, 0, width + 40 * ui, Math.max(46, 50 * ui))
     .setInteractive({ useHandCursor: true })
@@ -516,8 +532,8 @@ export function makeSlider(
   let dragging = false
 
   const apply = (pointerX: number): void => {
-    // Dunya matrisi kullaniliyor: kaydirici bir satir container'inin ICINDE
-    // durunca `container.x` yerel koordinat olur ve surukleme kayardi.
+    // The world matrix is used: when the slider sits INSIDE a row container,
+    // `container.x` is a local coordinate and dragging drifted.
     const originX = container.getWorldTransformMatrix().tx
     const local = Phaser.Math.Clamp((pointerX - originX) / width, 0, 1)
     current = local
@@ -560,6 +576,7 @@ export function makeSlider(
   }
 }
 
+/** What `makeToggle` returns. */
 export interface ToggleHandle {
   container: Phaser.GameObjects.Container
   setValue(value: boolean): void
@@ -567,12 +584,12 @@ export interface ToggleHandle {
 }
 
 /**
- * Gerçek bir açık/kapalı anahtarı.
+ * A real on/off switch.
  *
- * Eskiden bu bir `makeButton` idi: kapalıyken gri aksanlı koyu panel, koyu
- * zeminde neredeyse görünmüyordu ve "şu an açık mı, basınca mı açılır"
- * belirsizdi. Anahtarda durum konumdan (topuz solda/sağda) ve renkten
- * (yeşil/gri) aynı anda okunur.
+ * It used to be a `makeButton`: when off, a dark panel with a grey accent,
+ * nearly invisible on a dark floor, and it was unclear whether it "is on now"
+ * or "turns on when pressed". A switch reads its state from position (knob
+ * left/right) and colour (green/grey) at once.
  */
 export function makeToggle(
   scene: Phaser.Scene,
@@ -608,8 +625,8 @@ export function makeToggle(
   const onX = w / 2 - r
   const offX = -w / 2 + r
 
-  // Yazı, topuzun BOŞ BIRAKTIĞI yarıya ortalanır. Sabit bir kaydırma
-  // kullanınca uzun çeviriler ("KAPALI", "ВЫКЛ") rayın dışına taşıyordu.
+  // The text is centred in the half the knob LEAVES FREE. A fixed offset let
+  // long translations ("KAPALI", "ВЫКЛ") spill outside the rail.
   const inset = pad * 1.2
   const offLabelX = (offX + knobR + (w / 2 - inset)) / 2
   const onLabelX = (-w / 2 + inset + (onX - knobR)) / 2
@@ -628,7 +645,7 @@ export function makeToggle(
     label.setText(on ? labels.on : labels.off)
     label.setColor(on ? PALETTE.onText : PALETTE.muted)
 
-    // Uzun çeviri boşluğa sığmıyorsa yazı küçültülür — kırpmaktansa küçült.
+    // If a long translation does not fit the gap the text shrinks: shrink rather than clip.
     label.setScale(1)
     if (label.width > freeWidth) label.setScale(freeWidth / label.width)
 
@@ -674,7 +691,7 @@ export function makeToggle(
     },
     setEnabled: (v) => {
       enabled = v
-      // Devre dışı da olsa OKUNUR kalsın; 0.5 alfa yazıyı yok ediyordu.
+      // Even disabled it must stay READABLE; 0.5 alpha wiped the text out.
       container.setAlpha(v ? 1 : 0.72)
       zone.input!.enabled = v
     },
@@ -682,11 +699,11 @@ export function makeToggle(
 }
 
 /**
- * Dil seçici satırı — her ekranda aynı yerde.
+ * Language picker row, in the same place on every screen.
  *
- * Seçili dil ALTIN DOLU rozet + koyu yazı; seçilmemişler açık lacivert rozet +
- * açık gri yazı. Eskiden seçilmemişler sadece soluk gri metindi ve koyu
- * zeminde "tıklanabilir" olduklarına dair hiçbir işaret yoktu.
+ * The selected language is a GOLD-FILLED badge with dark text; unselected
+ * ones a light navy badge with light grey text. Unselected ones used to be
+ * just faint grey text with no sign on the dark floor that they were clickable.
  */
 export function makeLanguageRow(
   scene: Phaser.Scene,
@@ -707,7 +724,7 @@ export function makeLanguageRow(
   pillTexture(scene, offKey, pw, ph, { fill: PALETTE.raised, stroke: PALETTE.border, lineWidth: 2 })
 
   return locales.map((code, i) => {
-    // x,y satırın SOL-ÜST köşesi (eski davranışla aynı); rozet oradan büyür.
+    // x,y is the row's TOP-LEFT corner (same as the old behaviour); the badge grows from there.
     const cxp = x + i * step + pw / 2
     const cyp = y + ph / 2
     const isActive = code === active
@@ -715,7 +732,7 @@ export function makeLanguageRow(
     const bg = scene.add.image(cxp, cyp, isActive ? onKey : offKey).setDepth(54)
 
     if (isActive && !reducedMotion()) {
-      // Seçili rozet hafifçe nefes alsın — hangisinin etkin olduğu bir bakışta.
+      // The selected badge gently breathes: which one is active, at a glance.
       scene.tweens.add({
         targets: bg,
         scale: 1.06,
@@ -736,9 +753,9 @@ export function makeLanguageRow(
       .setOrigin(0.5)
       .setDepth(55)
 
-    // Dokunma hedefi METNİN DEĞİL, ayrı bir görünmez dikdörtgenin üstünde.
-    // Metnin kendisini etkileşimli yapmak ui=0,62'de ~16×13 px'lik bir hedef
-    // bırakıyordu; WCAG 2.5.8 asgarisi 24×24, mobil kılavuzu 44×44.
+    // The touch target is NOT the text but a separate invisible rectangle.
+    // Making the text itself interactive left a ~16x13 px target at ui=0.62;
+    // the WCAG 2.5.8 minimum is 24x24, mobile guidelines 44x44.
     const hit = scene.add
       .rectangle(cxp, cyp, Math.max(pw, 44), Math.max(ph, 44), 0x000000, 0)
       .setDepth(56)
@@ -761,7 +778,7 @@ export function makeLanguageRow(
       onSelect(code)
     })
 
-    // Zemin ve hedef metne bağlı: çağıran satırı tek parça hâlinde taşıyabilsin.
+    // Background and target follow the text, so the caller can move the row as one piece.
     btn.setData('bg', bg)
     btn.setData('hit', hit)
     return btn

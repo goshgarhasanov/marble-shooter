@@ -5,13 +5,14 @@ import { BALANCE } from '../src/core/balance'
 import { levelSpec } from '../src/core/levels'
 
 /**
- * Profil oyuncunun TEK kalıcı verisi: rekoru, ilerlemesi, parası ve satın
- * aldıkları burada. Bozulması geri alınamaz olduğu için üç şey kilitleniyor:
- * toplama mantığı (koşu toplamı ile bölüm puanı karıştırılmamalı), eski
- * kayıtların bozulmadan yüklenmesi ve kaydın portal bulut sınırına sığması.
+ * The profile is the player's ONLY persistent data: their record, progress,
+ * money and purchases live here. Corrupting it cannot be undone, so three
+ * things are locked down: the summing logic (the run total and the level
+ * score must not be mixed up), old saves loading intact, and the save
+ * fitting the portal cloud limit.
  *
- * Modül profili bellekte tuttuğu için her test TAZE bir kopya ister — bu
- * yüzden dinamik import sorgu dizesiyle çağrılıyor.
+ * The module keeps the profile in memory, so every test needs a FRESH
+ * copy; that is why the dynamic import is called with a query string.
  */
 
 type ProfileModule = typeof import('../src/profile')
@@ -20,7 +21,7 @@ type StorageModule = typeof import('../src/storage')
 const KEY = 'ms.profile'
 let seq = 0
 
-/** Depoyu temizler ve profili sıfırdan keşfedecek taze bir kopya verir. */
+/** Clears storage and returns a fresh copy that will discover the profile from scratch. */
 async function freshProfile(saved?: unknown): Promise<ProfileModule> {
   const storage = (await import('../src/storage')) as StorageModule
   // A fresh device: no save and no backup of one.
@@ -34,7 +35,7 @@ async function freshProfile(saved?: unknown): Promise<ProfileModule> {
   return (await import(url)) as ProfileModule
 }
 
-/** Bölüm sonu kaydının varsayılanları; test yalnızca ilgilendiği alanı verir. */
+/** Defaults for a level-end record; a test passes only the fields it cares about. */
 function run(over: Partial<Parameters<ProfileModule['recordGame']>[0]> = {}) {
   return {
     levelScore: 1000,
@@ -55,9 +56,9 @@ function run(over: Partial<Parameters<ProfileModule['recordGame']>[0]> = {}) {
 test('totalScore bölüm puanlarını toplar, koşu toplamını DEĞİL', async () => {
   const profile = await freshProfile()
 
-  // GameScene puanı bölümler arasında biriktiriyor: üçüncü bölüm bittiğinde
-  // `score` zaten 3000. Bunu her bölümde toplama eklemek toplam puanı
-  // katlıyordu (1000 + 2200 + 3000 = 6200).
+  // GameScene accumulates the score across levels: when the third level
+  // ends `score` is already 3000. Adding it to the total at every level
+  // multiplied the total score (1000 + 2200 + 3000 = 6200).
   profile.recordGame(run({ levelScore: 1000, score: 1000, level: 1 }))
   profile.recordGame(run({ levelScore: 1200, score: 2200, level: 2 }))
   profile.recordGame(run({ levelScore: 800, score: 3000, level: 3 }))
@@ -90,7 +91,7 @@ test('sanitizeName kontrol karakterlerini atar ve uzunluğu sınırlar', async (
 })
 
 test('eski kayıttaki eksik alanlar varsayılanla tamamlanır', async () => {
-  // Cüzdan ve ilerleme alanları eklenmeden önce yazılmış bir profil.
+  // A profile written before the wallet and progress fields existed.
   const profile = await freshProfile({
     name: 'Eski',
     createdAt: '2024-01-01T00:00:00.000Z',
@@ -133,7 +134,7 @@ test('yıldız yalnızca iyileşerek yazılır', async () => {
   profile.recordGame(run({ level: 4, shotsFired: par, cleared: true }))
   assert.equal(profile.getLevelStars(4), 3)
 
-  // Aynı bölümü kötü oynamak kazanılmışı geri almamalı.
+  // Playing the same level badly must not take back what was earned.
   const again = profile.recordGame(run({ level: 4, shotsFired: par * 3, cleared: true }))
   assert.equal(again.stars, 1, 'bu koşunun yıldızı düşük olmalı')
   assert.equal(profile.getLevelStars(4), 3, 'kayıtlı yıldız düşmemeli')
@@ -185,7 +186,7 @@ test('satın alım ve envanter kalıcı', async () => {
   assert.equal(profile.getItemCount('startBomb'), 1)
   assert.equal(profile.consumeItem('startBomb'), true)
   assert.equal(profile.consumeItem('startBomb'), false, 'stok bitince tüketilemez')
-  // Sıfırlanan girdi kayıttan silinmeli — boyut bütçesi seyrekliğe dayanıyor.
+  // An emptied entry must be removed from the save; the size budget depends on sparseness.
   assert.deepEqual(profile.getProfile().inventory, {})
 })
 
@@ -204,7 +205,7 @@ test('istatistik sıfırlama cüzdanı ve satın alımları korur', async () => 
 test('kayıt gzip sonrası 10 KB altında kalır', async () => {
   const profile = await freshProfile()
 
-  // Aşırı uç oyuncu: 500 bölüm oynamış, her şeyi almış.
+  // An extreme player: played 500 levels, bought everything.
   for (let n = 1; n <= 500; n++) profile.setLevelStars(n, (n % 3) + 1)
   for (const id of ['skinCoral', 'skinAzure', 'skinViolet', 'skinGold', 'skinFrost']) {
     profile.grantItem(id)
@@ -217,8 +218,8 @@ test('kayıt gzip sonrası 10 KB altında kalır', async () => {
 
   const json = JSON.stringify(profile.getProfile())
   const gz = gzipSync(json).byteLength
-  // Portal bulut kaydı sınırı: Y8 30 KB, Yandex 200 KB. 10 KB kendi
-  // bütçemiz — sınıra dayanmadan büyümeye yer bırakıyor.
+  // Portal cloud save limits: Y8 30 KB, Yandex 200 KB. 10 KB is our own
+  // budget, leaving room to grow before hitting a limit.
   assert.ok(gz < 10 * 1024, `gzip boyutu ${gz} bayt (ham ${json.length})`)
 })
 

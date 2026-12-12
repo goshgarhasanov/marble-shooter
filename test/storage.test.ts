@@ -2,31 +2,32 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
 /**
- * `src/storage.ts`'in TEK varlık sebebi localStorage'a erişilemediğinde oyunun
- * ayakta kalması: portal iframe'inde, Safari'nin izleme korumasında ve gizli
- * sekmede erişim SecurityError fırlatıyor ve korumasız bir getItem oyunu siyah
- * ekrana düşürüyor. Buradaki testler o düşüş yolunu kilitliyor.
+ * The ONLY reason `src/storage.ts` exists is keeping the game alive when
+ * localStorage is not accessible: in a portal iframe, under Safari's
+ * tracking protection and in private tabs, access throws SecurityError and
+ * an unprotected getItem drops the game to a black screen. These tests
+ * lock down that fallback path.
  *
- * Modül `backend`i ilk erişimde önbelleğe aldığı için her senaryo TAZE bir
- * modül kopyası ister — bu yüzden dinamik import sorgu dizesiyle çağrılıyor.
+ * The module caches its `backend` on first access, so every scenario needs
+ * a FRESH module copy; that is why the dynamic import uses a query string.
  */
 
 type StorageModule = typeof import('../src/storage')
 
 let seq = 0
 
-/** Önbelleğe alınmamış, davranışı sıfırdan keşfedecek bir storage kopyası. */
+/** An uncached storage copy that will discover its behaviour from scratch. */
 async function freshStorage(): Promise<StorageModule> {
   const url = `${new URL('../src/storage.ts', import.meta.url).href}?n=${++seq}`
   return (await import(url)) as StorageModule
 }
 
-/** globalThis.localStorage'ı geçici olarak değiştirir. */
+/** Temporarily replaces globalThis.localStorage. */
 function stubLocalStorage(value: unknown): void {
   Object.defineProperty(globalThis, 'localStorage', { value, configurable: true })
 }
 
-/** Erişimin kendisi fırlatan localStorage — Safari'nin izleme koruması. */
+/** A localStorage whose very access throws: Safari's tracking protection. */
 function stubThrowingAccess(): void {
   Object.defineProperty(globalThis, 'localStorage', {
     get() {
@@ -60,8 +61,8 @@ test('localStorage erişimi fırlattığında bellek yedeğine düşer', async (
   const storage = await freshStorage()
 
   assert.equal(storage.isPersistent(), false, 'kalıcılık yok sayılmalı')
-  // Fırlatan depoya rağmen yazıp okuyabilmek şart: oyun tam oynanır kalır,
-  // sadece sekme kapanınca ayarlar kaybolur.
+  // Writing and reading despite a throwing store is a must: the game stays
+  // fully playable, settings are only lost when the tab closes.
   storage.setItem('ms.test', 'v')
   assert.equal(storage.getItem('ms.test'), 'v')
   storage.removeItem('ms.test')
@@ -69,8 +70,8 @@ test('localStorage erişimi fırlattığında bellek yedeğine düşer', async (
 })
 
 test('yazma kotası sıfır olan depo (gizli sekme) yedeğe düşürür', async () => {
-  // Safari gizli sekmede OKUMAYA izin verip yazmayı reddediyordu; hata ancak
-  // ilk setItem'da ortaya çıktığı için varlık kontrolü yetmiyor.
+  // Safari's private tab allowed READS but refused writes; the error only
+  // showed on the first setItem, so an existence check is not enough.
   stubLocalStorage(
     fakeStorage({
       setItem() {
@@ -125,8 +126,8 @@ test('erişim oturum ortasında iptal edilse bile okuma sürer', async () => {
 
   storage.setItem('ms.test', 'v')
   alive = false
-  // Bellekteki kopya her zaman en güncel olan: depo ortada koptuğunda bile
-  // oyuncu ayarını kaybetmeden oynamaya devam eder.
+  // The in-memory copy is always the newest: even when the store drops out
+  // mid-session the player keeps playing without losing their settings.
   assert.equal(storage.getItem('ms.test'), 'v')
   storage.setItem('ms.test', 'v2')
   assert.equal(storage.getItem('ms.test'), 'v2')

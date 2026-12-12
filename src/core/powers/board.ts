@@ -67,6 +67,7 @@ export function runAt(balls: readonly Ball[], index: number): [number, number] {
   return [lo, hi]
 }
 
+/** A marble hit by `rayCast`: where it lies on its track and how far along the ray. */
 export interface RayHit extends Located {
   /** Distance along the ray (px). */
   t: number

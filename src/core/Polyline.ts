@@ -1,16 +1,20 @@
 import type { PathGeometry, Vec2 } from './types'
 
 /**
- * Sık örneklenmiş noktalardan yay-uzunluğuna göre parametrelenmiş bir yol kurar.
+ * Builds an arc-length parameterised path from densely sampled points.
  *
- * Neden gerekli: bezier/spline eğrilerinde `t` parametresi yay uzunluğuyla
- * orantılı DEĞİLDİR — eğrinin sıkışık yerlerinde aynı `t` adımı daha kısa mesafe
- * kat eder. Zincirdeki toplar sabit aralıkla dizilmek zorunda olduğu için
- * kümülatif mesafe tablosu üzerinden gerçek mesafeyle çalışıyoruz.
+ * Why: on bezier/spline curves the parameter `t` is NOT proportional to arc
+ * length; in tight parts of the curve the same `t` step covers less
+ * distance. Chain marbles must sit at a fixed spacing, so we work with real
+ * distance through a cumulative distance table.
+ *
+ * Shared by the sim and the server replay (keep it deterministic). The
+ * `*Into` variants write into a caller's vector so hot render paths
+ * allocate nothing per frame.
  */
 export class Polyline implements PathGeometry {
   private readonly pts: Vec2[]
-  /** cum[i] = başlangıçtan pts[i]'ye kadar olan yay uzunluğu. */
+  /** cum[i] = arc length from the start to pts[i]. */
   private readonly cum: Float64Array
   readonly length: number
 
@@ -32,7 +36,7 @@ export class Polyline implements PathGeometry {
   private hi = 1
   private t = 0
 
-  /** `d` mesafesini içeren parçayı ve o parça içindeki oranı bulur (→ lo, hi, t). */
+  /** Finds the piece containing distance `d` and the fraction within it (-> lo, hi, t). */
   private locate(d: number): void {
     const target = d < 0 ? 0 : d > this.length ? this.length : d
 
@@ -66,11 +70,11 @@ export class Polyline implements PathGeometry {
   }
 
   /**
-   * Bir noktanın yola olan yaklaşık en kısa mesafesi.
+   * Approximate shortest distance from a point to the path.
    *
-   * Boşluktan atış tespitinde kullanılıyor: mermi yolun üzerinden geçtiği
-   * halde hiçbir topa değmediyse, oradaki boşluktan geçmiş demektir.
-   * `step` ile örnekleme seyreltilir — her karede çağrıldığı için önemli.
+   * Used for gap-shot detection: if a shot crossed over the track without
+   * touching any marble, it went through the gap there. `step` thins the
+   * sampling, which matters because this is called every frame.
    */
   distanceTo(p: Vec2, step = 4): number {
     let best = Number.POSITIVE_INFINITY

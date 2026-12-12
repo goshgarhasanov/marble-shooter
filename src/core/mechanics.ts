@@ -12,6 +12,7 @@ import type { PowerUp } from './powerups'
 import { pick, type Rng } from './rng'
 import type { Vec2 } from './types'
 
+/** One marble of a level's precomputed plan (colour plus its special state). */
 export interface PlannedMarble {
   color: number
   lock?: number
@@ -221,6 +222,7 @@ export class ChainSet implements ShotTarget {
   }
 }
 
+/** What the guardian (boss) does: turn marbles to stone, or push the chain forward. */
 export type BossAttack = 'petrify' | 'surge'
 
 /**
@@ -281,6 +283,7 @@ export function timeLeft(spec: LevelSpec, elapsed: number): number {
   return spec.rules.timeLimit > 0 ? Math.max(0, spec.rules.timeLimit - elapsed) : Number.POSITIVE_INFINITY
 }
 
+/** "So close" info for the loss panel, or null when the player was not close. */
 export type NearMiss =
   | { kind: 'balls'; left: number }
   | { kind: 'meter'; percent: number }

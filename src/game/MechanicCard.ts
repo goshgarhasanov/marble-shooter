@@ -1,3 +1,8 @@
+/**
+ * "New mechanic" card shown at the start of a level whose rule the player
+ * has never seen (ice, stone, clock...). Seen mechanics are remembered in
+ * localStorage key `ms.seenMechanics`. Texts come from src/i18n/variety.ts.
+ */
 import Phaser from 'phaser'
 import type { Mechanic } from '../core'
 import { mechanicInfo, mechanicName, tv } from '../i18n/variety'

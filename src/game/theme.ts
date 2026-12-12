@@ -6,37 +6,40 @@ import { getSettings, type ColorMode } from '../settings'
 import type { MarbleSymbol } from './paint'
 
 /**
- * Bölüme göre değişen görsel tema.
+ * Per-level visual theme (palette only).
  *
- * Bölüm sistemi yol, renk sayısı ve hızı değiştiriyor; ortam değişmezse bunlar
- * fark edilmiyor. Oyuncu 4. bölüme geçtiğini rakamdan değil, dünyanın rengi
- * değiştiği için anlamalı. Bu dosya sadece PALET tutar — çizimi
- * `src/game/textures.ts` yapar, böylece renk kararları tek yerde toplanıyor.
+ * The level system changes the track, the colour count and the speed; if
+ * the surroundings do not change, none of that is noticed. The player
+ * should feel they reached level 4 because the world changed colour, not
+ * because of a number. This file only holds the PALETTE; drawing is done in
+ * `src/game/textures.ts` and track3d.ts, so colour decisions live in one place.
  *
- * Palet seçiminin iki sert kısıtı var:
+ * Palette choice has two hard constraints:
  *
- * 1. Toplar her temada okunaklı kalmalı. Mermerlerin altı rengi (kırmızı,
- *    mavi, yeşil, sarı, mor, turuncu) canlı ve doygun; zemin de doygun olursa
- *    top zemine karışır. Bu yüzden arka planlar KOYU ve DÜŞÜK DOYGUNLUKTA —
- *    ayrım tondan (koyu zemin / parlak top) geliyor, renkten değil.
- * 2. Kurbağa zeminden ayrışmalı. Her temada kurbağaya, o temanın hâkim
- *    renginin karşıtı bir ten veriliyor: yeşil ormanda pembe, ateşte yeşim,
- *    mor alacakaranlıkta kehribar. Karşıt renk, koyu zeminde en ucuz kontrast.
+ * 1. Marbles must stay readable in every theme. The six marble colours
+ *    (red, blue, green, yellow, purple, orange) are vivid and saturated; a
+ *    saturated floor would swallow them. So backgrounds are DARK and LOW
+ *    SATURATION: separation comes from tone (dark floor / bright marble),
+ *    not hue.
+ * 2. The frog must stand out from the floor. Each theme gives the frog the
+ *    complement of the theme's dominant colour: pink in the green jungle,
+ *    jade in fire, amber in the purple dusk. A complementary colour is the
+ *    cheapest contrast on a dark floor.
  */
 export interface Theme {
   id: ThemeId
-  /** Taş kanal: kenar taşı, iç oluk, altın kılavuz çizgisi. */
+  /** Stone channel: rim stone, inner groove, golden guide line. */
   track: { stone: number; channel: number; guide: number }
   /** Air tint the groove's inner shadow is pushed towards (track3d.ts). */
   air: number
-  /** Bu bölümün kurbağa rengi. */
+  /** This level's frog colour. */
   frog: number
 }
 
 /**
- * Oyunun açılış teması ve tüm geriye uyumluluğun dayanağı: tema verilmeyen
- * her çağrı bunu kullanır, bu yüzden değerleri tema sisteminden önceki
- * görüntünün birebir aynısı.
+ * The opening theme and the anchor of all backwards compatibility: every
+ * call without a theme uses it, so its values are exactly the look from
+ * before the theme system.
  */
 const TEMPLE: Theme = {
   id: 'temple',
@@ -48,8 +51,8 @@ const TEMPLE: Theme = {
 const THEMES: Record<ThemeId, Theme> = {
   temple: TEMPLE,
 
-  // Nemli orman: yosunlu taş, yeşile boğulmuş zemin. Yeşil bir kurbağa burada
-  // kaybolurdu — zehirli ok kurbağasının pembesi hem doğru hem de en okunaklı.
+  // Humid jungle: mossy stone, a floor drowned in green. A green frog would
+  // vanish here; the poison dart frog's pink is both right and most readable.
   jungle: {
     id: 'jungle',
     air: 0x4f9b5e,
@@ -57,19 +60,20 @@ const THEMES: Record<ThemeId, Theme> = {
     frog: 0xe0569b,
   },
 
-  // Buzul: soğuk çelik mavisi. Kurbağa kırağı tonunda — ayrımı renkten değil
-  // TONDAN alıyor: koyu zeminde açık bir gövde.
+  // Glacier: cold steel blue. The frog is frost-toned: it separates by TONE,
+  // not hue: a light body on a dark floor.
   //
-  // Bu tema bir kez kırıktı: zemin (#3d6a78) ve kanal (#16303c) diğer beş
-  // temanın 4-5 katı parlaktı, mavi ve mor mermer üzerlerinde ÖLÇÜLEN
-  // 1,14:1 ve 2,65:1 kontrastla pratikte kaybolmuştu. Değerler ölçüyle
-  // yeniden kuruldu: nominal kanalda en düşük kontrast 3,50:1 (diğer
-  // temalar 3,54-3,78), zeminde 2,68:1 (diğerleri 2,50-2,80).
+  // This theme was broken once: the floor (#3d6a78) and channel (#16303c)
+  // were 4-5 times brighter than the other five themes, and blue and purple
+  // marbles practically vanished on them with MEASURED contrasts of 1.14:1
+  // and 2.65:1. The values were rebuilt by measurement: lowest contrast on
+  // the nominal channel 3.50:1 (other themes 3.54-3.78), on the floor 2.68:1
+  // (others 2.50-2.80).
   //
-  // `air` da koyulaştı, çünkü kanalın iç gölgesi (track3d.ts) onu %50
-  // saydamlıkla oluğun ortasına sürüyor: buzul teması
-  // GERÇEKTE görünen kanal renginde 1,01:1 ile açık ara sondaydı, şimdi
-  // 2,55:1 ile diğerlerinin (1,98-2,65) arasında.
+  // `air` was darkened too, because the channel's inner shadow (track3d.ts)
+  // smears it at 50 % opacity into the middle of the groove: the glacier
+  // theme was by far the worst on the channel colour ACTUALLY seen, at
+  // 1.01:1; now it is 2.55:1, among the others (1.98-2.65).
   ice: {
     id: 'ice',
     air: 0x3a586e,
@@ -77,8 +81,8 @@ const THEMES: Record<ThemeId, Theme> = {
     frog: 0x86e0dc,
   },
 
-  // Volkan: bazalt ve köz. Zemin sıcak olduğu için kurbağa soğuk yeşim —
-  // sıcak zeminde sıcak kurbağa erirdi.
+  // Volcano: basalt and embers. The floor is warm, so the frog is cool jade;
+  // a warm frog would melt into a warm floor.
   volcano: {
     id: 'volcano',
     air: 0xd93b2b,
@@ -86,8 +90,8 @@ const THEMES: Record<ThemeId, Theme> = {
     frog: 0x18b8a0,
   },
 
-  // Alacakaranlık: tozlu mor gökyüzü. Kehribar kurbağa morun karşıtı; sarı
-  // mermerden ayrılsın diye bilerek yanık/donuk tutuldu.
+  // Dusk: a dusty purple sky. The amber frog is purple's complement; kept
+  // deliberately burnt/muted so it separates from the yellow marble.
   dusk: {
     id: 'dusk',
     air: 0xc86fa0,
@@ -95,8 +99,8 @@ const THEMES: Record<ThemeId, Theme> = {
     frog: 0xd9902e,
   },
 
-  // Uçurum: neredeyse siyah derin su. Tek ışık kaynağı biyolüminesans, o
-  // yüzden kurbağa da parlıyor.
+  // Abyss: almost black deep water. The only light is bioluminescence, so
+  // the frog glows too.
   abyss: {
     id: 'abyss',
     air: 0x2fd0c0,
@@ -105,7 +109,7 @@ const THEMES: Record<ThemeId, Theme> = {
   },
 }
 
-/** Tema kimliğini palete çevirir. Bilinmeyen kimlikte açılış temasına düşer. */
+/** Turns a theme id into a palette. Unknown ids fall back to the opening theme. */
 export function themeOf(id: ThemeId): Theme {
   return THEMES[id] ?? TEMPLE
 }
@@ -150,32 +154,33 @@ export function levelTheme(id: ThemeId, level: number): Theme {
   return { ...base, air: hueRotate(base.air, shift) }
 }
 
-/** Tema verilmeyen çağrılar için varsayılan palet (eski görüntü). */
+/** Default palette for calls without a theme (the old look). */
 export const DEFAULT_THEME = TEMPLE
 
-// --------------------------------------------------- renk körlüğü paletleri
+// --------------------------------------------------- colour-blind palettes
 
 /**
- * `BALANCE.colors`'ın yerine geçen alternatif paletler.
+ * Alternative palettes that replace `BALANCE.colors`.
  *
- * Oyunun kendi paleti bir CVD türünde çöküyor: döteranopide kırmızı ile
- * yeşilin ölçülen L* değeri BİREBİR aynı (58,5) — gri tonlamada bile
- * ayrılmıyorlar; protanopide mavi ↔ mor ΔE=8,3; tritanopide kırmızı ↔
- * turuncu ΔE=11,2. 9. bölümde altı renge çıkınca her türde en az bir çift
- * birleşiyor ve oyun çözülemez oluyor.
+ * The game's own palette collapses under some CVD type: in deuteranopia the
+ * measured L* of red and green is EXACTLY the same (58.5), they do not
+ * separate even in greyscale; in protanopia blue <-> purple dE=8.3; in
+ * tritanopia red <-> orange dE=11.2. When level 9 reaches six colours, at
+ * least one pair merges for every type and the game becomes unsolvable.
  *
- * Aşağıdaki üç palet aramayla üretildi ve ÖLÇEREK seçildi. Her biri kendi
- * CVD türünde şunları sağlıyor:
- *   - en yakın ikili ΔE ≥ 32   (öncesi 8,3 / 21,9 / 11,2)
- *   - en yakın ikili |ΔL*| ≥ 8 (öncesi 0,0 — deuteran kırmızı/yeşil)
- *   - normal görüşte de en yakın ikili ΔE ≥ 35 (paylaşılan ekranda bozulmasın)
- *   - her rengin bağıl parlaklığı ≥ 0,15 → en açık tema zemininde 2,48:1,
- *     nominal kanalda 3,5:1 üstü kontrast (koyu zeminde kaybolmuyorlar)
+ * The three palettes below were generated by search and chosen BY
+ * MEASUREMENT. In its own CVD type each one guarantees:
+ *   - nearest pair dE >= 32   (before: 8.3 / 21.9 / 11.2)
+ *   - nearest pair |dL*| >= 8 (before: 0.0, deuteran red/green)
+ *   - with normal vision too, nearest pair dE >= 35 (a shared screen stays fine)
+ *   - every colour's relative luminance >= 0.15 -> 2.48:1 on the lightest
+ *     theme floor, above 3.5:1 on the nominal channel (they do not vanish on
+ *     dark floors)
  *
- * İndeks sırası `BALANCE.colors` ile aynı: aynı indeksin rengi değişir ama
- * kimliği değişmez, dolayısıyla eşleşme mantığı hiç etkilenmez. Sıralama
- * ayrıca orijinal renklere en yakın eşleşmeye göre atandı — kırmızının
- * yerinde kırmızımsı, mavinin yerinde mavimsi bir ton duruyor.
+ * Index order matches `BALANCE.colors`: the colour at an index changes but
+ * its id does not, so the matching logic is untouched. The order was also
+ * assigned by nearest match to the original colours: a reddish tone sits
+ * where red was, a bluish one where blue was.
  */
 const CVD_PALETTES: Record<ColorMode, readonly number[]> = {
   default: BALANCE.colors,
@@ -185,39 +190,38 @@ const CVD_PALETTES: Record<ColorMode, readonly number[]> = {
 }
 
 /**
- * Mermer indeksine düşen işaret.
+ * The symbol for a marble index.
  *
- * Altı renk = altı ayrı siluet. Karmaşık ikon yok: telefonda top yarıçapı
- * ~10 px'e iniyor, o boyutta okunan tek şey siluet.
+ * Six colours = six distinct silhouettes. No complex icons: on a phone the
+ * marble radius drops to ~10 px, and at that size only a silhouette reads.
  */
 const SYMBOLS: readonly MarbleSymbol[] = ['dot', 'triangle', 'diamond', 'plus', 'ring', 'bar']
 
-/** Rengin palet içindeki indeksi; paletin dışındaysa -1. */
+/** The colour's index within the palette; -1 if it is outside the palette. */
 export function marbleIndexOf(color: number): number {
-  // `BALANCE.colors` sabit değer birliği (literal union) olarak tiplenmiş;
-  // gelen renk çalışma anındaki bir sayı, o yüzden karşılaştırma genişletilmiş
-  // dizi üzerinden yapılıyor.
+  // `BALANCE.colors` is typed as a literal union; the incoming colour is a
+  // runtime number, so the comparison goes through the widened array.
   return (BALANCE.colors as readonly number[]).indexOf(color)
 }
 
-/** Etkin renk körlüğü modunun paleti. */
+/** The palette of the active colour-blind mode. */
 export function marblePalette(): readonly number[] {
   return CVD_PALETTES[getSettings().colorMode]
 }
 
 /**
- * Oyun mantığındaki renk kimliğini EKRANDA çizilecek renge çevirir.
+ * Turns the game-logic colour id into the colour to draw ON SCREEN.
  *
- * Kimlik (`BALANCE.colors` değeri) hiç değişmiyor — eşleşme, kaydedilmiş
- * bölüm ve testler aynı sayılarla çalışmaya devam ediyor. Değişen yalnızca
- * dokunun boyandığı renk, o da tek noktada.
+ * The id (the `BALANCE.colors` value) never changes: matching, saved levels
+ * and tests keep working with the same numbers. Only the colour the texture
+ * is painted with changes, and in one place.
  */
 export function marbleColorOf(color: number): number {
   const i = marbleIndexOf(color)
   return i < 0 ? color : (marblePalette()[i] ?? color)
 }
 
-/** Rengin işareti. Ayar kapalıysa ya da renk palet dışındaysa 'none'. */
+/** The colour's symbol. 'none' if the setting is off or the colour is outside the palette. */
 export function marbleSymbolOf(color: number): MarbleSymbol {
   if (!getSettings().symbols) return 'none'
   const i = marbleIndexOf(color)
@@ -225,9 +229,10 @@ export function marbleSymbolOf(color: number): MarbleSymbol {
 }
 
 /**
- * Doku anahtarına giren varyant eki. Ayarlar değişince ESKİ doku dönmesin
- * diye anahtarın parçası: varsayılan ayarda boş kalıyor, yani ayarlara hiç
- * dokunmamış oyuncunun doku anahtarları eskisiyle birebir aynı.
+ * Variant suffix that goes into texture keys. It is part of the key so the
+ * OLD texture does not come back after a settings change: with default
+ * settings it is empty, so a player who never touched the settings has
+ * exactly the same texture keys as before.
  */
 export function marbleVariantKey(): string {
   const { colorMode, symbols } = getSettings()

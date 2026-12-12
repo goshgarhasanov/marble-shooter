@@ -66,13 +66,16 @@ import {
   type ShotMod,
 } from '../powers'
 
+/** Fixed simulation rate. Every duration in the sim is an integer tick count at this rate. */
 export const TICK_HZ = 60
 export const DT = 1 / TICK_HZ
 /** Fire cooldown in ticks: 300 ms normally, ~110 ms with the accuracy power. */
 export const FIRE_TICKS = 18
+/** Fire cooldown with the accuracy power (ticks). */
 export const FIRE_TICKS_FAST = 7
 /** Aim vectors travel as integers in 1/8 canonical px (int16 range). */
 export const AIM_UNIT = 8
+/** Largest aim component that fits the log's int16 encoding. */
 export const AIM_MAX = 32767
 /** Ticks between a lost life and the next attempt (the old 1.5 s restart). */
 export const BETWEEN_TICKS = 90
@@ -87,12 +90,20 @@ const POWER_RETRY = SECONDS(1.5)
 const FIRST_COIN = SECONDS(6.5)
 const COIN_LIFE = SECONDS(9.4)
 const ACCURACY_TICKS = SECONDS(POWER_CONFIG.accuracySeconds)
+/** Ticks the chain may keep rolling after the last shot before "out of shots" is declared. */
 const OUT_OF_SHOTS_GRACE = SECONDS(2.2)
+/**
+ * Hidden rubber band: each failed attempt slows the march by 6 %, at most
+ * 18 % (`1 - min(ASSIST_MAX, fails * ASSIST_STEP)`). Ranked modes pin it off.
+ */
 const ASSIST_STEP = 0.06
 const ASSIST_MAX = 0.18
+/** `winStreak` (previous wins) from which a level starts with a free bomb: the third win in a row. */
 const STREAK_BOMB_FROM = 2
+/** Failed attempts after which the aim line is given for free (`freeHelp`, render only). */
 const FREE_HELP_AFTER = 3
 
+/** Boosters bought before the level (the server grants them on the ticket). */
 export interface SimBoosters {
   startBomb: boolean
   aimLine: boolean
@@ -137,6 +148,7 @@ export interface SimParams {
   heroLevel: number
 }
 
+/** Offline/test defaults for `SimParams`: starting lives, no boosters, one continue. */
 export function defaultParams(level: number, seed: number): SimParams {
   return {
     level,
@@ -156,6 +168,11 @@ export function defaultParams(level: number, seed: number): SimParams {
   }
 }
 
+/**
+ * Everything the player can do. Aim vectors are integers from the frog in
+ * `1/AIM_UNIT` px (canonical board coordinates, not screen). Recorded at
+ * tick t, applied before step t+1.
+ */
 export type SimInput =
   | { t: 'fire'; ax: number; ay: number }
   | { t: 'swap' }
@@ -164,8 +181,14 @@ export type SimInput =
   /** Hero power, aimed like a shot (integer vector from the frog, 1/8 px). */
   | { t: 'power'; ax: number; ay: number }
 
+/** Why an attempt was lost: the chain reached the hole, the clock ran out, the shots ran out. */
 export type LoseReason = 'hole' | 'time' | 'shots'
 
+/**
+ * Everything renderers react to. Drained from `LevelSim.events` after each
+ * step; positions are canonical board px. Events never feed back into the
+ * simulation.
+ */
 export type SimEvent =
   | { e: 'match'; track: number; points: Vec2[]; color: number; combo: number; at: Vec2; gain: number; count: number }
   | { e: 'bomb'; points: Vec2[]; color: number; at: Vec2; gain: number }
@@ -203,6 +226,7 @@ export type SimEvent =
   /** A bank shot bounced off a wall. */
   | { e: 'bounce'; at: Vec2 }
 
+/** A flying shot (canonical px, px per tick). */
 export interface SimProjectile {
   id: number
   x: number
@@ -228,6 +252,7 @@ export interface SimProjectile {
   speed: number
 }
 
+/** A collectible coin on the board; `expires` is a tick. */
 export interface SimCoin {
   id: number
   x: number
@@ -235,6 +260,7 @@ export interface SimCoin {
   expires: number
 }
 
+/** `play` an attempt runs; `between` the pause after a lost life; `won`/`over` final. */
 export type SimPhase = 'play' | 'between' | 'won' | 'over'
 
 /** What a finished run reports (the server pays from its own copy). */
@@ -285,6 +311,12 @@ const freshStats = (): RunStats => ({
   goldenPopped: 0,
 })
 
+/**
+ * One level run, start to finish (all attempts). Build it with params,
+ * feed inputs with `apply()`, advance with `step()`; read state, drain
+ * `events`. Must stay deterministic: see the file header and
+ * docs/DEVELOPING.md "Changing the simulation safely".
+ */
 export class LevelSim {
   readonly params: SimParams
   readonly spec: LevelSpec

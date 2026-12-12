@@ -1,3 +1,4 @@
+/** Public surface of the deterministic simulation (src/core/sim). Import from here, not from the files. */
 export * from './LevelSim'
 export * from './log'
 export { Recorder } from './recorder'

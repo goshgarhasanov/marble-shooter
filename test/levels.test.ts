@@ -4,9 +4,9 @@ import { BALANCE } from '../src/core/balance'
 import { LEVEL_COUNT, RULES, baseSpec, levelSpec, starsFor } from '../src/core/levels'
 
 /**
- * Zorluk eğrisi elle yazıldığı için kolayca bozulabilir: bir bölümün hızını
- * ayarlarken sıradakini yanlışlıkla kolaylaştırmak, oyunu ortadan çökertir.
- * Buradaki testler eğrinin yönünü kilitliyor.
+ * The difficulty curve is hand-written, so it breaks easily: making the
+ * next level easier by mistake while tuning one level's speed wrecks the
+ * game from the middle. These tests lock the curve's direction.
  */
 
 test('bölüm numarası ve renk sayısı sınırların içinde', () => {
@@ -62,15 +62,16 @@ test('geçersiz bölüm numarası ilk bölüme düşer', () => {
 })
 
 /**
- * Yıldız ölçütü SÜRE DEĞİL ATIŞ VERİMLİLİĞİ: süreye bağlamak Zuma'nın nişan
- * alma anını cezalandırırdı. Par'ın teorik minimumun altına düşmesi 3 yıldızı
- * matematiksel olarak imkânsız kılar — asıl korunan şey bu.
+ * The star criterion is SHOT EFFICIENCY, NOT TIME: tying it to time would
+ * punish the genre's aiming moment. Par dropping below the theoretical
+ * minimum would make 3 stars mathematically impossible; that is what is
+ * really protected here.
  */
 
 test('par atış sayısı her bölümde ULAŞILABİLİR', () => {
   for (const n of [1, 2, 7, 10, 13, 50, LEVEL_COUNT]) {
     const spec = levelSpec(n)
-    // Bir atış zincirden en iyi ihtimalle `ballsPerShot` top eksiltir.
+    // At best one shot removes `ballsPerShot` marbles from the chain.
     // On a boss level the boss falls after `bossHp` pops.
     const needed = spec.rules.bossHp > 0 ? spec.rules.bossHp : spec.balls
     const minimum = Math.ceil(needed / BALANCE.stars.ballsPerShot)
@@ -97,7 +98,7 @@ test('bitirilmeyen bölüm ne kadar iyi oynanırsa oynansın 0 yıldız', () => 
 })
 
 test('bitirilen bölüm par çok aşılsa bile 1 yıldızın altına düşmez', () => {
-  // İlerleme yıldıza bağlanacak: bitirdiği bölümden sıfır alan oyuncu tıkanır.
+  // Progress is tied to stars: a player who gets zero for a finished level gets stuck.
   const par = levelSpec(5).parShots
   assert.equal(starsFor(5, par * 10, true), 1)
 })

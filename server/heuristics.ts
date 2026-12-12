@@ -16,6 +16,7 @@
  */
 import type { Trace } from '../src/core/sim'
 
+/** One shot as the replay saw it: tick, aim vector, whether it was accepted, and how long after the reload it came. */
 export interface ShotSample {
   tick: number
   ax: number
@@ -25,6 +26,7 @@ export interface ShotSample {
   wait: number
 }
 
+/** The raw automation signals of a run (inputs to `suspicionOf`). */
 export interface Signals {
   /** Accepted shots looked at. */
   shots: number
@@ -40,6 +42,7 @@ export interface Signals {
   strengths: Record<string, number>
 }
 
+/** Suspicion score plus the signals behind it; stored on the run, never blocks a payout alone. */
 export interface Suspicion {
   score: number
   signals: Signals
@@ -71,6 +74,7 @@ export function shotGaps(shots: readonly ShotSample[]): number[] {
   return gaps
 }
 
+/** Standard deviation / mean; 0 for fewer than two samples. Low values mean machine-regular timing. */
 export function coefficientOfVariation(xs: readonly number[]): number {
   if (xs.length < 2) return 0
   const mean = xs.reduce((a, b) => a + b, 0) / xs.length
@@ -94,6 +98,7 @@ export function snapShare(shots: readonly ShotSample[], aim: Trace['aim']): numb
   return snapped / shots.length
 }
 
+/** Scores a run's shots and aim trace for automation (tests: test/heuristics.test.ts). */
 export function suspicionOf(allShots: readonly ShotSample[], trace: Trace | null): Suspicion {
   const shots = allShots.filter((s) => s.accepted)
   const signals: Signals = { shots: shots.length, rhythmCv: null, instant: null, aimPerShot: null, snap: null, strengths: {} }

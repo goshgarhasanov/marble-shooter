@@ -1,3 +1,9 @@
+/**
+ * End-of-session hook (research F11, docs/research/curiosity.md): after a
+ * few levels or on leaving, a card teases what is next (a novelty, a
+ * tablet piece, a chest) to bring the player back. The choice is the pure
+ * `pickSessionHook` in src/core/meta.ts.
+ */
 import Phaser from 'phaser'
 import { GREAT_TABLET, greatTabletPieces, pickSessionHook } from '../core'
 import { mechanicName, tv } from '../i18n/variety'

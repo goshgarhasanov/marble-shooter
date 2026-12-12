@@ -59,6 +59,7 @@ import {
 } from '../src/core/events'
 import type { RunSubmission } from './validate'
 
+/** What `buildApp` needs besides the database (server/index.ts fills it from the environment; tests inject clocks and replayers). */
 export interface Config {
   /**
    * Exact site origin, e.g. https://marble.example.com. Mutations from other
@@ -106,6 +107,7 @@ const CREATE_PER_BLOCK = { burst: 120, perHour: 120 }
  * creation (see `adoptionOf` and docs/SECURITY.md "Offline progress").
  */
 export const ADOPT_MAX_LEVEL = 21
+/** Coin cap of that adoption (see ADOPT_MAX_LEVEL). */
 export const ADOPT_MAX_COINS = 1000
 /** Replay timeout of a deferred run (background, one at a time; normal finishes get the pool's 2 s). */
 const DEFERRED_TIMEOUT_MS = 30_000
@@ -163,6 +165,7 @@ const hashToken = (token: string): Buffer => createHash('sha256').update(token).
 
 /** Short public player code, e.g. MS-7K3F9QXA. No 0/O/1/I to avoid misreading. */
 const ID_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+/** New random public player id (`MS-` + 8 chars, crypto `randomInt`). */
 export function newPublicId(): string {
   let out = 'MS-'
   for (let i = 0; i < 8; i++) out += ID_ALPHABET[randomInt(0, ID_ALPHABET.length)]
@@ -174,6 +177,7 @@ export function newPublicId(): string {
  * another device. Only scrypt(salt, code) is stored.
  */
 const CODE_LEN = 12
+/** New random login code, formatted `XXXX-XXXX-XXXX`; store only its scrypt hash. */
 export function newLoginCode(): string {
   let out = ''
   for (let i = 0; i < CODE_LEN; i++) out += ID_ALPHABET[randomInt(0, ID_ALPHABET.length)]
@@ -363,6 +367,15 @@ const limit = (max: number, timeWindow: string, keyGenerator?: (req: FastifyRequ
 })
 const byIp = (req: FastifyRequest): string => ipKey(req.ip)
 
+/**
+ * Builds the Fastify app with every route, hook and limit. Used by
+ * server/index.ts (production, `pg`), server/dev.ts (PGlite) and the tests
+ * (test/server.test.ts, security.test.ts, accounts.test.ts, session.test.ts
+ * drive it with `app.inject`). A new route must keep the rules in the file
+ * header: CSRF guard, zod-validated body, account-keyed rate limit,
+ * `lockUser()` inside a `db.tx` for anything that moves money, and a
+ * red-team test in test/server.test.ts.
+ */
 export async function buildApp(db: Db, config: Config): Promise<FastifyInstance> {
   const now = config.now ?? (() => new Date())
   const random = config.random ?? cryptoRandom

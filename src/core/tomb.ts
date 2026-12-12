@@ -27,8 +27,10 @@ export const TOMB_LIVES = 3
  * account (server/tomb.ts, tombEligibility).
  */
 export const TOMB_MIN_ACCOUNT_HOURS = 24
+/** Campaign clears an account needs before it may play the ranked tomb. */
 export const TOMB_MIN_CLEARS = 3
 
+/** One step of the 7-step Daily Tomb reward row. */
 export interface TombReward {
   coins: number
   gems: number
@@ -51,6 +53,7 @@ export const TOMB_ROW: readonly TombReward[] = [
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 86_400_000
 
+/** Validates a `YYYY-MM-DD` day string. */
 export function isTombDay(day: string): boolean {
   return DAY_RE.test(day) && !Number.isNaN(Date.parse(day + 'T00:00:00Z'))
 }
@@ -60,6 +63,7 @@ export function tombDayOf(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
+/** The UTC day `by` days after `day` (negative goes back). */
 export function shiftDay(day: string, by: number): string {
   return tombDayOf(new Date(Date.parse(day + 'T00:00:00Z') + by * DAY_MS))
 }
@@ -138,6 +142,7 @@ export function scoreGrid(timeline: readonly number[], cells = 10): string {
   return gains.map((g) => SQUARES[g <= 0 ? 0 : Math.min(4, 1 + Math.floor((g / best) * 3.999))]).join('')
 }
 
+/** What the spoiler-free share card needs (no layout, no moves). */
 export interface ShareInput {
   day: string
   score: number
@@ -150,6 +155,7 @@ export interface ShareInput {
   url?: string
 }
 
+/** The emoji share card text for a finished tomb attempt. */
 export function shareCard(s: ShareInput): string {
   const head = `${s.words.title} #${tombNumber(s.day)} ${s.cleared ? '🏺' : '💀'} ${s.cleared ? s.words.cleared : s.words.fallen}`
   const score = `⭐ ${s.score.toLocaleString('en-US')}` + (s.rank ? `  ·  ${s.words.rank} ${s.rank}${s.players ? `/${s.players}` : ''}` : '')

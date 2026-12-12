@@ -35,11 +35,13 @@ export const ARCHETYPES = [
   'pirate',
 ] as const
 
+/** One of the 20 scene archetypes (graveyard, ruins, ...). */
 export type ArchetypeId = (typeof ARCHETYPES)[number]
 
 /** Variants painted per archetype. */
 export const VARIANTS = 5
 
+/** Which archetype and variant (0..4) a level is set in. */
 export interface LevelScene {
   archetype: ArchetypeId
   /** 0..VARIANTS-1 */

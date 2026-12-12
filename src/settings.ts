@@ -1,35 +1,42 @@
-/** Kalıcı oyuncu ayarları. localStorage'da saklanır. */
+/**
+ * Persistent player settings (audio levels, accessibility, language-free
+ * preferences), stored in localStorage key `ms.settings` via ./storage.ts.
+ * Scenes read with `getSettings()` and write with `updateSettings()`.
+ */
 
 import * as storage from './storage'
 
 /**
- * Renk körlüğü paleti. `default` oyunun kendi paleti; diğer üçü o CVD
- * türünde ÖLÇEREK ayrıştırılmış alternatif paletler (bkz. game/theme.ts).
+ * Colour-blind palette. `default` is the game's own palette; the other three
+ * are alternative palettes separated BY MEASUREMENT for that CVD type (see
+ * game/theme.ts).
  */
 export type ColorMode = 'default' | 'protan' | 'deutan' | 'tritan'
 
+/** Colour modes in the order the settings screen cycles through them. */
 export const COLOR_MODES = ['default', 'protan', 'deutan', 'tritan'] as const
 
-/** Metin/arayüz büyütme kademeleri. WCAG 1.4.4 için %200'e kadar gerekmez;
- *  oyun arayüzü %150'nin üstünde sarmalı yaşanmaz derecede küçültüyor. */
+/** Text/UI scale steps. WCAG 1.4.4 does not require up to 200 % here;
+ *  above 150 % the game UI shrinks the spiral to an unplayable size. */
 export const TEXT_SCALES = [1, 1.25, 1.5] as const
 
+/** The saved settings object (`ms.settings`). */
 export interface Settings {
   /** 0..1 */
   music: number
   /** 0..1 */
   sfx: number
-  /** Combo anonsları ("Double!", "Triple!") */
+  /** Combo callouts ("Double!", "Triple!") */
   voice: boolean
   /**
-   * Ana ses kesme. Müzik ve efekt seviyelerinden AYRI bir anahtar: oyuncu
-   * seviyelerini kaybetmeden sesi tek dokunuşla kesip geri açabiliyor.
+   * Master mute. A switch SEPARATE from the music and effects levels: the
+   * player can cut and restore sound with one tap without losing the levels.
    *
-   * Eskiden `ms.muted` diye ayrı bir localStorage anahtarındaydı ve Ayarlar
-   * ekranı onu ne gösteriyor ne değiştiriyordu — HUD'dan sessize alan oyuncu,
-   * Ayarlar'dan müziği sonuna kadar açtığında hiç ses duymuyor, sebebini de
-   * göremiyordu. Artık tek kaynak burası; `AudioEngine.readMuted()` alan
-   * yoksa eski anahtardan bir kez göç ettiriyor.
+   * It used to live in a separate localStorage key `ms.muted`, which the
+   * Settings screen neither showed nor changed: a player who muted from the
+   * HUD and then turned music all the way up in Settings heard nothing and
+   * could not see why. This is now the single source; `AudioEngine.readMuted()`
+   * migrates the old key once if the field is missing.
    */
   muted: boolean
   /** Music switched off (HUD 🎵 button). Keeps the music volume untouched. */
@@ -37,18 +44,18 @@ export interface Settings {
   /** Sound effects and voice switched off (HUD 🔊 button). */
   sfxOff: boolean
   /**
-   * Mermerlerin üstündeki renkten bağımsız işaretler.
+   * Colour-independent symbols on the marbles.
    *
-   * Varsayılan AÇIK. Gerekçe: bu ayarı en çok ihtiyaç duyan oyuncu, 9. bölümde
-   * altı renge çıkınca oyunu çözemeyip bırakan oyuncu — ayarlar ekranını
-   * açmadan önce. Kapalı varsayılan, özelliği tam da onu arayacak kişiden
-   * saklıyor. Bedeli sadece estetik ve küçük: işaret camın içinde, kostiğin
-   * altında duruyor.
+   * Default ON. Reason: the player who needs this most is the one who gives
+   * up at level 9 when six colours arrive, before ever opening the settings
+   * screen. An OFF default hides the feature from exactly the person who
+   * would look for it. The cost is small and only aesthetic: the symbol sits
+   * inside the glass, under the caustic.
    */
   symbols: boolean
-  /** Renk körlüğü paleti. */
+  /** Colour-blind palette. */
   colorMode: ColorMode
-  /** Arayüz/metin ölçeği çarpanı (bkz. TEXT_SCALES). */
+  /** UI/text scale factor (see TEXT_SCALES). */
   textScale: number
 }
 
@@ -68,6 +75,7 @@ const DEFAULTS: Settings = {
 
 let current: Settings = { ...DEFAULTS }
 
+/** Reads and sanitises the saved settings (defaults for missing or corrupt fields). */
 export function loadSettings(): Settings {
   try {
     const raw = storage.getItem(KEY)
@@ -91,10 +99,12 @@ export function loadSettings(): Settings {
   return current
 }
 
+/** The current settings (in memory; cheap to call every frame). */
 export function getSettings(): Settings {
   return current
 }
 
+/** Merges `patch` into the settings and persists them. Returns the new settings. */
 export function updateSettings(patch: Partial<Settings>): Settings {
   current = { ...current, ...patch }
   if (patch.music !== undefined) current.music = clamp01(patch.music)
@@ -106,12 +116,13 @@ export function updateSettings(patch: Partial<Settings>): Settings {
 }
 
 /**
- * Sessizlik alanı eklenmeden ÖNCE kaydedilmiş tercihi kurtarır.
+ * Rescues the preference saved BEFORE the mute field existed.
  *
- * Alan `ms.settings` içine girdiği an `AudioEngine`'in kendi göç yolu bir
- * daha çalışmaz (orada `typeof s.muted === 'boolean'` kontrolü var ve artık
- * hep sağlanıyor). Göçün doğru yeri zaten burası: kalıcı biçimin sahibi bu
- * dosya. Eski anahtarı okuyan tek yer olarak kalıyor, yazan yok.
+ * Once the field is inside `ms.settings`, `AudioEngine`'s own migration
+ * never runs again (it checks `typeof s.muted === 'boolean'`, which now
+ * always holds). The right place for the migration is here anyway: this
+ * file owns the persisted format. It stays the only reader of the old key;
+ * nothing writes it.
  */
 function legacyMuted(): boolean {
   try {
@@ -125,12 +136,12 @@ function clamp01(v: number): number {
   return Math.min(Math.max(v, 0), 1)
 }
 
-/** Eski/bozuk kayıt bir daha asla tanınmayan bir moda kilitlemesin. */
+/** An old/corrupt save must never lock the game into an unknown mode. */
 function validColorMode(v: unknown): ColorMode {
   return COLOR_MODES.includes(v as ColorMode) ? (v as ColorMode) : DEFAULTS.colorMode
 }
 
-/** Kayıtlı değeri en yakın kademeye oturtur; sayı değilse varsayılana döner. */
+/** Snaps the saved value to the nearest step; falls back to the default if not a number. */
 function validTextScale(v: unknown): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) return DEFAULTS.textScale
   let best: number = TEXT_SCALES[0]
@@ -138,5 +149,5 @@ function validTextScale(v: unknown): number {
   return best
 }
 
-// En yüksek skor artık profilde tutuluyor (src/profile.ts). Tek kaynak
-// olsun diye buradaki eski uygulama kaldırıldı.
+// The high score now lives in the profile (src/profile.ts). The old
+// implementation here was removed so there is a single source.

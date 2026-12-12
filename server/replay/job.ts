@@ -6,6 +6,7 @@
 import { LOG_LIMITS, LogFormatError, decodeLog, decodeTrace, replay, type SimParams, type SimSummary, type Trace } from '../../src/core/sim'
 import { SUPPORTED_SIM_VERSIONS } from '../../src/core/sim/version'
 
+/** Input of one replay: the server's params plus the client's base64 log and trace. */
 export interface ReplayJob {
   params: SimParams
   /** Simulation version the ticket was issued for. */
@@ -19,6 +20,7 @@ export interface ReplayJob {
   timeoutMs?: number
 }
 
+/** The replay ran: the server's own summary and the parsed trace. */
 export interface ReplayOk {
   ok: true
   summary: SimSummary
@@ -32,6 +34,7 @@ export interface ReplayOk {
   trace: Trace | null
 }
 
+/** The log was malformed, too large, from another SIM_VERSION, or ended early. */
 export interface ReplayFail {
   ok: false
   /**
@@ -45,6 +48,7 @@ export interface ReplayFail {
 
 export type ReplayOutcome = ReplayOk | ReplayFail
 
+/** Decodes and replays one job; never throws (errors become `ReplayFail`). */
 export function runJob(job: ReplayJob): ReplayOutcome {
   let log
   try {

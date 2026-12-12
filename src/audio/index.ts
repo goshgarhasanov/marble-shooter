@@ -7,8 +7,8 @@ import { Sfx } from './Sfx'
 import { Voice } from './Voice'
 
 /**
- * Ses sisteminin tek giriş noktası. Sahneler bunu kullanır, alt katmanları
- * (osilatörler, zamanlayıcı, konuşma sentezi) bilmez.
+ * The single entry point of the audio system. Scenes use this and know
+ * nothing about the layers below (oscillators, scheduler, speech synthesis).
  */
 export class Audio {
   readonly engine: AudioEngine
@@ -30,9 +30,9 @@ export class Audio {
     }
     this.voice = new Voice()
     this.applySettings()
-    // Sekme gizlenince sesi kesen dinleyici. Burada kuruluyor ki ses
-    // sistemini kim ilk uyandırırsa dinleyici de o anda kesin olarak var
-    // olsun — hiçbir sahnenin bunu hatırlaması gerekmiyor.
+    // The listener that silences audio when the tab is hidden. Installed here
+    // so it is guaranteed to exist the moment anyone first wakes the audio
+    // system; no scene has to remember it.
     installLifecycle(this)
   }
 
@@ -44,11 +44,11 @@ export class Audio {
   }
 
   /**
-   * Ayarlardaki ses seviyelerini bus'lara uygular.
+   * Applies the settings' volume levels to the buses.
    *
-   * Sessizlik de ayarların bir alanı: kaydırıcıyı sonuna kadar açıp hiç ses
-   * duymamanın sebebi eskiden görünmez bir sessizlik anahtarıydı. Ayarlar her
-   * uygulandığında motor o alana da eşitleniyor.
+   * Mute is a settings field too: hearing nothing with the slider all the
+   * way up used to be caused by an invisible mute key. Every time settings
+   * are applied, the engine is synced to that field as well.
    */
   applySettings(): void {
     const s = getSettings()
@@ -58,12 +58,12 @@ export class Audio {
     this.engine.syncMuted()
   }
 
-  /** İlk kullanıcı etkileşiminde çağrılmalı — tarayıcı kuralı. */
+  /** Must be called on the first user gesture (browser rule). */
   unlock(): void {
     this.engine.unlock()
   }
 
-  /** Sessizlik tercihi — HUD düğmesi ve Ayarlar ekranı aynı yeri kullanır. */
+  /** Mute preference; the HUD button and the Settings screen use the same place. */
   get muted(): boolean {
     return this.engine.isMuted
   }
@@ -101,8 +101,8 @@ export class Audio {
   }
 
   /**
-   * Patlama geri bildirimi: ses + (combo varsa) yükseliş ve sesli anons.
-   * Tek çağrıda tüm işitsel tepkiyi verir.
+   * Pop feedback: the sound plus (with a combo) a riser and a voice callout.
+   * All the audio response in one call.
    */
   matchFeedback(combo: number, ballCount: number): void {
     this.sfx.match(combo, ballCount)
@@ -112,17 +112,17 @@ export class Audio {
 
     if (combo >= 2) this.sfx.stinger(combo)
     if (getSettings().voice) {
-      // Kısa gecikme: anons patlamanın üstüne binmesin.
+      // Short delay: the callout must not land on top of the explosion.
       window.setTimeout(() => this.voice.say(text, getSettings().sfx), 90)
     }
   }
 
   /**
-   * Reklam süresince sesi kıs, sonra ayarlardaki seviyeye dön.
+   * Ducks audio during an ad, then returns to the settings' level.
    *
-   * Sessize alma düğmesini (engine.setMuted) KULLANMIYOR: o, oyuncunun
-   * tercihini kalıcı olarak yazar. Reklam bittiğinde oyuncu kendi ayarını
-   * bulmalı, bizim geçici kısmamızı değil.
+   * Does NOT use the mute switch (engine.setMuted): that persists the
+   * player's preference. After the ad the player must find their own
+   * setting, not our temporary duck.
    */
   duck(on: boolean): void {
     if (on) {

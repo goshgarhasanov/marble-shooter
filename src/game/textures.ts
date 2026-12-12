@@ -8,39 +8,47 @@ import { createMarble3D, paintStaticMarble3D } from './marble3d'
 import { paintHole3D, paintTrack3D } from './track3d'
 
 /**
- * Tüm görseller çalışma anında canvas ile üretiliyor — projede tek bir resim
- * dosyası yok. Bu, Poki'nin 8 MB ilk-indirme limiti için büyük avantaj.
+ * Every visual is generated at runtime with canvas; the project has not a
+ * single image file. That is a big advantage for Poki's 8 MB initial
+ * download limit.
  *
- * Kalite için Graphics yerine canvas 2D kullanılıyor: gradyan, gölge ve desen
- * (pattern) desteği sayesinde cam mermer ve oyulmuş taş kanal gibi şeyler
- * düz renk çizimlerle kıyaslanamayacak kadar gerçekçi çıkıyor.
+ * Canvas 2D is used instead of Graphics for quality: gradients, shadows and
+ * patterns make things like glass marbles and a carved stone channel far
+ * more realistic than flat-colour drawing.
  *
- * Zemin, kanal ve kurbağa artık bölümün temasından besleniyor (`theme.ts`).
- * Tema parametresi her yerde İSTEĞE BAĞLI: verilmezse açılış teması kullanılır,
- * yani menü sahneleri tek satır değişmeden eski görüntüyü almaya devam eder.
+ * Floor, channel and frog are fed by the level theme (`theme.ts`). The theme
+ * parameter is OPTIONAL everywhere: without it the opening theme is used,
+ * so menu scenes keep the old look without a single line changed.
+ *
+ * GOTCHA (texture eviction): painters are lazy, each checks
+ * `textures.exists(key)` first. `textureBudget.ts` removes textures keyed by
+ * level or screen size (a level's track, theme frogs, the menu backdrop per
+ * viewport) to keep memory flat over 100 levels, so never cache a texture
+ * key or frame across levels/resizes: ask the painter again and it repaints.
  */
 
 const TAU = Math.PI * 2
-/** Mermerler yüksek çözünürlükte üretilip küçültülüyor: retina ekranda net durur. */
+/** Marbles are generated at high resolution and scaled down: sharp on retina screens. */
 const MARBLE_RES = 128
 /** Frog texture supersampling (logical frog canvas is 220 px). */
 const FROG_RES = 3
 
+/** Texture keys (and key builders for per-colour / per-theme variants). */
 export const TEX = {
   /**
-   * Mermer dokusu anahtarı. Erişilebilirlik varyantı (renk körlüğü paleti +
-   * işaretler) anahtarın PARÇASI: ayar değişince Phaser'ın önbelleğinden eski
-   * doku dönmesin. Varsayılan ayarda ek boş kalır, yani eski anahtarların
-   * birebir aynısı üretilir.
+   * Marble texture key. The accessibility variant (colour-blind palette +
+   * symbols) is PART of the key, so Phaser's cache does not return the old
+   * texture after a settings change. With default settings the suffix is
+   * empty, so exactly the old keys are produced.
    */
   marble: (color: number) => `marble_${color.toString(16)}${marbleVariantKey()}`,
   glow: 'fx_glow',
   spark: 'fx_spark',
   ring: 'fx_ring',
   hole: 'hole',
-  /** Varsayılan (yeşil) kurbağa — HUD, isim ve profil ekranları bunu kullanır. */
+  /** Default (green) frog: the HUD, name and profile screens use it. */
   frog: 'frog',
-  /** Bölüm temasının kurbağası. Varsayılan renkte `frog` anahtarına düşer. */
+  /** The level theme's frog. Falls back to the `frog` key for the default colour. */
   frogOf: (color: number) => (color === DEFAULT_THEME.frog ? 'frog' : `frog_${color.toString(16)}`),
   cursor: 'cursor_frog',
   cursorOf: (color: number) =>
@@ -70,13 +78,12 @@ function commit(scene: Phaser.Scene, key: string): void {
 // ---------------------------------------------------------------- mermerler
 
 /**
- * Cam mermer. Çizimin kendisi `paint.ts` içinde, motordan bağımsız duruyor —
- * aynı kod ikon üretiminde de kullanılıyor. Burada sadece Phaser dokusuna
- * bağlanıyor.
+ * Glass marble. The drawing itself lives in `paint.ts`, engine-independent;
+ * the same code generates the icons. Here it is only bound to a Phaser texture.
  *
- * `color` OYUN MANTIĞININ renk kimliği; ekrana çizilen renk ondan
- * türetiliyor (renk körlüğü modunda başka bir palet). Çeviri tek nokta
- * burası: zincir, atıcı ve efektler kimlikle çalışmaya devam ediyor.
+ * `color` is the GAME LOGIC colour id; the colour drawn on screen is derived
+ * from it (another palette in colour-blind mode). This is the single point
+ * of translation: chain, shooter and effects keep working with ids.
  */
 function drawMarble(scene: Phaser.Scene, color: number): void {
   const key = TEX.marble(color)
@@ -142,7 +149,7 @@ function drawRing(scene: Phaser.Scene): void {
   commit(scene, TEX.ring)
 }
 
-/** Yolun sonundaki kuyu: taş ağız + içeri çöken karanlık + sıcak parıltı. */
+/** The well at the end of the track: a stone mouth + collapsing darkness + a warm glow. */
 function drawHole(scene: Phaser.Scene): void {
   const size = 256
   const ctx = canvas(scene, TEX.hole, size, size)
@@ -151,12 +158,13 @@ function drawHole(scene: Phaser.Scene): void {
   commit(scene, TEX.hole)
 }
 
-// ------------------------------------------------------------------ kurbağa
+// ------------------------------------------------------------------ frog
 
 /**
- * Gövde rengi sarıya kaçınca altın iris gövdeye karışıyor ve kurbağa gözsüz
- * görünüyor. Bu yüzden iris rengi elle listelenmiyor, TEN RENGİNDEN türüyor:
- * sıcak gövdede soğuk gümüş göz, diğer her yerde klasik altın.
+ * When the body colour leans yellow, the golden iris blends into the body
+ * and the frog looks eyeless. So iris colours are not listed by hand but
+ * DERIVED FROM THE SKIN: cool silver eyes on a warm body, classic gold
+ * everywhere else.
  */
 function irisTone(color: number): [string, string, string] {
   const r = (color >> 16) & 0xff
@@ -167,12 +175,12 @@ function irisTone(color: number): [string, string, string] {
 }
 
 /**
- * Tepeden görünen kurbağa — Zuma'nın klasik atıcısı. Yukarı (-Y) bakacak
- * şekilde çizilir; nişan alırken `rotation = angle + PI/2` ile döndürülür.
+ * The frog seen from above: the genre's classic shooter. Drawn facing up
+ * (-Y); while aiming it is rotated with `rotation = angle + PI/2`.
  *
- * Temaya göre değişen tek şey `color`: gölgeler, benekler ve ağız hep bu
- * renkten türetiliyor (`shade`), böylece hangi renk verilirse verilsin hacim
- * ve koyu kontur korunuyor.
+ * The only thing that changes per theme is `color`: shadows, spots and the
+ * mouth are all derived from it (`shade`), so volume and the dark outline
+ * hold whatever colour is given.
  */
 function drawFrog(
   scene: Phaser.Scene,
@@ -330,7 +338,7 @@ function paintEye(
   const skin = (a: number, alpha = 1) => shade(color, a, alpha)
   const [irisLight, irisMid, irisDark] = style ? style.eyes : irisTone(color)
 
-  // Göz kabartısı.
+  // Eye bulge.
   const bulge = ctx.createRadialGradient(ex - 6, ey - 7, 3, ex, ey, 22)
   bulge.addColorStop(0, skin(0.62))
   bulge.addColorStop(0.6, skin(0.08))
@@ -343,8 +351,8 @@ function paintEye(
   ctx.lineWidth = 4
   ctx.stroke()
 
-  // İris. Çevresindeki ince koyu halka, iris ile tenin yakın olduğu
-  // temalarda (kehribar, limon) gözün sınırını koruyor.
+  // Iris. The thin dark ring around it keeps the eye's edge in themes where
+  // iris and skin are close (amber, lemon).
   const iris = ctx.createRadialGradient(ex - 3, ey - 4, 1, ex, ey, 13)
   iris.addColorStop(0, irisLight)
   iris.addColorStop(0.65, irisMid)
@@ -384,7 +392,7 @@ function paintEye(
   ctx.restore()
 
   if (!pupils) return
-  // Dikey gözbebeği.
+  // Vertical pupil.
   ctx.fillStyle = '#0a0a0a'
   ctx.beginPath()
   ctx.ellipse(ex, ey, 4.5, 11, 0, 0, TAU)
@@ -519,7 +527,7 @@ export function paintFrog(
     ctx.restore()
   }
 
-  // --- Arka bacaklar (gövdenin altında kalsın diye önce) ---
+  // --- Hind legs (first, so they stay under the body) ---
   for (const side of [-1, 1]) {
     ctx.save()
     ctx.translate(cx + side * 52, 148)
@@ -538,7 +546,7 @@ export function paintFrog(
     ctx.restore()
   }
 
-  // --- Ön ayaklar ---
+  // --- Front feet ---
   for (const side of [-1, 1]) {
     ctx.save()
     ctx.translate(cx + side * 44, 92)
@@ -557,7 +565,7 @@ export function paintFrog(
     ctx.restore()
   }
 
-  // --- Gövde ---
+  // --- Body ---
   const body = ctx.createRadialGradient(cx - 22, 88, 8, cx, 112, 76)
   body.addColorStop(0.0, skin(0.5))
   body.addColorStop(0.45, skin(0.05))
@@ -587,7 +595,7 @@ export function paintFrog(
   ctx.fillRect(cx - 70, 40, 140, 150)
   ctx.restore()
 
-  // Sırt benekleri (premium materials bring their own pattern).
+  // Back spots (premium materials bring their own pattern).
   if (!style) {
     ctx.save()
     ctx.beginPath()
@@ -625,7 +633,7 @@ export function paintFrog(
     ctx.restore()
   }
 
-  // --- Kafa (gövdeyle kaynaşık, öne uzanır) ---
+  // --- Head (fused with the body, reaching forward) ---
   const head = ctx.createRadialGradient(cx - 16, 52, 6, cx, 66, 54)
   head.addColorStop(0.0, skin(0.58))
   head.addColorStop(0.5, skin(0.12))
@@ -640,7 +648,7 @@ export function paintFrog(
   material(() => ctx.ellipse(cx, 68, 45.8, 43.8, 0, 0, TAU), cx, 68, 48)
   gloss(cx - 18, 54, 12, 6)
 
-  // --- Ağız: topun çıktığı koyu açıklık ---
+  // --- Mouth: the dark opening the marble comes out of ---
   const mouth = ctx.createRadialGradient(cx, 34, 2, cx, 36, 24)
   mouth.addColorStop(0, '#1a0d16')
   mouth.addColorStop(0.7, '#2d1524')
@@ -653,7 +661,7 @@ export function paintFrog(
   ctx.lineWidth = 4
   ctx.stroke()
 
-  // --- Gözler: kafanın üstünde kabarık ---
+  // --- Eyes: raised on top of the head ---
   if (opts.eyes !== false) {
     for (const side of style?.replacesEyes ? [] : [-1, 1]) paintEye(ctx, cx + side * 30, 42, color, style, pupils)
   }
@@ -661,7 +669,7 @@ export function paintFrog(
   style?.accessory?.(ctx, cx)
 }
 
-/** Kurbağa kafası biçiminde fare imleci (32x32, CSS için data URI). */
+/** Mouse cursor shaped like the frog's head (32x32, a data URI for CSS). */
 function drawCursor(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): void {
   const S = 40
   const ctx = canvas(scene, TEX.cursorOf(color), S, S)
@@ -683,7 +691,7 @@ function drawCursor(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): vo
   ctx.lineWidth = 2
   ctx.stroke()
 
-  // Gözler.
+  // Eyes.
   for (const side of [-1, 1]) {
     const ex = cx + side * 7
     ctx.fillStyle = skin(0.35)
@@ -708,11 +716,11 @@ function drawCursor(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): vo
 }
 
 /**
- * İmleci CSS değeri olarak döner. Sahne `input.setDefaultCursor()` ile uygular;
- * düğmelerin üzerinde Phaser otomatik olarak "pointer"a geçer.
+ * Returns the cursor as a CSS value. The scene applies it with
+ * `input.setDefaultCursor()`; over buttons Phaser switches to "pointer" itself.
  *
- * Doku burada gerekirse üretiliyor: imleç bölüm temasıyla değişebildiği için
- * çağıranın önce `createAllTextures` çağırmış olmasına güvenmiyoruz.
+ * The texture is generated here if needed: the cursor may change with the
+ * level theme, so we do not rely on the caller having run `createAllTextures`.
  */
 export function frogCursorCss(scene: Phaser.Scene, color: number = DEFAULT_THEME.frog): string {
   drawCursor(scene, color)
@@ -721,7 +729,7 @@ export function frogCursorCss(scene: Phaser.Scene, color: number = DEFAULT_THEME
   return `url(${tex.getCanvas().toDataURL()}) 20 20, crosshair`
 }
 
-/** Yolun parmak izi — doku önbelleğinde iki farklı yolu ayırt etmeye yeter. */
+/** Track fingerprint: enough to tell two tracks apart in the texture cache. */
 function pathHash(points: Vec2[]): string {
   let acc = points.length
   for (let i = 0; i < points.length; i += 7) {
@@ -731,9 +739,9 @@ function pathHash(points: Vec2[]): string {
 }
 
 /**
- * Oyulmuş taş kanal. Graphics ile üst üste çizgi çekmek yerine canvas 2D'ye
- * çiziliyor: gerçek gölge (shadowBlur), taş deseni ve iç gölge kullanılabiliyor.
- * Aradaki kalite farkı büyük.
+ * Carved stone channel. Drawn on canvas 2D instead of stacking Graphics
+ * lines: real shadows (shadowBlur), a stone pattern and inner shadow are
+ * available. The quality difference is large.
  */
 export function drawTrackTexture(
   scene: Phaser.Scene,
@@ -743,9 +751,9 @@ export function drawTrackTexture(
   h: number,
   theme: Theme = DEFAULT_THEME,
 ): string {
-  // Anahtar temayı ve yolun kimliğini taşımalı: aynı ölçüdeki iki bölümün
-  // yolu farklı, aynı yolun teması farklı olabiliyor. Yol için ucuz bir
-  // parmak izi yeterli — birkaç örnek noktanın toplamı.
+  // The key must carry the theme and the track's identity: two levels of the
+  // same size have different tracks, and the same track may have a different
+  // theme. A cheap fingerprint is enough for the track: a sum of a few sample points.
   const size = `${Math.round(w)}x${Math.round(h)}_${Math.round(channelWidth)}`
   const key = `track_${theme.id}_${size}_${pathHash(points)}`
   const ctx = canvas(scene, key, w, h)
@@ -758,16 +766,16 @@ export function drawTrackTexture(
 }
 
 /**
- * Güç topu simgeleri. Topun üzerine binen küçük beyaz semboller —
- * Zuma'daki gibi: bomba (yuvarlak leke), yavaşlatma (duraklat), geri (üçgen),
- * nişan (artı nişangâh).
+ * Power-up icons. Small white symbols riding on the marble, as in the
+ * genre original: bomb (round blot), slow (pause), backwards (triangle),
+ * accuracy (crosshair).
  */
 function drawPowerIcons(scene: Phaser.Scene): void {
   const S = 64
   const draw = (kind: string, paint: (ctx: CanvasRenderingContext2D) => void): void => {
     const ctx = canvas(scene, TEX.power(kind), S, S)
     if (!ctx) return
-    // Koyu disk: simge her renkli topun üstünde okunur kalsın.
+    // Dark disc: the icon stays readable on every marble colour.
     ctx.fillStyle = 'rgba(8, 10, 16, 0.62)'
     ctx.beginPath()
     ctx.arc(S / 2, S / 2, S * 0.42, 0, TAU)
@@ -838,7 +846,7 @@ function drawPowerIcons(scene: Phaser.Scene): void {
   })
 }
 
-/** Madeni para — zincirin ötesinde belirir, vurulursa bonus puan. */
+/** Coin: appears beyond the chain; shooting it gives bonus score. */
 function drawCoin(scene: Phaser.Scene): void {
   const S = 96
   const ctx = canvas(scene, TEX.coin, S, S)
@@ -859,7 +867,7 @@ function drawCoin(scene: Phaser.Scene): void {
   ctx.lineWidth = 4
   ctx.stroke()
 
-  // İç halka ve kabartma.
+  // Inner ring and emboss.
   ctx.strokeStyle = 'rgba(255, 240, 180, 0.7)'
   ctx.lineWidth = 3
   ctx.beginPath()
@@ -942,9 +950,10 @@ function drawGemIcon(scene: Phaser.Scene): void {
 }
 
 /**
- * Varsayılan kurbağa (`TEX.frog`) tema ne olursa olsun üretiliyor: HUD'daki
- * can simgeleri ve isim/profil ekranları onu bekliyor. Temanın kurbağası
- * varsa ek olarak çiziliyor; renk aynıysa `canvas()` zaten ikinci kez üretmez.
+ * The default frog (`TEX.frog`) is generated whatever the theme: the HUD's
+ * life icons and the name/profile screens expect it. The theme's frog is
+ * drawn in addition if there is one; with the same colour `canvas()` does
+ * not generate it twice.
  */
 export function createAllTextures(scene: Phaser.Scene, theme?: Theme): void {
   createMarble3D(scene)
