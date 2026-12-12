@@ -27,6 +27,7 @@ import { makeSight, makeTrail } from './cosmetics'
 import { layoutOf, onResize, type Layout } from './layout'
 import { isLivingSet } from './marbles/sets'
 import { LIVING_LOOP_MS } from './marbles/animate'
+import { createRollGlint, ROLL_GLINT } from './marbles/rollGlint'
 import { cardTexture, chestTexture, previewMarble, repaintPreview, ribbonTexture, starIcon } from './shop/art'
 import { createAllTextures, frogCursorCss, TEX } from './textures'
 import { DEFAULT_THEME } from './theme'
@@ -712,10 +713,16 @@ export class ShopScene extends Phaser.Scene {
         const m = size * 0.42
         const n = 5
         const orbit: Phaser.GameObjects.Image[] = []
+        const seams: Phaser.GameObjects.Image[] = []
+        createRollGlint(this)
         for (let i = 0; i < n; i++) {
           const img = this.add.image(x, y, previewMarble(this, style, i)).setDisplaySize(m, m)
           add(img)
           orbit.push(img)
+          // The marbles roll as they orbit (same seam overlay as in game).
+          const seam = this.add.image(x, y, ROLL_GLINT, 0).setDisplaySize(m, m)
+          add(seam)
+          seams.push(seam)
         }
         const base = orbit[0].scale
         const phase = Math.random() * Math.PI * 2
@@ -727,9 +734,16 @@ export class ShopScene extends Phaser.Scene {
             img.setPosition(x + Math.cos(a) * size * 0.42, y + Math.sin(a) * size * 0.16 + size * 0.02)
             img.setScale(base * (0.7 + depth * 0.45))
             img.setAlpha(0.65 + depth * 0.35)
+            const seam = seams[i]
+            const frame = Math.floor((a0 * 5 + i * 7) * 32 / (Math.PI * 2)) % 32
+            seam.setPosition(img.x, img.y).setScale(img.scaleX, img.scaleY).setAlpha(img.alpha)
+            seam.setFrame((frame + 32) % 32).setRotation(a + Math.PI / 2)
           })
           // Paint order follows depth: back marbles behind front ones.
-          for (const img of [...orbit].sort((p, q) => p.y - q.y)) parent.bringToTop(img)
+          for (const i of [...orbit.keys()].sort((p, q) => orbit[p].y - orbit[q].y)) {
+            parent.bringToTop(orbit[i])
+            parent.bringToTop(seams[i])
+          }
         }
         step(0)
         sink.push(step)
@@ -1023,10 +1037,18 @@ export class ShopScene extends Phaser.Scene {
     // A short sample chain rolling across the top of the stage.
     const m = Math.min(sh * 0.13, 40 * l.ui)
     const chain: Phaser.GameObjects.Image[] = []
+    const seams: Phaser.GameObjects.Image[] = []
+    const rollsOwn = setStyle === 'classic'
+    if (!rollsOwn) createRollGlint(this)
     for (let i = 0; i < 12; i++) {
       const img = this.add.image(0, 0, previewMarble(this, setStyle, i % BALANCE.colors.length)).setDisplaySize(m, m)
       chain.push(img)
       o.add(img)
+      if (!rollsOwn) {
+        const seam = this.add.image(0, 0, ROLL_GLINT, 0).setDisplaySize(m, m)
+        seams.push(seam)
+        o.add(seam)
+      }
     }
     const ax = px
     const ay = sy + sh * 0.7
@@ -1071,6 +1093,11 @@ export class ShopScene extends Phaser.Scene {
       chain.forEach((img, i) => {
         const f = (((i / chain.length + time / 9000) % 1) + 1) % 1
         img.setPosition(sx + m + f * (sw - m * 2), sy + m * 0.9 + Math.sin(f * Math.PI) * sh * 0.12)
+        const seam = seams[i]
+        if (seam) {
+          const travelled = (f * (sw - m * 2)) / (Math.PI * m)
+          seam.setPosition(img.x, img.y).setFrame(((Math.floor(travelled * 32) % 32) + 32) % 32)
+        }
       })
       g.clear()
       const len = Math.max(sw, sh)

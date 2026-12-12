@@ -2,6 +2,7 @@ import Phaser from 'phaser'
 import { BALANCE, type Chain, type PathGeometry } from '../core'
 import { TEX } from './textures'
 import { createMarble3D, createSymbol, MARBLE3D, ROLL_FRAMES } from './marble3d'
+import { createRollGlint, ROLL_GLINT } from './marbles/rollGlint'
 import { equippedMarbleStyle, marbleColorOf, marbleSymbolOf } from './theme'
 
 /** Bir topun geçici büyüme animasyonu (araya girme dalgası). */
@@ -47,6 +48,7 @@ export class ChainView {
     this.rolling = !style || style === 'classic'
     this.radius = spacing / 2
     if (this.rolling) createMarble3D(scene)
+    else createRollGlint(scene)
   }
 
   private obtain(index: number): void {
@@ -64,6 +66,9 @@ export class ChainView {
     if (this.rolling) {
       this.symbols[index] = this.scene.add.image(0, 0, MARBLE3D.shade).setDepth(12.1).setVisible(false)
       this.shades[index] = this.scene.add.image(0, 0, MARBLE3D.shade).setDepth(12.2)
+    } else {
+      // Premium sets: a faint rolling seam over the still material.
+      this.shades[index] = this.scene.add.image(0, 0, ROLL_GLINT, 0).setDepth(12.2)
     }
 
     const glow = (depth: number): Phaser.GameObjects.Image =>
@@ -170,6 +175,15 @@ export class ChainView {
           .setDisplaySize(size * 1.5, size * 1.5)
           .setVisible(true)
         marble.setTexture(TEX.marble(ball.color)).setPosition(pos.x, pos.y).setDisplaySize(size, size).setVisible(true)
+        const turns = ball.d / (Math.PI * 2 * this.radius)
+        const frame = ((Math.floor(turns * ROLL_FRAMES) % ROLL_FRAMES) + ROLL_FRAMES) % ROLL_FRAMES
+        const tan = this.path.tangentAt(ball.d)
+        this.shades[i]
+          .setFrame(frame)
+          .setRotation(Math.atan2(tan.y, tan.x))
+          .setPosition(pos.x, pos.y)
+          .setDisplaySize(size, size)
+          .setVisible(true)
       }
     })
 
