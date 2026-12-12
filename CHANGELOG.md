@@ -2,6 +2,15 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 1.0.0 — 2026-12-12
+
+Release candidate after full code, deep bug and security reviews.
+- Faster start: the hieroglyph font is subset to the glyphs the game uses (400 kB → 8 kB), fonts load alongside the platform SDK, and the clip renderer loads only when a clip is made (throttled time-to-menu 7.3 s → 5.3 s).
+- Smoother late game: serpentine levels after 60 (including the level 86 spike) get longer colour runs.
+- Sturdier online client: every server answer is shape-checked, and duel ghosts are validated before they are replayed; the Daily Tomb record is now kept in sandboxed portals and in the cloud save.
+- New `npm run test:smoke` (headless game run) and `test:builds`; CI runs tsc, tests, engines, builds and smoke on every push.
+- Removed dead code (old floor painter, ambient music piece, old ad gate, unused helpers and texts); README and technical notes updated.
+
 ## 0.19.0 — 2026-12-12
 
 Bug and code review fixes (client and gameplay):
