@@ -14,6 +14,7 @@ import Phaser from 'phaser'
 import { Audio } from '../audio'
 import { reducedMotion } from './Fx'
 import { TEX } from './textures'
+import { pressBounce } from './ui'
 import {
   FALCON_FRAMES,
   FALCON_H,
@@ -733,7 +734,7 @@ export function plaqueButton(
   zone.on('pointerdown', () => {
     Audio.get().unlock()
     Audio.get().sfx.uiClick()
-    scene.tweens.add({ targets: visual, scale: 0.94, duration: 70, yoyo: true, ease: 'Quad.easeOut' })
+    pressBounce(scene, visual)
     scene.tweens.add({ targets: flash, alpha: { from: 0.45, to: 0 }, duration: 260, ease: 'Quad.easeOut' })
     scene.time.delayedCall(90, onClick)
   })
@@ -761,12 +762,12 @@ export function introSlam(scene: Phaser.Scene, logo: LogoParts, ui: number): num
     }
     return 120
   }
-  cam.fadeIn(900, 0, 0, 0)
+  cam.fadeIn(650, 0, 0, 0)
   const parts = [logo.title, logo.sub]
   for (const o of parts) o.setAlpha(0).setScale(2.6)
   logo.emblem.setAlpha(0).setScale(0.4)
   logo.halo.setAlpha(0)
-  const impact = 950
+  const impact = 760
   scene.tweens.add({ targets: parts, alpha: 1, scale: 1, duration: 420, delay: impact - 420, ease: 'Cubic.easeIn' })
   scene.time.delayedCall(impact, () => {
     // Marked here, not up front: a resize restart during the fade-in must
@@ -793,5 +794,5 @@ export function introSlam(scene: Phaser.Scene, logo: LogoParts, ui: number): num
     scene.tweens.add({ targets: logo.halo, alpha: 0.3, duration: 600 })
     scene.tweens.add({ targets: logo.emblem, alpha: 1, scale: 1, duration: 600, delay: 120, ease: 'Back.easeOut' })
   })
-  return impact + 200
+  return impact + 140
 }

@@ -1,24 +1,13 @@
 import Phaser from 'phaser'
 import { Audio } from '../audio'
-import { BALANCE } from '../core'
 import { t } from '../i18n'
 import { getProfile } from '../profile'
 import * as net from '../net/server'
 import { layoutOf, onResize } from './layout'
-import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
+import { createAllTextures, frogCursorCss } from './textures'
 import { copyText } from './ProfileScene'
-import {
-  appear,
-  driftingMarbles,
-  fadeInScene,
-  FONT,
-  makeButton,
-  nebula,
-  panelTexture,
-  PALETTE,
-  transitionTo,
-  twinkles,
-} from './ui'
+import { appear, fadeInScene, FONT, makeButton, panelTexture, PALETTE, transitionTo } from './ui'
+import { gildTitle, tombBackdrop } from './tombUi'
 
 const FORM_ID = 'ms-login-form'
 
@@ -58,10 +47,7 @@ export class AccountScene extends Phaser.Scene {
     this.busy = false
 
     createAllTextures(this)
-    drawBackground(this, l.w, l.h)
-    nebula(this, l.w, l.h, BALANCE.colors)
-    twinkles(this, l.w, l.h, 16)
-    driftingMarbles(this, (i) => TEX.marble(BALANCE.colors[i % BALANCE.colors.length]), l.isPortrait ? 6 : 9, l.w, l.h)
+    tombBackdrop(this, l.w, l.h, l.ui)
     this.input.setDefaultCursor(frogCursorCss(this))
     fadeInScene(this)
 
@@ -113,7 +99,7 @@ export class AccountScene extends Phaser.Scene {
 
     const items: Phaser.GameObjects.GameObject[] = []
     items.push(
-      text(row(ROW.title), t('account'), 32, PALETTE.gold, true).setStroke('#1a1206', 6 * u),
+      gildTitle(text(row(ROW.title), t('account'), 32, PALETTE.gold, true)),
       text(row(ROW.id), profile.id ? `${t('playerId')}: ${profile.id}` : '—', 17, '#bfe9ff', true),
       text(row(ROW.codeTitle), t('loginCodeTitle'), 19, PALETTE.text, true),
     )

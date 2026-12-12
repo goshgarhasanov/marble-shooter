@@ -122,6 +122,15 @@ export class Sfx {
     })
   }
 
+  /** Coin pickup: a bright two-partial "ting", raised `semitones` per coin in a burst. */
+  coin(semitones = 0): void {
+    const t = this.engine.now
+    const f = 1568 * Math.pow(2, semitones / 12)
+    this.tone('sine', f, f, t, 0.18, 0.12)
+    this.tone('sine', f * 2.76, f * 2.76, t + 0.005, 0.09, 0.04)
+    this.tone('triangle', f * 1.5, f * 1.5, t + 0.05, 0.14, 0.06)
+  }
+
   /** Menü/ayar düğmeleri. */
   uiClick(): void {
     const t = this.engine.now

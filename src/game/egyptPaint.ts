@@ -1377,7 +1377,19 @@ function shadeHex(hex: string, amount: number): string {
  * button, turquoise) panel with a glossy top, a hieroglyph-style trim band and
  * carnelian cabochons at both ends.
  */
-export function paintPlaque(ctx: CanvasRenderingContext2D, w: number, h: number, hero: boolean): void {
+/** Stone inlaid in a plaque: lapis (default), turquoise (hero) and friends. */
+export type PlaqueTone = 'lapis' | 'turquoise' | 'carnelian' | 'basalt' | 'amethyst' | 'malachite'
+
+const PLAQUE_TONES: Record<PlaqueTone, [string, string, string]> = {
+  lapis: ['#3a6ac8', '#1a3a86', '#0c1d4a'],
+  turquoise: ['#3fe0c0', '#0f8a78', '#064a44'],
+  carnelian: ['#e0643a', '#9a2a14', '#4a0e06'],
+  basalt: ['#4a4a52', '#26262e', '#121218'],
+  amethyst: ['#9a6ae0', '#5a2a9a', '#24104a'],
+  malachite: ['#4ad07a', '#1a7a44', '#0a3a20'],
+}
+
+export function paintPlaque(ctx: CanvasRenderingContext2D, w: number, h: number, hero: boolean, tone?: PlaqueTone): void {
   const pad = h * 0.14
   const x = pad
   const y = pad
@@ -1425,15 +1437,10 @@ export function paintPlaque(ctx: CanvasRenderingContext2D, w: number, h: number,
   const iH = H - frame * 2
   const irad = rad * 0.6
   const panel = ctx.createLinearGradient(0, iy, 0, iy + iH)
-  if (hero) {
-    panel.addColorStop(0, '#3fe0c0')
-    panel.addColorStop(0.5, '#0f8a78')
-    panel.addColorStop(1, '#064a44')
-  } else {
-    panel.addColorStop(0, '#3a6ac8')
-    panel.addColorStop(0.5, '#1a3a86')
-    panel.addColorStop(1, '#0c1d4a')
-  }
+  const stops = PLAQUE_TONES[tone ?? (hero ? 'turquoise' : 'lapis')]
+  panel.addColorStop(0, stops[0])
+  panel.addColorStop(0.5, stops[1])
+  panel.addColorStop(1, stops[2])
   ctx.fillStyle = panel
   ctx.beginPath()
   ctx.roundRect(ix, iy, iW, iH, irad)

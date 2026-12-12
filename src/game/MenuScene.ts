@@ -3,7 +3,7 @@ import { Audio } from '../audio'
 import { LEVEL_COUNT } from '../core'
 import { LOCALES, getLocale, setLocale, t } from '../i18n'
 import { claimableCount, dailyAvailable } from '../missions'
-import { getBestScore, getLevelReached, getProfile, isGuest } from '../profile'
+import { getBestScore, getGems, getLevelReached, getProfile, isGuest } from '../profile'
 import { coins } from '../wallet'
 import { layoutOf, onResize, type Layout } from './layout'
 import { buildLogo, egyptBackdrop, introSlam, plaqueButton, type LogoParts } from './egyptMenu'
@@ -82,8 +82,9 @@ export class MenuScene extends Phaser.Scene {
 
     // Başlık önce, düğmeler sırayla arkasından: ekran tek hamlede
     // "yapıştırılmak" yerine kurulurken izleniyor.
-    appear(this, badges, { delay: uiDelay + 100, step: 60, dy: -14 })
-    appear(this, buttons, { delay: uiDelay, step: 70, dy: 30, duration: 420 })
+    appear(this, badges, { delay: uiDelay + 100, step: 45, dy: -14 })
+    appear(this, buttons, { delay: uiDelay, step: 45, dy: 30, duration: 380 })
+    this.skippableIntro(uiDelay + 45 * Math.max(buttons.length, badges.length + 2) + 380)
 
     // Selamlama + rekor. Adını belirlememiş oyuncuya "Player" yazmak yerine
     // satırı kısaltıyoruz — ad zorunlu değil, o yüzden eksikliği de gösterilmez.
@@ -132,6 +133,32 @@ export class MenuScene extends Phaser.Scene {
 
     // Pencere/yön değişince yerleşimi baştan kur.
     onResize(this, () => this.scene.restart())
+  }
+
+  /**
+   * The intro (logo slam, staggered buttons) can be skipped with one tap:
+   * a full-screen catcher swallows that tap (so it never lands on a button
+   * that is still fading in) and fast-forwards every timeline to the end.
+   */
+  private skippableIntro(totalMs: number): void {
+    if (totalMs <= 200) return
+    const l = layoutOf(this)
+    const catcher = this.add.zone(0, 0, l.w, l.h).setOrigin(0).setDepth(1000).setInteractive()
+    const done = this.time.delayedCall(totalMs, () => catcher.destroy())
+    catcher.once('pointerdown', () => {
+      done.remove()
+      catcher.destroy()
+      this.cameras.main.resetFX()
+      // Run the clocks fast for a moment: tweens and delayed calls finish in
+      // order, loops simply move on.
+      this.tweens.timeScale = 40
+      this.time.timeScale = 40
+      window.setTimeout(() => {
+        if (!this.sys.isActive()) return
+        this.tweens.timeScale = 1
+        this.time.timeScale = 1
+      }, 120)
+    })
   }
 
   /** Carved logo; returns where the button area may start. */
@@ -196,6 +223,7 @@ export class MenuScene extends Phaser.Scene {
     const progress = `${Phaser.Math.Clamp(reached, 1, LEVEL_COUNT)}/${LEVEL_COUNT}`
 
     const coinBadge = this.statusBadge(coins().toLocaleString(getLocale()), TEX.coin, l.ui)
+    const gemBadge = this.statusBadge(getGems().toLocaleString(getLocale()), TEX.gem, l.ui, '#e4c8ff')
     const levelBadge = this.statusBadge(progress, null, l.ui)
 
     // Çentiğin/yuvarlak köşenin altına girmesinler.
@@ -203,21 +231,23 @@ export class MenuScene extends Phaser.Scene {
     const pad = Math.max(14, 16 * l.ui)
     levelBadge.container.setPosition(l.safeLeft + pad + levelBadge.width / 2, y)
     coinBadge.container.setPosition(l.w - l.safeRight - pad - coinBadge.width / 2, y)
+    gemBadge.container.setPosition(coinBadge.container.x - coinBadge.width / 2 - 10 * l.ui - gemBadge.width / 2, y)
 
-    return [levelBadge.container, coinBadge.container]
+    return [levelBadge.container, gemBadge.container, coinBadge.container]
   }
 
   private statusBadge(
     value: string,
     iconKey: string | null,
     ui: number,
+    color: string = PALETTE.gold,
   ): { container: Phaser.GameObjects.Container; width: number } {
     const text = this.add
       .text(0, 0, value, {
         fontFamily: FONT,
         fontSize: `${Math.round(18 * ui)}px`,
         fontStyle: 'bold',
-        color: PALETTE.gold,
+        color,
       })
       .setOrigin(0, 0.5)
 

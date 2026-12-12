@@ -52,6 +52,24 @@ function painter(ctx: CanvasRenderingContext2D, w: number, h: number, mood: Mood
   }
 }
 
+/**
+ * Paints level `level`'s whole scene (sky, orb, far and near layers) into a
+ * w×h canvas, without living effects. Used by the world map vignettes.
+ */
+export function paintLevelScene(ctx: CanvasRenderingContext2D, w: number, h: number, level: number): void {
+  const { archetype, variant } = levelScene(level)
+  const def = SCENERY[archetype]
+  const mood = def.moods[variant % def.moods.length]
+  const sink: Anchor[] = []
+  const id = (x: number, y: number, s: number): [number, number, number] => [x, y, s]
+  const back = painter(ctx, w, h, mood, mood.seed * 7919 + 1, sink, id, false)
+  paintSky(back)
+  if (mood.stars) paintStars(back, mood.stars)
+  paintOrb(back)
+  def.back(back)
+  def.front(painter(ctx, w, h, mood, mood.seed * 104729 + 3, sink, id, true))
+}
+
 /** Relative luminance 0..1 of the sky, used to scale the scrim. */
 function skyLuminance(m: Mood): number {
   const lum = (c: number) => {

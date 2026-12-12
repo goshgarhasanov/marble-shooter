@@ -1,23 +1,12 @@
 import Phaser from 'phaser'
 import { Audio } from '../audio'
-import { BALANCE } from '../core'
 import { t } from '../i18n'
 import { isGuest, isValidName, NAME_MAX, renameProfile, sanitizeName } from '../profile'
 import * as net from '../net/server'
 import { layoutOf, onResize } from './layout'
-import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
-import {
-  appear,
-  driftingMarbles,
-  fadeInScene,
-  FONT,
-  makeButton,
-  nebula,
-  panelTexture,
-  PALETTE,
-  transitionTo,
-  twinkles,
-} from './ui'
+import { createAllTextures, frogCursorCss, TEX } from './textures'
+import { appear, fadeInScene, FONT, makeButton, panelTexture, PALETTE, transitionTo } from './ui'
+import { gildTitle, tombBackdrop } from './tombUi'
 
 const INPUT_ID = 'ms-name-input'
 
@@ -60,16 +49,7 @@ export class NameScene extends Phaser.Scene {
     const l = layoutOf(this)
 
     createAllTextures(this)
-    drawBackground(this, l.w, l.h)
-    nebula(this, l.w, l.h, BALANCE.colors)
-    twinkles(this, l.w, l.h, l.isPortrait ? 16 : 24)
-    driftingMarbles(
-      this,
-      (i) => TEX.marble(BALANCE.colors[i % BALANCE.colors.length]),
-      l.isPortrait ? 8 : 12,
-      l.w,
-      l.h,
-    )
+    tombBackdrop(this, l.w, l.h, l.ui)
     this.input.setDefaultCursor(frogCursorCss(this))
     fadeInScene(this)
 
@@ -127,6 +107,7 @@ export class NameScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setDepth(10)
+    gildTitle(title)
     y += (BLOCK.title + BLOCK.gaps[0]) * u
 
     const sub = this.add

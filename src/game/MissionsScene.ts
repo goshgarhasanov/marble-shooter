@@ -1,6 +1,5 @@
 import * as net from '../net/server'
 import Phaser from 'phaser'
-import { BALANCE } from '../core'
 import { ALL_DONE_BONUS, type MissionKind } from '../core/missions'
 import { t } from '../i18n'
 import {
@@ -16,19 +15,9 @@ import {
 } from '../missions'
 import { Audio } from '../audio'
 import { layoutOf, onResize } from './layout'
-import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
-import {
-  appear,
-  driftingMarbles,
-  fadeInScene,
-  FONT,
-  makeButton,
-  nebula,
-  panelTexture,
-  PALETTE,
-  transitionTo,
-  twinkles,
-} from './ui'
+import { createAllTextures, frogCursorCss, TEX } from './textures'
+import { appear, fadeInScene, FONT, makeButton, panelTexture, PALETTE, transitionTo } from './ui'
+import { gildTitle, tombBackdrop } from './tombUi'
 
 type Item = { x: number; y: number; setAlpha(value: number): unknown }
 
@@ -55,10 +44,7 @@ export class MissionsScene extends Phaser.Scene {
   create(): void {
     const l = layoutOf(this)
     createAllTextures(this)
-    drawBackground(this, l.w, l.h)
-    nebula(this, l.w, l.h, BALANCE.colors)
-    twinkles(this, l.w, l.h, 16)
-    driftingMarbles(this, (i) => TEX.marble(BALANCE.colors[i % BALANCE.colors.length]), 6, l.w, l.h)
+    tombBackdrop(this, l.w, l.h, l.ui)
     this.input.setDefaultCursor(frogCursorCss(this))
     fadeInScene(this)
 
@@ -78,6 +64,7 @@ export class MissionsScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setDepth(10)
+    gildTitle(title)
 
     // Claim everything ready in one tap: daily reward, finished missions,
     // then the all-done bonus (it needs the missions claimed first; the

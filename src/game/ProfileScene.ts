@@ -1,23 +1,12 @@
 import Phaser from 'phaser'
-import { BALANCE } from '../core'
 import { getLocale, t } from '../i18n'
 import { formatPlayTime, getProfile, resetStats } from '../profile'
 import { SERVER_MODE } from '../net/server'
 import { layoutOf, onResize } from './layout'
-import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
-import {
-  appear,
-  countUp,
-  driftingMarbles,
-  fadeInScene,
-  FONT,
-  makeButton,
-  nebula,
-  panelTexture,
-  PALETTE,
-  transitionTo,
-  twinkles,
-} from './ui'
+import { createAllTextures, frogCursorCss } from './textures'
+import { appear, countUp, fadeInScene, FONT, makeButton, panelTexture, PALETTE, transitionTo } from './ui'
+import { gildTitle, tombBackdrop } from './tombUi'
+import { equippedShooterKey } from './characters/equipped'
 
 /** Bir istatistik satırının ölçeklenmemiş yüksekliği. */
 const STAT_ROW = 42
@@ -44,16 +33,7 @@ export class ProfileScene extends Phaser.Scene {
     this.confirmingReset = false
 
     createAllTextures(this)
-    drawBackground(this, l.w, l.h)
-    nebula(this, l.w, l.h, BALANCE.colors)
-    twinkles(this, l.w, l.h, 18)
-    driftingMarbles(
-      this,
-      (i) => TEX.marble(BALANCE.colors[i % BALANCE.colors.length]),
-      l.isPortrait ? 7 : 10,
-      l.w,
-      l.h,
-    )
+    tombBackdrop(this, l.w, l.h, l.ui)
     this.input.setDefaultCursor(frogCursorCss(this))
     fadeInScene(this)
 
@@ -176,7 +156,7 @@ export class ProfileScene extends Phaser.Scene {
     ui: number,
   ): Array<Phaser.GameObjects.Image | Phaser.GameObjects.Text> {
     const avatar = this.add
-      .image(cx - panelW * 0.28, cy, TEX.frog)
+      .image(cx - panelW * 0.28, cy, equippedShooterKey(this))
       .setDisplaySize(74 * ui, 74 * ui)
       .setDepth(10)
 
@@ -191,6 +171,7 @@ export class ProfileScene extends Phaser.Scene {
       })
       .setOrigin(0, 0.5)
       .setDepth(10)
+    gildTitle(name)
 
     const joined = new Date(profile.createdAt).toLocaleDateString(locale)
     const since = this.add

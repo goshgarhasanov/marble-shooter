@@ -10,7 +10,7 @@ import {
   type ColorMode,
 } from '../settings'
 import { layoutOf, onResize } from './layout'
-import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
+import { createAllTextures, frogCursorCss, TEX } from './textures'
 import {
   appear,
   fadeInScene,
@@ -18,14 +18,13 @@ import {
   makeButton,
   makeSlider,
   makeToggle,
-  nebula,
   panelTexture,
   PALETTE,
   pillTexture,
   transitionTo,
-  twinkles,
 } from './ui'
 import { RS } from './dpr'
+import { gildTitle, tombBackdrop } from './tombUi'
 
 /** Satır yükseklikleri (ölçeklenmemiş): kaydırıcı iki katlı, diğerleri tek. */
 const SLIDER_ROW = 92
@@ -68,9 +67,7 @@ export class SettingsScene extends Phaser.Scene {
     const l = layoutOf(this)
     this.uiBase = l.ui
     createAllTextures(this)
-    drawBackground(this, l.w, l.h)
-    nebula(this, l.w, l.h, BALANCE.colors)
-    twinkles(this, l.w, l.h, 16)
+    tombBackdrop(this, l.w, l.h, l.ui)
     fadeInScene(this)
 
     this.input.setDefaultCursor(frogCursorCss(this))
@@ -87,6 +84,7 @@ export class SettingsScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setDepth(10)
+    gildTitle(title)
 
     const backBtn = makeButton(
       this,

@@ -4,6 +4,7 @@ import { Audio } from '../audio'
 import { getLocale, t } from '../i18n'
 import { getBestScore } from '../profile'
 import { coins, onCoinsChanged } from '../wallet'
+import { equippedShooterKey } from './characters/equipped'
 import { reducedMotion } from './Fx'
 import { TEX } from './textures'
 import type { Layout } from './layout'
@@ -399,9 +400,10 @@ export class Hud {
     // Her 12.000 puanda ekstra can veriliyor; simge sayısını sabitleyip
     // fazlasını "+N" ile göstermek gerekiyor, yoksa HUD sessizce yanlış olur.
     const lifeY = pad + statH + 16 * ui
+    const lifeKey = equippedShooterKey(scene)
     for (let i = 0; i < LIFE_ICON_SLOTS; i++) {
       const icon = scene.add
-        .image(padL + 16 * ui + i * 27 * ui, lifeY, TEX.frog)
+        .image(padL + 16 * ui + i * 27 * ui, lifeY, lifeKey)
         .setDisplaySize(25 * ui, 25 * ui)
         .setDepth(52)
         .setVisible(false)
@@ -944,7 +946,7 @@ export class Hud {
       this.flashVignette(0xe5484d, 0.85, 520)
       // Kaybolan canın hayaleti: nereden eksildiği görünsün.
       const ghost = this.scene.add
-        .image(anchor.x, anchor.y, TEX.frog)
+        .image(anchor.x, anchor.y, anchor.texture.key)
         .setDisplaySize(anchor.displayWidth, anchor.displayHeight)
         .setTint(0xff4d4d)
         .setDepth(53)

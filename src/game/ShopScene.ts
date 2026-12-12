@@ -28,7 +28,7 @@ import { layoutOf, onResize, type Layout } from './layout'
 import { isLivingSet } from './marbles/sets'
 import { LIVING_LOOP_MS } from './marbles/animate'
 import { cardTexture, chestTexture, previewMarble, repaintPreview, ribbonTexture, starIcon } from './shop/art'
-import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
+import { createAllTextures, frogCursorCss, TEX } from './textures'
 import { DEFAULT_THEME } from './theme'
 import {
   appear,
@@ -36,14 +36,13 @@ import {
   fadeInScene,
   FONT,
   makeButton,
-  nebula,
   panelTexture,
   PALETTE,
   reducedMotion,
   transitionTo,
-  twinkles,
   type ButtonHandle,
 } from './ui'
+import { gildTitle, tombBackdrop } from './tombUi'
 
 /**
  * The shop: a game-store shelf of six tabs.
@@ -183,9 +182,7 @@ export class ShopScene extends Phaser.Scene {
     this.overlay = undefined
 
     createAllTextures(this)
-    drawBackground(this, l.w, l.h)
-    nebula(this, l.w, l.h, BALANCE.colors)
-    twinkles(this, l.w, l.h, l.isPortrait ? 14 : 20)
+    tombBackdrop(this, l.w, l.h, l.ui)
     this.input.setDefaultCursor(frogCursorCss(this))
     fadeInScene(this)
 
@@ -219,6 +216,7 @@ export class ShopScene extends Phaser.Scene {
       })
       .setOrigin(0, 0.5)
       .setDepth(10)
+    gildTitle(title)
     const balance = this.badge(right, headY, TEX.coin, coins(), PALETTE.goldInt, PALETTE.gold, (x) => (this.coinText = x))
     const gemBadge = this.badge(right - balance.getBounds().width - 10 * l.ui, headY, TEX.gem, getGems(), GEM_TINT, '#d8f2ff', (x) => (this.gemText = x))
     const off = onCoinsChanged((value) => {

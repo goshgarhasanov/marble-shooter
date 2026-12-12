@@ -1,21 +1,11 @@
 import Phaser from 'phaser'
-import { BALANCE } from '../core'
 import { valueOf, type Achievement, type AchievementFamily } from '../core/achievements'
 import { ACHIEVEMENTS, currentStats, unlockedIds } from '../achievements'
 import { t } from '../i18n'
 import { layoutOf, onResize } from './layout'
-import { createAllTextures, drawBackground, frogCursorCss, TEX } from './textures'
-import {
-  appear,
-  fadeInScene,
-  FONT,
-  makeButton,
-  nebula,
-  panelTexture,
-  PALETTE,
-  transitionTo,
-  twinkles,
-} from './ui'
+import { createAllTextures, frogCursorCss, TEX } from './textures'
+import { appear, fadeInScene, FONT, makeButton, panelTexture, PALETTE, transitionTo } from './ui'
+import { gildTitle, tombBackdrop } from './tombUi'
 
 type Item = { x: number; y: number; setAlpha(value: number): unknown }
 
@@ -48,9 +38,7 @@ export class AchievementsScene extends Phaser.Scene {
   create(): void {
     const l = layoutOf(this)
     createAllTextures(this)
-    drawBackground(this, l.w, l.h)
-    nebula(this, l.w, l.h, BALANCE.colors)
-    twinkles(this, l.w, l.h, 16)
+    tombBackdrop(this, l.w, l.h, l.ui)
     this.input.setDefaultCursor(frogCursorCss(this))
     fadeInScene(this)
 
@@ -72,6 +60,7 @@ export class AchievementsScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setDepth(10)
+    gildTitle(title)
 
     const back = makeButton(
       this,

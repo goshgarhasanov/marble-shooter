@@ -2,6 +2,11 @@ import Phaser from 'phaser'
 import { Audio } from '../audio'
 import { TEX } from './textures'
 import { RS } from './dpr'
+import { paintPlaque, plaqueCanvasSize } from './egyptPaint'
+import { paintGildedPanel, toneOfAccent } from './gildedPaint'
+
+/** Carved display face shared with the title screen (egyptMenu.ANCIENT_FONT). */
+const ANCIENT_FONT = '"Cinzel Decorative", "Trajan Pro", Georgia, serif'
 
 export const FONT = 'Trebuchet MS, Segoe UI, Verdana, sans-serif'
 
@@ -74,36 +79,7 @@ export function panelTexture(
   const tex = scene.textures.createCanvas(key, Math.round(w), Math.round(h))
   if (!tex) return
 
-  const ctx = tex.getContext()
-  const c = Phaser.Display.Color.IntegerToColor(accent)
-  const r = opts.radius ?? 16
-  const a = opts.alpha ?? 0.96
-
-  const body = ctx.createLinearGradient(0, 0, 0, h)
-  body.addColorStop(0, `rgba(40, 51, 72, ${a})`)
-  body.addColorStop(0.5, `rgba(23, 30, 46, ${a})`)
-  body.addColorStop(1, `rgba(14, 19, 30, ${a})`)
-  ctx.fillStyle = body
-  ctx.beginPath()
-  ctx.roundRect(3, 3, w - 6, h - 6, r)
-  ctx.fill()
-
-  const edge = ctx.createLinearGradient(0, 0, 0, h)
-  edge.addColorStop(0, `rgba(${c.red}, ${c.green}, ${c.blue}, 0.95)`)
-  edge.addColorStop(0.5, `rgba(${c.red}, ${c.green}, ${c.blue}, 0.42)`)
-  edge.addColorStop(1, `rgba(${c.red}, ${c.green}, ${c.blue}, 0.85)`)
-  ctx.strokeStyle = edge
-  ctx.lineWidth = 3
-  ctx.beginPath()
-  ctx.roundRect(3, 3, w - 6, h - 6, r)
-  ctx.stroke()
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.15)'
-  ctx.lineWidth = 1.5
-  ctx.beginPath()
-  ctx.roundRect(7, 7, w - 14, h - 14, Math.max(r - 4, 2))
-  ctx.stroke()
-
+  paintGildedPanel(tex.getContext(), Math.round(w), Math.round(h), accent, opts)
   tex.refresh()
 }
 
@@ -261,17 +237,27 @@ export function makeButton(
   opts: { accent?: number; fontSize?: number } = {},
 ): ButtonHandle {
   const accent = opts.accent ?? PALETTE.goldInt
-  const key = `btn_${Math.round(w)}x${Math.round(h)}_${accent.toString(16)}`
-  panelTexture(scene, key, w, h, accent, { radius: 14 * RS })
+  // Gilded plaque, the same object as the main menu buttons: the accent
+  // picks the inlaid stone (gold = lapis, green = turquoise, red = carnelian).
+  const tone = toneOfAccent(accent)
+  const cs = plaqueCanvasSize(w, h)
+  const key = `btn_plq_${Math.round(w)}x${Math.round(h)}_${tone}`
+  if (!scene.textures.exists(key)) {
+    const tex = scene.textures.createCanvas(key, Math.round(cs.w), Math.round(cs.h))
+    if (tex) {
+      paintPlaque(tex.getContext(), Math.round(cs.w), Math.round(cs.h), false, tone)
+      tex.refresh()
+    }
+  }
 
   const bg = scene.add.image(0, 0, key)
 
   // Sürekli hafifçe nefes alan kenar parıltısı — durağan düğme cansız görünür.
   const glow = scene.add
     .image(0, 0, key)
-    .setTint(accent)
+    .setTint(tone === 'turquoise' || tone === 'malachite' ? 0x7affe0 : 0xffd060)
     .setBlendMode(Phaser.BlendModes.ADD)
-    .setAlpha(0.07)
+    .setAlpha(0.04)
 
   // Basma anında çakan beyaz parlama. Yalnız ölçek küçülmesi dokunmatik
   // ekranda parmağın altında kalıyor, geri bildirim görünmüyordu.
@@ -281,32 +267,46 @@ export function makeButton(
     .setBlendMode(Phaser.BlendModes.ADD)
     .setAlpha(0)
 
+  const fontSize = opts.fontSize ?? 26 * RS
   const text = scene.add
-    .text(0, 0, label, {
-      fontFamily: FONT,
-      fontSize: `${opts.fontSize ?? 26 * RS}px`,
-      fontStyle: 'bold',
-      color: PALETTE.text,
-      // Gövde metnini zeminden ayıran ince kontur: düğme dokusunun açık üst
-      // yarısında beyaz yazı eriyordu.
-      stroke: '#0a0f1c',
-      strokeThickness: 3 * RS,
+    .text(0, -h * 0.02, label, {
+      fontFamily: ANCIENT_FONT,
+      fontSize: `${fontSize}px`,
+      fontStyle: '900',
+      color: '#ffe9a8',
+      stroke: '#1a0c02',
+      strokeThickness: Math.max(2, fontSize * 0.14),
+      shadow: { offsetX: 0, offsetY: fontSize * 0.07, color: 'rgba(0,0,0,0.8)', blur: fontSize * 0.12, fill: true, stroke: true },
+      padding: { x: 2, y: 2 },
     })
     .setOrigin(0.5)
+  const gold = (): void => {
+    const grad = text.context.createLinearGradient(0, 0, 0, text.height)
+    grad.addColorStop(0.2, '#fffbe6')
+    grad.addColorStop(0.55, '#ffd25a')
+    grad.addColorStop(0.85, '#c8801e')
+    text.setFill(grad)
+  }
+  gold()
   // Long labels (translations, narrow side column) must not spill out of
   // the button: shrink to fit instead of clipping at the screen edge.
   // Wrap to two lines first (keeps the font readable), then shrink if needed.
-  if (text.width > w * 0.9) {
-    text.setWordWrapWidth(w * 0.86).setAlign('center').setLineSpacing(-2)
+  const fitText = (): void => {
+    text.setScale(1)
+    const maxW = w * 0.78
+    if (text.width > maxW && !text.style.wordWrapWidth) {
+      text.setWordWrapWidth(w * 0.76).setAlign('center').setLineSpacing(-4)
+    }
+    const fit = Math.min(maxW / Math.max(1, text.width), (h * 0.74) / Math.max(1, text.height))
+    if (fit < 1) text.setScale(fit)
   }
-  const fit = Math.min((w * 0.9) / Math.max(1, text.width), (h * 0.92) / Math.max(1, text.height))
-  if (fit < 1) text.setScale(fit)
+  fitText()
 
   const visual = scene.add.container(0, 0, [bg, glow, flash, text])
 
   const idle = scene.tweens.add({
     targets: glow,
-    alpha: 0.2,
+    alpha: 0.12,
     duration: 1500,
     yoyo: true,
     repeat: -1,
@@ -326,17 +326,15 @@ export function makeButton(
     Audio.get().sfx.uiHover()
     idle.pause()
     scene.tweens.add({ targets: visual, scale: 1.06, duration: 140, ease: 'Back.easeOut' })
-    scene.tweens.add({ targets: glow, alpha: 0.48, duration: 140 })
-    text.setColor('#ffffff')
+    scene.tweens.add({ targets: glow, alpha: 0.45, duration: 140 })
     sparkleBurst(scene, container.x, container.y, w, h, accent)
   })
 
   zone.on('pointerout', () => {
     scene.tweens.add({ targets: visual, scale: 1, duration: 150, ease: 'Quad.easeOut' })
-    text.setColor(enabled ? PALETTE.text : PALETTE.muted)
     scene.tweens.add({
       targets: glow,
-      alpha: 0.07,
+      alpha: 0.04,
       duration: 150,
       onComplete: () => {
         if (!reducedMotion()) idle.resume()
@@ -349,13 +347,7 @@ export function makeButton(
     Audio.get().unlock()
     Audio.get().sfx.uiClick()
 
-    scene.tweens.add({
-      targets: visual,
-      scale: 0.92,
-      duration: 70,
-      yoyo: true,
-      ease: 'Quad.easeOut',
-    })
+    pressBounce(scene, visual)
     scene.tweens.add({
       targets: flash,
       alpha: { from: 0.34, to: 0 },
@@ -369,17 +361,42 @@ export function makeButton(
 
   return {
     container,
-    setLabel: (value) => text.setText(value),
+    setLabel: (value) => {
+      text.setText(value)
+      fitText()
+      if (enabled) gold()
+    },
     setEnabled: (value) => {
       enabled = value
       // Devre dışı düğme SÖNÜK ama OKUNUR kalmalı: 0.55 alfa yazıyı koyu
       // zeminde görünmez yapıyordu ("ON" düğmesi kayboluyordu).
-      text.setColor(value ? PALETTE.text : PALETTE.muted)
-      container.setAlpha(value ? 1 : 0.78)
-      glow.setAlpha(value ? 0.07 : 0)
+      if (value) gold()
+      else text.setColor(PALETTE.muted)
+      bg.setTint(value ? 0xffffff : 0x9a9aa6)
+      container.setAlpha(value ? 1 : 0.85)
+      glow.setAlpha(value ? 0.04 : 0)
       zone.input!.enabled = value
     },
   }
+}
+
+/**
+ * Button press feel: a quick squash under the finger, then a springy
+ * overshoot back (Back.easeOut). Reduced motion: a short, small dip only.
+ */
+export function pressBounce(scene: Phaser.Scene, target: Phaser.GameObjects.Container): void {
+  scene.tweens.killTweensOf(target)
+  if (reducedMotion()) {
+    target.setScale(1)
+    return
+  }
+  scene.tweens.chain({
+    targets: target,
+    tweens: [
+      { scaleX: 0.9, scaleY: 0.86, duration: 60, ease: 'Quad.easeOut' },
+      { scaleX: 1, scaleY: 1, duration: 260, ease: 'Back.easeOut', easeParams: [3] },
+    ],
+  })
 }
 
 /** Düğme kenarından fırlayan küçük parıltılar. */
