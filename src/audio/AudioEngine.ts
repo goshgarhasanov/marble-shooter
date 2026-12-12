@@ -1,9 +1,12 @@
 /**
- * Tüm ses WebAudio ile çalışma anında sentezleniyor — projede tek bir ses
- * dosyası yok. Grafiklerdeki yaklaşımın aynısı: boyut bütçesine sıfır katkı,
- * telif derdi yok, her şey koddan ayarlanabilir.
+ * All sound is synthesised at runtime with WebAudio; the project has not a
+ * single audio file. Same approach as the graphics: zero cost to the size
+ * budget, no licensing worries, everything tunable from code.
  *
- * Gerçek müzik/ses varlıklarına geçmek istersen sadece bu klasör değişir.
+ * `AudioEngine` owns the AudioContext, the music/sfx/voice buses and the
+ * master chain (master.ts). An optional `destination` lets the clip
+ * recorder route a second engine into a MediaStream (src/game/clips/).
+ * If you ever switch to real music/sound assets, only this folder changes.
  */
 
 import { getSettings, updateSettings, type Settings } from '../settings'
@@ -11,25 +14,26 @@ import * as storage from '../storage'
 import { buildMasterChain, impulseBuffer } from './master'
 
 /**
- * Sessizliğin ESKİ yeri. Artık tek kaynak `Settings`: sessizlik ile ses
- * kaydırıcıları aynı ekranda görünüp aynı yerden yazılabilsin diye.
+ * The OLD home of the mute flag. The single source is now `Settings`, so
+ * mute and the volume sliders show on the same screen and are written from
+ * the same place.
  *
- * Bu anahtar yalnızca göç için duruyor — bir kez okunup ayarlara taşınıyor.
+ * This key is kept only for migration: read once and moved into settings.
  */
 const LEGACY_MUTE_KEY = 'ms.muted'
 const MASTER_LEVEL = 0.85
 
 /**
- * `settings.ts`'e `muted` alanı eklenene kadarki geçiş dönemi tipi.
+ * Transition-period type until `settings.ts` gained the `muted` field.
  *
- * Alan oraya eklendiği anda bu yardımcı tip kendiliğinden doğru şeyi
- * yapar (`s.muted` gerçek alanı okur) ve buradaki eski anahtar yolu bir daha
- * hiç çalışmaz. Böylece iki ajan aynı anda çalışırken hiçbir derleme hatası
- * çıkmıyor ama hedef tasarım şimdiden yürürlükte.
+ * Now that the field exists this helper does the right thing by itself
+ * (`s.muted` reads the real field) and the old-key path below never runs
+ * again. It let two parallel changes compile while the target design was
+ * already in force.
  */
 type MuteAware = Partial<Settings> & { muted?: boolean }
 
-/** Sessizlik tercihini ayarlardan okur; yoksa eski anahtardan göç ettirir. */
+/** Reads the mute preference from settings; migrates it from the old key if missing. */
 export function readMuted(): boolean {
   const s = getSettings() as MuteAware
   if (typeof s.muted === 'boolean') return s.muted
@@ -42,12 +46,13 @@ export function readMuted(): boolean {
 /** Sessizlik tercihini ayarlara yazar. */
 export function writeMuted(value: boolean): void {
   updateSettings({ muted: value } as Partial<Settings>)
-  // Ayarlarda alan henüz yokken `loadSettings` onu düşürüyor; sayfa
-  // yenilendiğinde tercih kaybolmasın diye eski anahtar da yazılıyor.
-  // `muted` alanı eklendiğinde bu satır zararsız bir artığa dönüşür.
+  // While settings lacked the field `loadSettings` dropped it; the old key
+  // is written too so the preference survives a reload. With the `muted`
+  // field in place this line is a harmless leftover.
   storage.setItem(LEGACY_MUTE_KEY, value ? '1' : '0')
 }
 
+/** The WebAudio graph: context, buses (music, sfx, voice), master chain and shared noise. */
 export class AudioEngine {
   readonly ctx: AudioContext
   readonly musicBus: GainNode
@@ -101,7 +106,7 @@ export class AudioEngine {
     this.master.gain.value = this.muted ? 0 : MASTER_LEVEL
   }
 
-  /** Beyaz gürültü: vurmalılar ve "tık" sesleri için tek sefer üretilir. */
+  /** White noise: generated once, for percussion and "click" sounds. */
   private buildNoise(): AudioBuffer {
     const length = Math.floor(this.ctx.sampleRate * 0.5)
     const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate)
@@ -117,8 +122,8 @@ export class AudioEngine {
   }
 
   /**
-   * Tarayıcılar kullanıcı etkileşimi olmadan ses çalmaya izin vermez.
-   * İlk dokunma/tıklamada çağrılmalı.
+   * Browsers do not allow sound without a user gesture.
+   * Must be called on the first touch/click.
    */
   unlock(): void {
     if (this.ctx.state !== 'running') void this.ctx.resume()
@@ -139,10 +144,10 @@ export class AudioEngine {
   }
 
   /**
-   * Ayarlar ekranı sessizliği kendi yolundan (updateSettings) değiştirdiğinde
-   * motoru ona eşitler. HUD'daki 🔇 düğmesiyle Ayarlar'daki satır böylece
-   * aynı değeri gösterir — ikisi ayrı dünyalar olduğunda oyuncu sesi neden
-   * duymadığını göremiyordu.
+   * Syncs the engine when the Settings screen changes mute its own way
+   * (updateSettings). The HUD's mute button and the Settings row thus show
+   * the same value; when they were separate worlds, the player could not see
+   * why they heard nothing.
    */
   syncMuted(): void {
     this.applyMute(readMuted())
@@ -150,7 +155,7 @@ export class AudioEngine {
 
   private applyMute(value: boolean): void {
     this.muted = value
-    // Ani kesme yerine kısa rampa: "tık" sesini önler.
+    // A short ramp instead of a hard cut: avoids a click.
     const now = this.ctx.currentTime
     this.master.gain.cancelScheduledValues(now)
     this.master.gain.setValueAtTime(this.master.gain.value, now)
@@ -158,8 +163,9 @@ export class AudioEngine {
   }
 
   /**
-   * Sekme arka plana alındığında çağrılır. `suspend` yalnızca sesi kısmaz,
-   * ses saatini de durdurur: geri dönüldüğünde birikmiş nota yığını çalmaz.
+   * Called when the tab goes to the background. `suspend` does not only
+   * silence the sound, it stops the audio clock too: on return no backlog of
+   * notes plays at once.
    */
   suspend(): void {
     if (this.ctx.state === 'running') void this.ctx.suspend()
@@ -183,7 +189,7 @@ export class AudioEngine {
   }
 }
 
-/** Üstel zarf. exponentialRamp sıfıra inemez, o yüzden 0.0001 kullanılıyor. */
+/** Exponential envelope. exponentialRamp cannot reach zero, hence 0.0001. */
 export function envelope(
   gain: GainNode,
   t: number,

@@ -40,10 +40,12 @@ export type Voice =
   | 'kamancha'
   | 'balalaika'
 
+/** Instrument voices `levelSynth.ts` knows how to play. */
 export type PadVoice = 'organPad' | 'warm' | 'glass' | 'strings' | 'dark' | 'none'
 export type BassVoice = 'sub' | 'pluckBass' | 'synthBass'
 export type Drum = 'kick' | 'snare' | 'hat' | 'tom' | 'shaker' | 'block' | 'taiko' | 'frame' | 'doum' | 'tek' | 'nagara' | 'sleigh'
 
+/** An archetype's (or event world's) musical style: mode, tempo range, instruments, groove. */
 export interface Style {
   /** Scale intervals (semitones from the root). */
   modes: number[][]
@@ -250,6 +252,7 @@ export function styleOf(scene: MusicScene): Style {
   return (STYLES as Record<string, Style>)[scene] ?? WORLD_STYLES[scene as WorldId]
 }
 
+/** The concrete parameters of one piece: style plus the variant's key, tempo, seed and section order. */
 export interface MusicParams {
   archetype: MusicScene
   variant: number
@@ -281,6 +284,7 @@ function rng(seed: number): () => number {
 /** Keys spread over the octave; variant and archetype both shift them. */
 const KEY_STEPS = [0, 7, 3, 10, 5]
 
+/** Parameters for an archetype/world and variant (0..4); deterministic, no randomness. */
 export function musicParams(archetype: MusicScene, variant: number): MusicParams {
   const style = styleOf(archetype)
   const world = (WORLDS as readonly string[]).indexOf(archetype)
@@ -316,6 +320,7 @@ export function musicParams(archetype: MusicScene, variant: number): MusicParams
   }
 }
 
+/** Parameters of level `level`'s piece (via its scene, src/core/scenes.ts). */
 export function levelMusicParams(level: number): MusicParams {
   const s = levelScene(level)
   return musicParams(s.archetype, s.variant)
@@ -325,6 +330,7 @@ export function levelMusicParams(level: number): MusicParams {
 
 export type Part = 'lead' | 'counter' | 'pad' | 'bass' | 'arp' | 'drum' | 'hot'
 
+/** One note of a composed score, in 16th-note steps. */
 export interface NoteEvent {
   /** Start, in steps from the loop start. */
   step: number
@@ -338,6 +344,7 @@ export interface NoteEvent {
   vel: number
 }
 
+/** A composed loop: what `LevelSynth` plays (pure data, unit-tested). */
 export interface Score {
   params: MusicParams
   style: Style
