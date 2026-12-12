@@ -1,3 +1,4 @@
+/** About screen (scene key `about`): a short text about the game, the developer signature and the version. */
 import Phaser from 'phaser'
 import { t } from '../i18n'
 import { layoutOf, onResize } from './layout'
@@ -47,14 +48,14 @@ export class AboutScene extends Phaser.Scene {
     gildTitle(title)
 
     const panelW = Math.min(l.w * 0.94, 720 * l.ui)
-    // Metin ölçeğine alt sınır: `l.ui` dikey telefonda 0.62'ye düşüyor ve imza
-    // bloğu (ayırıcı + imza + sürüm) okunmaz biçimde sıkışıyordu. Gövde zaten
-    // sarmalandığı için büyük punto taşmaya değil, fazladan satıra yol açar.
+    // A floor for the text scale: `l.ui` drops to 0.62 on a portrait phone and
+    // the signature block (separator + signature + version) got unreadably
+    // squeezed. The body wraps anyway, so a larger size only adds lines, it does not overflow.
     const u = Math.max(l.ui, 0.8)
 
-    // Gövde metni ÖNCE kuruluyor: panel yüksekliği ölçülen metinden türetiliyor.
-    // Sabit oranlı panel, dile göre uzayan metinde ya taşıyor ya da altında
-    // kocaman boşluk bırakıyordu.
+    // The body text is built FIRST: the panel height is derived from the
+    // measured text. A fixed-ratio panel either overflowed with text that
+    // grows per language or left a huge gap under it.
     const body = this.add
       .text(cx, 0, t('aboutBody'), {
         fontFamily: FONT,
@@ -67,7 +68,7 @@ export class AboutScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(10)
 
-    // Gövde + ayırıcı + imza + sürüm.
+    // Body + separator + signature + version.
     const creditBlock = 108 * u
     const pad = 30 * u
     const panelH = pad * 2 + body.height + creditBlock
@@ -86,10 +87,10 @@ export class AboutScene extends Phaser.Scene {
 
     body.setY(panelCy - panelH / 2 + pad + body.height / 2)
 
-    // --- Geliştirici imzası ---
+    // --- Developer signature ---
     const creditY = panelCy + panelH / 2 - 62 * u
 
-    // İnce ayırıcı çizgi, imzayı gövde metninden ayırır.
+    // Thin separator line, sets the signature apart from the body text.
     this.add
       .rectangle(cx, creditY - 28 * u, panelW * 0.42, 2, PALETTE.goldInt, 0.55)
       .setDepth(10)
@@ -106,7 +107,7 @@ export class AboutScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(11)
 
-    // İmzanın arkasında yumuşak altın hale + hafif nabız.
+    // A soft gold halo behind the signature + a light pulse.
     const halo = this.add
       .image(cx, creditY, TEX.glow)
       .setDisplaySize(credit.width * 1.5, 70 * u)
@@ -132,7 +133,7 @@ export class AboutScene extends Phaser.Scene {
       ease: 'Sine.easeInOut',
     })
 
-    // İmza üzerinde gezinen parıltılar.
+    // Sparkles travelling over the signature.
     if (!reducedMotion()) {
       this.time.addEvent({
         delay: 420,

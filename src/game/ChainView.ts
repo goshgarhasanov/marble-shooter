@@ -19,18 +19,19 @@ export function forEachShown(chain: Chain, alpha: number, fn: (ball: Ball, d: nu
   }
 }
 
-/** Bir topun geçici büyüme animasyonu (araya girme dalgası). */
+/** A marble's temporary swell animation (the insertion wave). */
 interface Pulse {
   start: number
   strength: number
 }
 
 /**
- * Zinciri çizer. Kendi durumu yoktur — her karede çekirdek modeli okuyup
- * sprite'ları konumlandırır.
+ * Draws the chain. It has no state of its own: every frame it reads the
+ * core model and positions the sprites (render-only; never writes to the chain).
  *
- * Sprite'lar havuzdan gelir: her karede create/destroy yapmak mobil tarayıcıda
- * çöp toplama duraklamalarına ve gözle görülür takılmaya yol açar.
+ * Sprites come from a pool: create/destroy every frame causes garbage
+ * collection pauses and visible stutter in mobile browsers. The hot path
+ * allocates nothing per frame (see `Polyline.pointAtInto`).
  */
 export class ChainView {
   private readonly marbles: Phaser.GameObjects.Image[] = []
@@ -92,7 +93,7 @@ export class ChainView {
     this.halos[index] = glow(11)
     this.cores[index] = glow(12.3)
 
-    // Güç simgesi topun üstünde durur; güçsüz toplarda gizlenir.
+    // The power icon sits on the marble; hidden on marbles without a power.
     this.icons[index] = this.scene.add
       .image(0, 0, TEX.power('bomb'))
       .setDisplaySize(this.spacing * 0.78, this.spacing * 0.78)
@@ -101,8 +102,8 @@ export class ChainView {
   }
 
   /**
-   * Bir topu ve komşularını kısa süre şişirir. Araya giren mermi zincire
-   * fiziksel bir dalga göndermiş gibi görünür — vuruşa ağırlık katar.
+   * Briefly swells a marble and its neighbours. Looks as if the inserted shot
+   * sent a physical wave through the chain; gives the hit weight.
    */
   ripple(ballIds: number[], strength = 1): void {
     const now = this.scene.time.now
@@ -159,7 +160,7 @@ export class ChainView {
     const i = this.used++
     this.obtain(i)
 
-    // Sönümlü darbe: 1 + k * e^(-t) — hızlı şişip yerine oturur.
+    // Damped pulse: 1 + k * e^(-t), swells fast and settles back.
     let scale = 1
     const pulse = this.pulses.get(ball.id)
     if (pulse) {
@@ -173,7 +174,7 @@ export class ChainView {
       }
     }
 
-    // Güç topu nabız gibi atsın: oyuncu onu zamanında vurmalı.
+    // A power-up marble pulses: the player must hit it in time.
     const icon = this.icons[i]
     if (ball.power) {
       const beat = 1 + 0.12 * Math.sin(now / 110)

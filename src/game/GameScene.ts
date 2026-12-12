@@ -1,3 +1,19 @@
+/**
+ * GameScene (scene key `game`): one level, from the intro to the result panel.
+ *
+ * Architecture:  core/sim/LevelSim (pure, deterministic)  ->  GameScene
+ * (draws it, records input, plays effects and sound)  ->  net/server.ts
+ * (online: opens a run ticket, sends the input log)  ->  server replay
+ * (server/replay, pays the rewards). The scene must NEVER change the
+ * outcome of a run: everything that decides a result lives in LevelSim and
+ * every player action becomes a logged `SimInput` via the `Recorder`.
+ *
+ * Collaborators: ChainView / Shooter / BossView / heroView (views), Hud and
+ * PauseOverlay (UI), Fx and juice/ (feel), runFlow.ts and runModes.ts
+ * (campaign vs Daily Tomb / duel / event parameters), clips/ (highlight
+ * recording). Gotchas: draw from interpolated state only; textures keyed
+ * per level may be evicted between levels (textureBudget.ts).
+ */
 import Phaser from 'phaser'
 import { ads, gameplay, interstitials } from '../ads'
 import { Audio } from '../audio'
@@ -228,8 +244,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * `fresh` yalnızca menüden gelirken true olur. Can kaybedip bölümü
-   * yeniden başlatırken can ve toplam puan korunmalı.
+   * `fresh` is true only when coming from the menu. Restarting the level
+   * after losing a life must keep the lives and total score.
    * `keep` rebuilds the picture around the SAME simulation (next attempt
    * after a lost life, or a resize).
    */
@@ -312,7 +328,7 @@ export class GameScene extends Phaser.Scene {
     createAllTextures(this, { ...this.theme, frog: this.frogColor() })
     buildScenery(this, l, this.levelNumber, this.world())
 
-    // Menü, ESC, can kaybı sonrası yeniden başlatma — hepsi sahneyi kapatır.
+    // Menu, ESC, restart after a lost life: they all close the scene.
     this.events.once('shutdown', () => gameplay().stop())
     this.events.once('shutdown', () => this.extras?.destroy())
     const onHidden = (): void => {
@@ -502,7 +518,7 @@ export class GameScene extends Phaser.Scene {
     this.hud = new Hud(this, l, {
       rewardedAllowed: () => interstitials.rewardedAllowed('user', this.rankedRun()),
       onRetry: () => void this.playAgain(),
-      // Oyun sürerken ☰ menüye ATMAZ, duraklatır.
+      // While the game runs the menu button does NOT leave; it pauses.
       onMenu: () => (this.finished ? this.leaveToMenu() : this.openPause()),
       onContinue: () => void this.watchAdAndContinue(),
       onSwap: () => this.swapBall(),
@@ -686,7 +702,7 @@ export class GameScene extends Phaser.Scene {
     this.rec?.notePause(performance.now() - this.pausedAt)
   }
 
-  /** Giriş mağarası ve bitiş deliği. */
+  /** Entry cave and finish hole. */
   private buildEndpoints(points: Vec2[], spacing: number): void {
     const size = spacing * 2.8
 
@@ -704,7 +720,7 @@ export class GameScene extends Phaser.Scene {
       .setAlpha(0.35)
       .setDepth(6)
 
-    // Deliğin etrafında dönen tehdit halkası — sahneyi canlı tutar.
+    // A threat ring circling the hole keeps the scene alive.
     const ring = this.add
       .image(end.x, end.y, TEX.ring)
       .setTint(0xff6a3c)
@@ -720,14 +736,14 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: ring, alpha: 0.16, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
   }
 
-  /** Kuşanılmış derinin rengi; deri yoksa bölümün tema kurbağası. */
+  /** Colour of the equipped skin; without one, the level theme's frog. */
   private frogColor(): number {
     const id = getEquippedSkin()
     const skin = id ? itemById(id) : undefined
     return skin?.color ?? this.theme.frog
   }
 
-  /** Booster bildirimlerini sırayla gösterir — bölüm girişi bittikten sonra. */
+  /** Shows booster notices one by one, after the level intro has finished. */
   private flushBoosterBanners(): void {
     const messages = this.boosterBanners
     this.boosterBanners = []
@@ -1337,7 +1353,7 @@ export class GameScene extends Phaser.Scene {
     if (this.pendingResize) this.rebuildForResize()
   }
 
-  /** Bölüm başı: reklam izleyip zincire bir bomba iliştirme (logged input). */
+  /** Level start: watch an ad to attach a bomb to the chain (a logged input). */
   private async watchAdForBomb(): Promise<void> {
     if (this.adBombRequested || this.finished || !this.rec || !this.sim.params.adBomb) return
     if (!interstitials.rewardedAllowed('user', this.rankedRun())) return
@@ -1559,7 +1575,7 @@ export class GameScene extends Phaser.Scene {
     shown.balls = balls
   }
 
-  /** Tehlike bölgesinde ritmik alçak uyarı sesi. */
+  /** Rhythmic low warning sound in the danger zone. */
   private updateDangerCue(progress: number): void {
     const danger = progress > 0.78
     if (danger && !this.dangerActive) this.audio.sfx.danger()
@@ -1572,7 +1588,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Oyulmuş taş kanalı tek bir dokuya çizip yerleştirir. */
+  /** Draws the carved stone channel into one texture and places it. */
   private drawTrack(points: Vec2[], spacing: number): void {
     const key = drawTrackTexture(this, points, spacing, this.layout.w, this.layout.h, this.theme)
     this.add.image(0, 0, key).setOrigin(0).setDepth(4)

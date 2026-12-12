@@ -1,3 +1,4 @@
+/** Level-start title card ("LEVEL 3" + theme name) played over the board; skippable, never blocks input. */
 import Phaser from 'phaser'
 import { t } from '../i18n'
 import { reducedMotion } from './Fx'
@@ -5,16 +6,17 @@ import type { Layout } from './layout'
 import { TEX } from './textures'
 import { FONT, PALETTE } from './ui'
 
-/** HUD'ın (56) üstünde, duraklatma katmanının (70) altında. */
+/** Above the HUD (56), below the pause layer (70). */
 const DEPTH = 65
 
 export class LevelIntro {
   /**
-   * Bölüm başında kısa bir giriş oynatır, bitince onDone() çağırır.
+   * Plays a short intro at level start and calls onDone() when finished.
    *
-   * Oynanışı BEKLETMEZ: hiçbir nesnesi tıklanabilir değil, ilk dokunuşta
-   * anında atlanır ve o dokunuş oyuna geçer. Giriş animasyonu için oyuncuyu
-   * bekletmek, portalda ikinci bölüme geçmeden bıraktıran şeydir.
+   * It does NOT hold up gameplay: none of its objects are clickable, it is
+   * skipped instantly on the first touch and that touch goes to the game.
+   * Making the player wait for an intro animation is what makes people quit
+   * on a portal before reaching level two.
    */
   static play(
     scene: Phaser.Scene,
@@ -24,10 +26,10 @@ export class LevelIntro {
   ): void {
     const ui = layout.ui
     const cx = layout.w / 2
-    // Hareket azaltma açıkken kayma ve parlama yok, sade bir sönümleme kalır.
+    // With reduced motion there is no slide or flare, just a plain fade.
     const quick = reducedMotion()
 
-    // Parlama: yazının arkasında büyüyüp sönen altın leke.
+    // Flare: a gold blot that grows and fades behind the text.
     const glow = scene.add
       .image(0, 0, TEX.glow)
       .setDisplaySize(Math.min(layout.w * 0.9, 460 * ui), 190 * ui)
@@ -55,7 +57,7 @@ export class LevelIntro {
         stroke: '#000000',
         strokeThickness: 5 * ui,
         align: 'center',
-        // Uzun bölüm adı dar telefonda taşmasın; panel yok, sınır ekranın kendisi.
+        // A long level name must not overflow a narrow phone; no panel, the screen itself is the limit.
         wordWrap: { width: Math.min(layout.w * 0.86, 420 * ui) },
       })
       .setOrigin(0.5)
@@ -97,7 +99,7 @@ export class LevelIntro {
       onDone()
     }
 
-    // `skip` cleanup'tan önce kullanılıyor ama çağrılmıyor — hoisting güvenli.
+    // `skip` is referenced before cleanup but not called there; hoisting is safe.
     function skip(): void {
       finish()
     }
@@ -119,7 +121,7 @@ export class LevelIntro {
 
     root.setX(cx - 64 * ui)
 
-    // İçeri kay + belir.
+    // Slide in + appear.
     scene.tweens.add({
       targets: root,
       x: cx,
@@ -133,7 +135,7 @@ export class LevelIntro {
       duration: 340,
       ease: 'Back.easeOut',
     })
-    // Parlayıp sön.
+    // Flare up and fade.
     scene.tweens.add({
       targets: glow,
       alpha: { from: 0, to: 0.5 },
@@ -142,7 +144,7 @@ export class LevelIntro {
       yoyo: true,
       ease: 'Sine.easeOut',
     })
-    // Dışarı kay + kaybol. Toplam ~1.1 sn: görülür ama beklenmez.
+    // Slide out + disappear. ~1.1 s in total: seen, but not waited for.
     scene.tweens.add({
       targets: root,
       x: cx + 74 * ui,
