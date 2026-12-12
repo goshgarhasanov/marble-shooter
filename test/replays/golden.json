@@ -1,0 +1,1030 @@
+{
+ "simVersion": 1,
+ "cases": [
+  {
+   "name": "L1 perfect",
+   "params": {
+    "level": 1,
+    "seed": 1000,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBlQP1DsnpIQAB0BCbFRIB3BGKHgECEQGwI5gQEAWYFNsTAgGOELUVAQIRAaoZ6RABAhEBpA6DFhIB4Ar/FhIB7A7rFRIB6BKrFBIByAfRFxIB3AvhFgkCAAXaA5UYCQEAsxgBAhEBALMYEgGeBI0YEgEAsxgIAgoBngSNGAECEQGKBvEXEgH6AacYCQIJAdoHzxcBAhEBALMYEgEAsxgSAZ4EjRgBKtx3dw==",
+   "hash": 3922267893
+  },
+  {
+   "name": "L1 human",
+   "params": {
+    "level": 1,
+    "seed": 8919,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBgQOSLfBBCgABhAWYICMBghCBGjQF6AKfGAABjgO/GZUBAYwBgRYXAegB/RQkAgABgALHFi0B4AfNFyIBmhHrFQFS1uXX",
+   "hash": 1106259346
+  },
+  {
+   "name": "L3 ice",
+   "params": {
+    "level": 3,
+    "seed": 16838,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBtAGSMR3BBwAB1BrAFS0B4hzuGR8FpAOZGAABlgT/GCwBF4EXMgIAAbIGwxUA",
+   "hash": 3239915922
+  },
+  {
+   "name": "L6 shot limit",
+   "params": {
+    "level": 6,
+    "seed": 24757,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBrAuR8iLPFAACAAGEIeQSLQGZDJ4GLgGBBZ4KFwH6AsoMLwGdH4sEFQH/E7wDHwGzHuMIKwIAAZUd1QIyAZsD4AouAeoBxA8eAgAFgRKIAgABwxHOAiMB2yK/Al4F3yf+CgAB8Sa+C/oGAf8mwgciAdEowAQEvFAoJXAMWq2njnbk66l0Tg==",
+   "hash": 3475174033
+  },
+  {
+   "name": "L10 boss",
+   "params": {
+    "level": 10,
+    "seed": 32676,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBwAsdJ7z0IgAB1h+gHysBhCHCAxkBnAO8Di0CAAXNJ8oIAAGJJpAJKAGrKJwL8AQB5yj6DSgBlyekBDAB2ye2BRgB3ybXAhwB5yDFBBYB7xiMAhcCAAG3KtQKGwIAAb0flQQoAgAB5ycmIgIAAecC8AkZAcEnyQIvAgAB2xaJAzYBuRQCLwHZBKQHMgHKAcgMNgHDF5sBFwH7CZoGJwHXB4QJHgW/DowEAAHBDoAGJQIAAbsDtgsEr3WKRo/cQFqFwXSrbwMO9Q==",
+   "hash": 4105971485
+  },
+  {
+   "name": "L13 timer",
+   "params": {
+    "level": 13,
+    "seed": 40595,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBvgI19xCUCwABzgHwIRUByBnsHDYBjCWyESgBuB+JDRUBmiPSBiUF6gfNFwAB9AWFFzMCAAHeAYsZJgEH+RsuAYYFmRYB1CVHFA==",
+   "hash": 2484139829
+  },
+  {
+   "name": "L16 stone",
+   "params": {
+    "level": 16,
+    "seed": 48514,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEB8wdGelczEAAB1gSSHRIB+hbyFxIBiASzFwkFthn1DgkBsgftFhIB7BnJDhIBhAHbFxIBAOUXkgYBBOMXEgH6BY8XEgEA5RcSAdoEpxcSAZYCzxcBAhEBlBCdFBIB2AWVFwONMvilmySzLcBaxeA=",
+   "hash": 861370950
+  },
+  {
+   "name": "L23 tide",
+   "params": {
+    "level": 23,
+    "seed": 56433,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBmCdWYI4krgEAAegIxg8oAfcnlQIkAb8enQIrBZknuAQAAaMoogQyAcsqogspAgABoymUC6kBAc8mjAseAdUl5AMsAeUn+AUnAc8oFy4BoSfUBh8B/SRfHQGnId0GLQHPKOgDIgIAAYMlUikB/yX0DBwCAAGvJe4FMAGFKPYFLAGjJeMCFgHZJG4vAgABxSOVBiMB5yH1BywBsRinAhcBlxKuBRgB+yGFAy4BX74KMAHlJY4BNAGnJMsHHwIAAeUZ6wIkAgAB3xO1AiAFxRZLAAGNFVEdAdEb9QEcAbkI3gQnAe8F4gcVAasTaCECAAHyArQLFwIAAcsInAk2AbEUtQEZAY8jHS8B3wrAAy4B5w/IBTABwwO4Bi0BkQXIBicBZc4OFwIAAaEB+AwuAaMSwgMhAZkL5AIbAe8G+Ak1Ad0fywIfAbUOwAQZAasJoAkeAf0OwgI2AgABtyfUCxYCAAHxHO8FLAIAAasC0gczAbwL9hInAgABxyeqCTMCAAH3Fs4BFQIAAYAB5gkWAe4bsBkaAgABwSboCR8CAAHdFosELwXOC+oSAAHqDaoTGQHvC8QGJwIAAccm5QUqAcgg2hgYAgABjR3tBR4CAAHeHPgcLwGOCfANMgGUEsgXJgHTGcgCLgIAAcMQugMgAdIT2BcsAawM9BMxAdoK5A8VAbsV1wEhAfMLugMoAaEE8gchBcEY2wEAAY0ZqwIrAdkenwMvAZUgjwUkAfMUjgEuAccPlAEmAgABhAH6CTECAAHTCIAILgGnHtsGIAGNGssGFgGzEswDHQGlIpkDGgHRGp0CMgHTDKgEHwIAAbQIyg8eAb4B/AwqAgAB3wvqBDIB8AHCCiMBuSfKBh8B7Aa2EDYCAAG/Bd4LFgXhCLAHAAH1CMIKLQHnF2chAaUcuwQxAgABngy0DysBrwT+ByoCAAH0C8gSHwHHF0woAgABkwm+BxsBqRR4GgHDCvAFMAHQAuYLHQHGB9AQHgFljg82AVKWDhwBsyS7BCoBxQLICxcCAAGNBPYILgIAAfkd5wImAgABzgi8DyMBlQOECh8B7wL+CysByx6DBDAB3wfUBykB4geUDigFXtgMAAGEAv4IKQIAAdUIigUaAgABmyK5BiwCAAHXIcUHLwIAAZccnwQwAZsmwAQwAdUltAwbAgABpyeUCRYB6SWMDBAITXXlWj22rbDOU/aCyPMe7j9cxy/LdlmvIx6xdZQ+rhblMmhTh23Gjs/Y7IIMQCPQNE90W+6GyNPJt2vVHb5w",
+   "hash": 613310550
+  },
+  {
+   "name": "L27 twin",
+   "params": {
+    "level": 27,
+    "seed": 64352,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBsg6uzpDfPgAB4yXkDB4B9ST+ESABshz3FisCAAH6Jc0HKwWcJKsNAAGaJasMeAGYHLkVIAHeHIcZMAH2ItMQFQG8IIsKIQHoJNkPIwHBGokULwIAAYsf/RUtAZge3RYZAgABhCKLDhkCAAGfHIMWHwH0G4EVHAGUHbEWLQHSIbUQFwIAAb4l8w0fAbUf6RAeAgABhBrvGCECAAHXH5kWLgGrGrcUGQHlH80VIgIABeEZoRgAAaEasxgxAeoi/Q4iAgABvB6hGDIBkBnHGC0BhxrhGCMCAAGVIPUQNQGJFpsYHAGzHtMWNAHpIqcSHwGBJucJFwGLH6cUawHuGaEYMQGiIqEVIQGeJLEOFQH1IOcQJAW8HJsXAAHuHusYGQHaIPMOJAH4JtMFHAGKI40RHQGwF7EaJQG8G9sVNQIAAdAhwRUjAf4mpRAfAaAmzwUGfYWq2375aCC+CZXKogf7iFdggMCEC/O9",
+   "hash": 3750809262
+  },
+  {
+   "name": "L36 chameleon",
+   "params": {
+    "level": 36,
+    "seed": 72271,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBvQZ5HmKtGAAByByKHSIB+iWqFCABnCHrDSMCAAGSIakRFQGEC6EaMgHMJc0BJwH+JMoHLAH0C7cWJgGoFb0WHgHWBbEYMAXAFtcWAAH6Fs8YYAG2AfEXGgHCCasXGgFrgxokAcIF/RgwAeITzRYeAboZrRErAgABrAG3GSQBqAbnFzMBhg/JGTMBiBr5EwJm2ImiRP1GyA==",
+   "hash": 2908888697
+  },
+  {
+   "name": "L40 boss stone",
+   "params": {
+    "level": 40,
+    "seed": 80190,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBigriHArRTAABmiG+DRIBmgGSHRIB9xfSEBIBmCCaDwECEQHGDZkVAQIRAewgkg4SAcYg+wYBAhEB/gyxFQECEQG6GfEOAQIRAdoNkxUBAggFvAWZFwkBzgLJF8QBARDjFxIB4gb9FhIBng2nFQkCCQH6AsUXjgEBAuUXEgHSBv8WEgGODa0VEgHsAscXEgGwA78XCAIKAfgJoxYBAhEBmgjXFhIBqASvFxIB7gqFFgkB3AO5FwcBPuEXBwE+4RcBAgYB8gjDFgcBsAWbFwICBQEA5RcBAgYBAOUXBwEA5RcHAcQDvRcHAcQDvRcHAewL3xUHAewPrRQHAewL3xUCAgUBsgm1FgcBggWhFwECBgEA5RcBAgYBAOUXAgUA5RcFAQDlFwcBAOUXBwHqAscXBwHqAscXBwGUC/kVBwHqAscXBwHqAscXBwGqAs0XAgIFAQDlFwoBngSxFwcBAOUXBwEA5RfQAgEW4xcHAcAB1xcHAQDlFwcBngSxFwcBAOUXBOWqImX6Uvob4wWPAxxfIE4=",
+   "hash": 3507100898
+  },
+  {
+   "name": "L60 boss chameleon",
+   "params": {
+    "level": 60,
+    "seed": 88109,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBjhCU4xjQQgABziK+CyAB2COyGhkBpiH6ByIBih2hFjICAAGsGp4cIwIAAYYl0wgyAaAHvxg1AgAB6A2BGTEBywKRGSoCAAGYBvsXHAEeyxkuAc4IiRkXAZgTmxUkAb4ZuRMwAdQU6xYrAdwghRYyAfIlhwYcAYwkqAExAgAF0A2rFwABqg2zFy8B4guBF3EBfs0ULgGiC70ZFwHsEukVGQGqCa0ZJgIAAeISxRghAZIKrxYVAYIQpxgnAdoDhxkqAgABvg2/FxoB4ALhFSsBlBO5GRwB6hm/Ey0B2BDbFB0BsA3tGCoCAAGUJ+0NIwHWGa0WIgH6GZcWLQIAAcgjyQ8aAaIivxAvAewWwRUeAbgYxRQhAZoY5xczAfgF6xsrAYYRgxciAfIP/xUYAcAXrRYwAfgioxIjAYgj0w8qAaQamxYoAgAB2CbECS8CAAWAJdwBAAGYJNMBJAGWI5cTIgHyI88LBlO7YJv3i4ZfkslmBAaWsHNJrX75U50P+Q==",
+   "hash": 3491292052
+  },
+  {
+   "name": "L100",
+   "params": {
+    "level": 100,
+    "seed": 96028,
+    "squash32": 43,
+    "lives": 1,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBwhVIqN9oYQAB4gSxBh4CAAG5G8QLIgIAAYgWyBUVAgABtgvsGRgCAAHhFfIPMQHzDfwaMQIAAcwD5RchAcQUjhgxAeIGmRIWAdQIoBk2AZsIshwaAgABoBDLEx4B+CC6EC0B2A6ZEhoBvA6kGxwCAAG1EfoWKAIAAcogogUkAVjkHRkCAAHFA8AdJwIAAbQNxhwiAaQTvBkdAgAB/iKeBxcCAAHIFN4XJAHGIpAFKwGgJtwFJwHkHq0HFwIAAcQH4xgaAdgd4Qw1AcwfrAwyAZQSmBwXAdQdzhUaAgAB3CT0BjUFliK0CwAB7iD8CC8BrB75CDYBghX+GiwBsgXoGRwBiQSWGSIB7A6mGhcBgwSuHBUCAAH+JsYDKAIAAZYGnB4yAYYZ9BUZAZoKih0qAgAB0BXwFRkCAAHgIP4KHgGuIPkIIAHkGoMNMgHqGPsPJwH+GpsNLwE4gxQzAdIXvREuAaQl7AkvAYYckREtAgAB0iDfChsB4hnHES8B3AiBGDMCAAG0IrwKLgG8AfUWMgIAAd4U6xMsAaAHxRhtARDlGTUBUMUYKgGgBPcWMgGyB98WGwGcAbsZHQIAAaYQoRIcBZoEsRcAAcwChRgtAZAE7xQpAb0B+xgmAeYEnRU0AegItRMcAgABzgS7FgmV8/d/k2OpJtodhUcALgnoxyFX/AES+vHjYq3biHH9AEf0HNE=",
+   "hash": 1759488072
+  },
+  {
+   "name": "L20 boosters golden streak",
+   "params": {
+    "level": 20,
+    "seed": 103947,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 2,
+    "winStreak": 4,
+    "boosters": {
+     "startBomb": true,
+     "aimLine": true,
+     "extraLife": true
+    },
+    "golden": true,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBzAobwoRkJgAB8xeHCC4BWK8ENAIAAdgOtRMvAasF7xIVAgABnwyREC0BmQTPEhUBsQn3EDIBhg23FDIBxgiBEhYBK6MTLQXMGdUUAAGqGscRFwHgIbcVmQIB8CbHFSgBwh+XFx8B3hDtEiECAAHiGsETLwIAASz5FRoCAAGQG4cWIQG0B7ERMgIAAZkGvRQYAcYdrRUyAgABjwaDEiwCAAG2EJcSLQG0Eo8TKgGsCJsTKgGOE/kULwHMCrkSMwGCD4cSKQHaBckSBIKIMxNxnJnRgVZ3I65dE3I=",
+   "hash": 1686422043
+  },
+  {
+   "name": "L45 portrait",
+   "params": {
+    "level": 45,
+    "seed": 111866,
+    "squash32": 17,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBtRzM/xi2egAB2Q7GExUB8AyzDRoBwgmIGjMBxA+jBy8BVNsUJwGmC8EOMwG8AbEXLwHZBKUXFwGaDP0NMgHABv8YHgIAAcoJoxY1BeQI2REAAZgG2xAYAgAByArhDh0CAAHKArUZHAFmqxYwAgABhAmXFiYBrgHXFisB7AfZDx0BhAjdEjEBlgrNECwB1AatFC4B7A7hDRkCAAGECusOGAHKCIcNGwIAAfwN8QYaAgAB3gvJEScBmgOnGS0BMM8VGwHcB60SJAG9AZsTHAIAAfAHxRc1AWqZFRwB9gTXFS4BfO0WFgHUB68WKAHUCt0MGQIAARi1FhYB2QG/GDYBUvkWIAEM+xg0AdwL3xA2BaoCxRYAAfoB5RYiAgABuAmzEyEBjwGlFicBlwGRFikB7AH/FhUBAsUWHgHuBscXLgGkA58WFwHgCfsTLwIAAeEBwxM2AgABPKcXNAEKwxM1AgABmArLETIBdL8VFwG4CKUVFgHoAucSJQHSB9ERIgEY8RgxAeYK5xUzAZwMnQ4nAcoGtxYYAXnJGCAB2AbrEzAB9gjHERwBKLkWfQHEAesVJwGnAtMWFwE4vxMbAeYD+RU0AgABwAnrCigBmgqXEisCAAHQCLUQHAXqBdsUAAGKBNUTFQHbAqsYFgIAAZoE8RYpAcgB1xgXAgABxgTfFiQBoALxGSYCAAHoAs0WMAEo/xIeATPzFCAB0gTLFxoBeLkVLgGsCNUVHQFv0RUzAawK3w8kAaAE0RcfAgABpBCVByICAAHaBb8USwElwRYxAeQK5w8WAZID2RYWAfgFvxUiAgAB3gehEzUB2AjXDxkCAAGoD40EDBvR0ePQTYd0C1kl5Eb9RQHcOtkaQNtSm2rW1U9ltD/jh9/UVRrFjZPBno5altRQzQ==",
+   "hash": 3055091660
+  },
+  {
+   "name": "L50 weak, lives lost",
+   "params": {
+    "level": 50,
+    "seed": 119785,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBjh5Ec1O8TgAB5x2VGCkBwBSOGTIB4gzcFD4B6xOkGysBmgvgEiQB8RuMHy4B8xCSHzwBnRWsFkUB9A7qDSsBhRqJEUMBkg+ADz8B1yfSEkAB4yCoE0UB3BClBZkBAdAZ3w8lAYcnthM1AY0otBYqAasn2RAzAZ0Z1xUyAfka2wk3AZgilQk3Aa4Y/Q8rAdgYhRQ7BdAckRcAAeoe6RgjAYUi3QgwAcMgiwwwAZ0m/QQyAdsimwQiAcIh+RAgAfsmogE/AcMnjwxFAbYn6RgvAYMruwYjAeUS7w4mAf0nrQEfAcsq8gJGAa0ivggmAZcjyhdBAa8rhhkeAZIgtQgiAdcUpiA+AfEnhBZAAecntAI7AbEWjwcgAaMQwBE5Ad8c6QooAdMkvQduAbMR4ho0AZYhkhEpAfUexQg1AZ4QnhwhAcse/BEiAa4jwhMgAfQbyB8yAbEmrwMeAZYWmCMyAd8n1Q4vAb8nuAI0Afwgng4iAbwq6gwzAeQf9RFBBY0l+QoAAYkgjwkvAYcoqBQnAckjogMyAeYcyBxCAaUk7Qs0AZ4goQ44Ac4Z6xdCAYAX1Bw6AZgSthFEAe4RvBw/Aecn5BsqAaodnRMgAdUnyBYfAYYhwB4pAeAh5RMMptGNtAggY4xRnTk4reXmWaADHsla7ldU0htOA0uFeI7rO5cup8SaNKBEmkzuKQD4",
+   "hash": 3159585604
+  },
+  {
+   "name": "L77 weak",
+   "params": {
+    "level": 77,
+    "seed": 127704,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBmSuhoWfHcwAB3gbmBycBE5YLIAGCIqoKOwG0Hu4LNAHeFcQDIwHLH7kDHwHzA7INRAG2GdQbNwH8JfQDIgHPG9MDHgHmI/sDNAGwJMwMIwHwF44WOQHYAaIOLAHoE8wXPQGeIrgdKQGwB+4DPgHWHYQKPAHuCPwLOAHqE9AWPAGCFtgHJAGUGPwaQwGkIoQNKwG1AqISIgHWKqAZQgG8JOoXNQGpF9YJHgHWCr4LIwHDKtAEJQGvGYIVNwG7GswDQgHNG64UHwGSA+wPJwHlGLwROQHNEbIgQQHmHfAZKQHjHIYVQwHnFvAFJAHKIsIkRgGXBZYLXQH6BqAHQwG4GPAYNAGqIY4fRgGJFJAdLgHCJPAPJQHjCsITLAGlKK0BJQHLG9kIOQH9CYgLKQHEEfQbRQGfErwcRQEdkBIiAZsY3hAtAdYQsAclAdEZ2Ao2AfwTtBZuAf4bpgI2AeYJngQwAagNzAYlAfgHzgNFAfID2gMtAY4bnhohAd4Yghk5AdMc6wkgAY4OiA0xAeMbgQMfAaoDxgolAZUa/wdDAegDyggtAe0B8A5FAfIF7A87AbEKiAIkAaEM8gQoAcsUlAI2AbsSqAYyAdMGkAknAfsWgQVEBaEiyQUAAYEnjQ9BAbMSngkrAdcFogMwAbMPgwUpAekaoQcwAa8MpAEiAdkf9QEjAbsDlhQkAfMBqg84AY8Dqg4vAdUfyAo3AagXhB82AcAa+Bc3AcATrgkiAckfjgskAbIchwMpAe4Tpgs5AbMMmhkiAYUe4AI/AYAd2gczAb8F6gYtAYcaQC4Bwwq4GCEB0wzIE0YB5wfwCiIBuwe0CB8BtgmaBzoB/yinATEB/AiuFT0BoQ72Gx8BtBSyGSEB7hTAAzcB1Q6aBS4B2gOYFSQBuCCIHSIB+hnQEjsBswT0EhKDlzX8YiJrHpEbKp6yOEh7iXHfAAiPX+WStzJWAgQ0iplC0e0uRzZzdHi8GvuZ+PJY67CJNC0bgOzwX797e5Qmg3QWwYCcAIs=",
+   "hash": 3345457569
+  },
+  {
+   "name": "L12 hero lion",
+   "params": {
+    "level": 12,
+    "seed": 135623,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "lion",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBxgRX6gAmGAAB6gT4GxsCAAHiJNkBKQIAAZohkAMhAgAB9hyHCyoBkAe/Fy0BlhP7FC0BygnbGB0CAAGUCu0YFwWmAdkXAAEp6RVGASavGCECAAGsAe0ZGQH4BPcVLgFggRUxAgABoQLfFyoBtgaNGRYCAAHgCekRAdnNjmQ=",
+   "hash": 637594199
+  },
+  {
+   "name": "L14 hero octopus",
+   "params": {
+    "level": 14,
+    "seed": 143542,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "octopus",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBthQHzGPTWAACAAHnG5UQKAHUBbkHHgHaIv8WNAG+GNUEHAHuFqkGKAGPI4kKFQGgI+oCIwGWIx8ZAgABngftBTUCAAH7HZMHJAGTBY8JLgGmB7EHMgHGHccSKAGZIPMINgHhHLEKNQG7F68HGQGTJc8JKwIAAe0jgwgiAgABiBaxEi8B5AvREykBogOzBB0BkBGjBS0BtBPzBSgBpAmDBjMBwA7jFCYBxQWdCRYCAAWwEv0TAAGuE50UKgGRE4cSIQGhC8kGLAGTB7sFIgIAAcIW8RMhAdUI+RMlAc0PwxElAgABrAiBFB0B5ReFDh4BowvNEiUCAAGFENsRHwIAAdIC4REgAcwP0xAuAgAByAiZEC4F+gmvEwABjAejFSgBwArlEyMByhfrFSoB0hmNFTUB7geREi4BoAOFFCUCAAGeE/kSIQH+G6EVNQIAAb4agRUzAdgUyRMwAZ4S8xUbAgAB3Bb9FRYCAAHYFK0SFwHsD4cVJAIAAbIZuRYvAYADvxEyAdgCjxEvAd8GkxAqAWylEjYBsiaNFS0BjB2hGBcBuiOVGDQBkheBFioByA/TFCEFiB2NFQABohzLFCUCAAGSEPUTHgGUHL8UFwHcGM8RCHCzRBWsRP4Bxewy8x16LTwj3Uwfo0lxxLeXqvA0nhZa",
+   "hash": 3546532871
+  },
+  {
+   "name": "L18 hero phoenix",
+   "params": {
+    "level": 18,
+    "seed": 151461,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "phoenix",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBmgbKZNWrHAABHL4gHgGGHvsTMwHoGPkXMAH0I5cVJgGoJPMSLQHIJs8OHQGMJocJJgIAAdYa3RQtAfAXsxgWAgAB4hTdFiUBmA3zFCkCAAGeCo0YGAGmGckWMAGUHvMWFgHeI+0QMgGGHpMWMQH+JJsTIgHoH/8RHQGUJaEBIwGQJvwJJgIAAeQl4wIYAgAFxiOlDwABiCOzEAIe+lew+c8HKg==",
+   "hash": 2882888906
+  },
+  {
+   "name": "L21 hero robot",
+   "params": {
+    "level": 21,
+    "seed": 159380,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "robot",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBuw+72ASQMAABngmQIikCAAH4HYUPKwHeAdkWKAIAAYIqxgUvAagX7w8cAgAB0BD9EiQBvgnZFSABvguFGCsB1Am/FS4CAAH4FOcUFwIAAa4SgRcbAZIFzRgpAgABrAn7FDIBigTBFC4BtA7NFCgCAAXWAucWAAG0A7kWJwH+AYkYKgIAAfoC4RahAgHzBL8ZGAGyArsW9wIBD6cWIgH2ArUVIwG4BLsWKwH+C+UYJAIAAZQG8xUqAXjFFxwB1AeFFyABPIcXLAHkArMVNgGOEs0TJwGaGucOFQH6AfEVNQHsDJMXJAGmEI0TLwGIDP8XHwUA7xYAAcIB3RUrAfAG2RcGI0E3ork+fmI7cm9fwPB8RzUzVUdtznnf",
+   "hash": 2416236731
+  },
+  {
+   "name": "L25 hero owl",
+   "params": {
+    "level": 25,
+    "seed": 167299,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "owl",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBrwuzo0dnLwABug+oHBsB5A31FhYFuia4AwABjiVHIQIAAdocyw4jAfIdqwwgAgABzBjHESEBsgLFFy0Byg6dGCkBqgXBGjMB1A6TFysB7AfZFS0CAAGGE8kWNgHcGMMPKAGAI6kGFwHuJZABMwHWJdoHLAHgJtYOKQHYJZAOHAGkH6MJKgIAAcwk/QMvBZomvAgAAawkqgkyAaYl9gcbAbgj9A8fAawh0hUzAbgX1BobAgAB+hPoHRkBmB3CGhUBjhS4HCcB7AqqHycBihfeIhkB0g7MHCAB1g3EHCgBwgiGIS8B0wPQIBcB8QvWHikBlxSMGhoB0RmwGSAB9wmAHyQBmRC0HzMB7xmiEwQGCSVVh8cZtYhwFMDePg/3",
+   "hash": 1732748211
+  },
+  {
+   "name": "L30 hero fox",
+   "params": {
+    "level": 30,
+    "seed": 175218,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "fox",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBlwnGEMxSKQAB2CGVAhcBpgWVFy8BnCaHAR8B9COlEjMB2gjVGygCAAGoC5sWFQG8ArsXGAIAAZgfgRYsBagCvRcAAZID4xg5AgABlwH5GCUBd6MXLwIAAfYBmxkvAcAC2xcnAYUB3xUeAZwFlRcZAZ4D0RYcAgABug2xFzUBihCvGBsCAAHsEoMXGAGKB9sVKwHQDM8ZIgGCGIEXHgGQEa0VJwIAAawboRcsAbAk6QE0AgABtCKEAiAB8CXGAxsBnCXqDSkBfoEaIgH0BNMWGwGWDe8VNAH2E/8XA7/KoPQKlGSuYFrCOA==",
+   "hash": 1389105350
+  },
+  {
+   "name": "L33 hero panda",
+   "params": {
+    "level": 33,
+    "seed": 183137,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "panda",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBzAtEHw02NwABiSb9CxgB0h3pFRkBpCHBEjECAAG0HcIeIQIAAeAooBI1AgAB5yS+EicCAAHpKLAHFgIAAZ0gyRQ0AdwjpQojAgABsCWBCi8B9h/lDSUBwCapCDUCAAHcJacIKwIAAdYk0Qo0AgAFzySpDAABpyGrCywB/B7nFB0BqyGLFhoCAAHoIesQNgIAAZcjkxUcAaoYkRkhAegd1xc0Acce1RQxAYUk9w8gAZokowoiAgABniOBBCwByiXxCxkBySLLDCECAAGHIukPKwIAAfgjxREvAbQblxgtAcYhpw4hAY4kqwcuAewgzRUvAfIjvwsjAfYohwUXAa4qwQIiAgABmib8BhYB7iPLAi0BzCauBgQvDjmhdBNeTu4WDAsTvogA",
+   "hash": 906829636
+  },
+  {
+   "name": "L41 hero scarab",
+   "params": {
+    "level": 41,
+    "seed": 191056,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "scarab",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBkSudrT2W2wEAAcMBmAgmAc0i5QEaAecC2gwzAcIh+gQwAeko4wQqAa8LogkhAZoG7A0qAbULxgQfAgABqxTYAx4CAAGTKKAIIAIAAfoWjBk2AgABth+WHhsBwQ3qARkBgynWCC0B/xz9BiIBvRDMAi0CAAHrJfsBJgHjJqQFJgGUHcIdNQIAAaQKzhMYAgABoQbYBykBuhGUFjICAAG1IakCKwIAAd8mzAwuAfIgjBAcAfUcgQM0AgABtiAWGAIAAY8hxwYmAekn5gwsAaQM2AgkAgAB0CLMAi4CAAHwGK4DHAIAAaYU4gEuAgAFmyHJBQABhR+FBB4B2AHIDDICAAGOEYYXGgHjIr8FIwIAAagRqhUVAgAB7iPiFyoByAiCEBcCAAH9JgIzAgAB1SPXBCsCAAHGE7oZJgIAAeAgnBU0AgABnx3DAyICAAHNDowEMwHXJbYEIwIAAbUUmQEXAfwHsAgdAgAB+w3QAikCAAHUHPgbNQIAAYAEtg4jAaMQygQtAekg2QUqAgABtynGCzYCAAG4JMQcKgGHDZIHKwGMDuYTKwIAAcEj3QUyAgABxhm4HSwCAAHmHjorAZYXxAIoAgABkA3OByYCAAH+Id4YNQGqC8gSKAHQH9YcFQHoItoULAHeHsQbIgHYFjgnAgAB6hnmGhcCAAGUBIYOJQGEIFwiAgAB1BtHMwGaA6gLLgGuH8gEFwIAAZIV2AUqAgABvALcDRUBpBT0BCcBigyGCCQCAAWYB6YQAAH0BP4PGQHCGNEBHwGwBb4MHgHuCtQKLAIAAfIggAUYAgABkiKqAxgCAAGRBvIVLQIAAfQIzgwfAZoWvAEdAbQQuAYzAgABhh67AhUCAAGuGIQBKgGgIJIJGAIAAYge+BsxAdMNthMvAgABmgm4CCUByyDuFh0B7xz4EBsBpALeDScCAAG/B9IVFwIAAfMWjBobAgAB8w3oExwBaf4PHQGoAsQOJgIAAekBwBAkAcgFngwcAckCyhAfAbIepwEdAgABjBeYAx4BtQzcFyQB3R2gHS4CAAHaCMgKHQGxD6wYHQHNEqgaFwIAAfYg1AIwAgAB1QGCES8CAAG7F4weFgIAAbMZnAMZAd8T0gUgAbsRzgYxAcQDvAwhAd4N3AYkAeQeIiABggGuDjYCAAGuAqAQGwXkF24AAbgaXjUCAAGsIMoWMAHqH/QbMwGMJN4LJQGUHtUBGQH2IcAJMAGoC8AFNAIAAcoVuAQcAYIMvggsAZIVvAcvAgABuQXQEjYB+QS2EBUBxwmCFBYCAAHjA9ARLQHMEOQDJAIAAbUOghkwAgAB9Qi6FTICAAH2BfwJMAG8AfgKFgGVAeYQJQGiGOABNQIAAZoYZCMB7hHkBSgBsAjWChKa3hsWZZSvnPt8qJDzXADX/DDBQqhzftIog3G2rzfo7NQKOkoyaQrvNzKs8FriT9IfPrSyhpn0F/buH895v++yTS22QR3q18s=",
+   "hash": 2520624541
+  },
+  {
+   "name": "L44 hero cobra",
+   "params": {
+    "level": 44,
+    "seed": 198975,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "cobra",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBtRMqa30wQAAB9gvTAzICAAGgGY8UHQIAAYYOsRUeAgAB/ByTFDABzgyzFRUB/Aj7ETEB2CDvEyEBhh/PFB4CAAHSFZESIQGEHMcTFQHcFNkTIAHoJqEXMQGqHpcSMgH2IpEWIgGyGqEWNgGGG4MYKwGcCr8RKAHKGaERMwXoI8kWAAGoJrkYRwGkI/kYMwHEIssVKAGCH88TLAHgGeESKwGoDukVGAHSG6cUGQG0Iq8X0QMB2CHLFxUB4iD1FyEBlhaREygBkCXxFxsBvgvLEycBkAGLFisBsCC5FhUCAAGcIPUXFgHeJPMSLQHQH7UWKwGyGu8VKQHSEOkWHwXoI8kWAAHKJ8cVQwH+IKUXFgIAAbQhnRVUAeoiqxMWAYgg9xUqAeIioxUqAZganRQnAZYXkRIcAcoQ2xEbAeAPoRUvAa4h2RUdAbYeqRYkAgAB/iO/FSABpCinFTYCAAHaI/cWHQGcI/MYCG9y5tkv6nQYUkXnK8JyvLZ1zIBpwkVomyXfAICBJ8zl",
+   "hash": 813525802
+  },
+  {
+   "name": "L47 hero dragon",
+   "params": {
+    "level": 47,
+    "seed": 206894,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "dragon",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBnTqkeDmG6gEAAeMIrAckAe8BrA4bAdAOqBYkAY4EoA0dAakO1gIhAgABlx/hBB4B5yiCCTQB9SiiBS0BjyfcCyUBySn8Ax0BmyrOBTUB3SDxBiIBtR+7BSgB1RTiBC4BpwmUBjEBwSOrAyIB4QqkBiEBpwPODCgBwwjSCi8BgR/PBhwB4xmLARUB6gfyDyEB8Q/OBB0BzhaEHSMB/hqEHxoBmiO6ECUB7CGUAzMBwybZBSwBvg7UFSkBiyacBSACAAHPHNsEJQG+AvYNIAH6ApoLHgGWB8gNHQGJAqgPGAGPE5AZLAGkI8IcHgHmDroFLQHxDcQGMwGgIJIMMgHCD74XLAHAFogaKwHwG7YbMgHqIeAaFQH2IdAXNgGYBJQTHgH5Ex0cAbQgaTUByRLyATEB3Rj6HiMB5QToECkB3wKmEiIBtBfCFycBWf4QGgG9DfAKKwHNBp4PGwGwCbILGgHAAs4QNgGxEs4GLwHGF4QEYAHMHxshAZAizBE2AcwhvBAXAcYl1A8fAdMCggs1AeAk+BUzAckk5gEtAbgl5gocAgAB7iGCCTMB9A/cFCUCAAHqBsoMJgIAAf4O8BU1AgABrxf0Gx8CAAGZKGs0AY0C0goVAcgGqA8tAdAbtCAuAdkRzAEeAeIiphY0AY4h2hchAdkZMTMB6CO6CC8BsRq7AxUBvg7qCBgBlAveChYBsCKgBRkBwxzFAxUBlwu8BhoBlQXSDDQBrSjIBB4B2Rr3AjABox3XAhsB+QusAyEBoxWDASwBpiCyGhcCAAGyE+oVGwIAAb8grwUdAgABmiTSCxwCAAHiHe4dNAIAAZ4bxhoVBYIEwg4AAYQF1gwZAfcE7AUgAaEDuAsxAcMC1goqAgABxAbYDzIBrRPjAikB7weACDMBoRqlAhkByhXUGRkBpgOEEDUBnhe8FyQCAAG/FZwBLQGACqYTFwIAAccDiggqAgAB4hrQGiABqA+oFR4CAAGzCLYJNAIAAeIHgA4rAagQyBc0AdwUkBcwAgAByA/AEyYCAAHjBsQHNAIAAasP4AUdAbMbnQYkAccYoQEmAfskxgkXAZMDkgYxAgAB6AXEES0BmgSsDhgBlQKqCBcB8AbcDSIBhBGmEzAB8wr+BjAB+RqrBTQBkxTpATMCAAGxB8wHJQGlDKYJNgGvBIYNHgFRgAkpAZEbtQIpAYMfvQEmAe0KoAYwAcMJsgguAd8RqgIeAgABnAfgDCoBmg7kEhsCAAHyC8AQMgGIE6wVHQHbBtgKFgFoxg0XAgAB6AWuDhcFrxLuAQABwRNmLQFH/gwXAfULxAQyAgABrwOoCzYBkgbgDxUCAAH8F6geKgIAAZ4k4Bk2AcQD5BAaAawIuBEwAfYOrBgwAcIQmhMXAYQe0B0qAaYc+BobAbIh7BEwAawing4YAdQl9gUrAdohoAwWAaIg9hMqAege0hcjAYAk2h0XAewe4B4uAZYdlB0VAYISshYWAewEtBAiAfwLghImAdUD3gYpAcMDhgcWAbQEuAooAe8IpgcVAbMEtAcoAgABHeQNMAGjDNQGNQFIxgsmAckH/AcbAfEJ7AQpAZkDnAwcAgABvgv4FBUCAAGQFrAZJgG8HqAeKAHgHfYdFwG0FIoXGwGeDYQUFQG0EpIVNAGkEfgVMwH8GNIYMQHUH+AbIQIAAfAfhhQjAZQjhBkYUBbtKct8hHyuxn6iUADRRnx1GtynK9ixksZgQHkwNQlI8epOjsl+yOJaNCRwmBZc4Gz6AVk+5sYtWgkG1XF0igg/9qYrKgL9/7qjJNqXL2cfPXQxkw0QghpqRGVA3/2N",
+   "hash": 2251913380
+  },
+  {
+   "name": "L52 hero anubis",
+   "params": {
+    "level": 52,
+    "seed": 214813,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "anubis",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEB6guOhaSVKwABOI8WMwGGIuwGHQHGIjcsAZIc+w4eAbAf6Qk1AYcB3RV6AS29GB4Bog69Fi4BlgTlGBoB3gPfFy8CAAH+AvcWIQG8A/8WHAIAAeQJoxcdAdABnxkhAbgMtxQqARLjGDABjALDFyYBrAOXFSgBggz7ExkBmgG/FiYBjBCTGhgBN9sYGAG+AqUYKQH6B8UVJAEXmRYuAgABig6RFCoB/gnRFi0BxgifFzYBa8MXIQIAAboCiRYlAVyhGBwB9gqpGBkBwBedEBYB/gy9Fy4BHtsZJwHwAr8YNgG+AccVJQHgB4EWJwHSDesVBRvJfFp2oWw5xbwLFmXSjHmqaw2b",
+   "hash": 2510587278
+  },
+  {
+   "name": "L55 hero sphinx",
+   "params": {
+    "level": 55,
+    "seed": 222732,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "sphinx",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBhg0JQEqiOAABjyGkDykB9Ar2HxcBsiO4BzEBtAmJGRwBng7nFR8BkCjaBDMB7CG2ECoB3hyiGhkB+BWhFRwCAAGCGf0RIQGQJKILJwHUIuIRHQHUKfAKIQIAAegJlxYlAa4nrgIVAYwktAsbAgABjCKiESMBpAm5FyAB8g/pGB4B8iO2CCICAAGxAu8VKQIAAbAk7wodAYATxRceAgAB3A2VFiUBPZcbFgIAAYoB/xkdAdoB3RQlAgAB6AOlFioBtgKLGjUBngijFjYB7BiDEBoBphnnFB0B8hzzDSwBnCKrCSwB8CH1DzUB4B/TCigBiCijAi0B/CSMCiYBoCSwDzAB+BbIHCAB+g3GHyUBlBWyHCkBzCL+DyUBxB/0EiAB3Bj2FhsFwCLOEQABsieuECcBnh3GFgX0epkJ64Aie5DIyHfzsue8ybhs/w==",
+   "hash": 2722775049
+  },
+  {
+   "name": "L58 hero pharaoh",
+   "params": {
+    "level": 58,
+    "seed": 230651,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "pharaoh",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBhAk3NYS8IgABsxaQFTIB0xfgCR8B/xbuEScBpwG6Gy4CAAGeBoAcJQIAAeQhxA81AgABrAi9FywBpgjHFTECAAGADacVMgGYAfkZHwGoBaUcHQGoDLMWMQHWCLEUMQIAAe4RqRAtAgAByA2BGTQBb7sbIQHyCuUXLwGIAdsYJAGgAcEXeQGxAd0XFQGxAa8aHwHmBtUUIgGYB4cYHQGuDPcUGwG+ApsYLAHeDJcYJgGgEcUVIAGwB9sXAwnKpcXpnpI3qMYo5Q==",
+   "hash": 3162780983
+  },
+  {
+   "name": "L64 hero kitsune",
+   "params": {
+    "level": 64,
+    "seed": 238570,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "kitsune",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEB3g7BJuDkPgABiRamFCgBiBXfDisCAAGGF6AZMwHZHMILMAG1FbABNAIAAcUNsho0AZUBwBwyAgABlhyhDSMCAAGGId8BNAHcB9cYFQIAAdAN4xkzAXj3FhcB3AWbGzABF+8ZFwIAAd4FjRgeAU35GCkB1g6XFxUBnhixEBUB4APNFhcB5AiRFRwBxgOhFysB9gatGC0CAAG0DKUWHQHmBNEYGgEywxcmAV3rFh8BnAG5FjMBsgytFRsBhgP9FxkBtge1FzABgArpFCABnAG5FR8B5AHvGhsB4gOLFycBfNkZLwIAAZAO2xcxBV7fFwABtAGTGScBmgeRGCcB6A/FEzIB+h2zDTABwCPnAi0Bxh+hCyMB3CPDBBoCAAH2IqQFIAGUJcsBNAIAAcgggAofAewiWB4BzCO+Ch8BoCDmECoB8iP2CR4BsB6EFAZKQwc9CAu+OVG8P5OEg7Lt4T7Mg7f6m5k=",
+   "hash": 3839895233
+  },
+  {
+   "name": "L70 hero sobek",
+   "params": {
+    "level": 70,
+    "seed": 246489,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "sobek",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEB+w+0DjnHPwABuCHjBxwBwxh+HQGZFcoBFgGEIdoBHQIAAcwViBkpAfEUqBYjAckUrBIZAZoSyBctAcIazBUjAaIipAo2AfQTqxYsAfoWmRQqAgAB8BiLDS4BsAjjGC0B1hzJCC8B1ibKCykCAAGEG9kLFQH4HLsPNgIAAY4Y8wouAZQK/RMdAgABjBibEi8BqgO7GU0BgwL1FhwBwgPdFx4BzwGzGDEB4gP5FS0BuBidDCIBlCPFAhwB9gfLEyMB0A6BFDABlA/ZEzYBjBWpESkBwBnvCSgBzCKZAh8FuAO9FwABjASHFyIBvAGvGhYBngapGyQBwAjjFRYByAKLGCYBhAP1GDYBnBSrEywBzg/NFCAB/hGNEyIBnBCvEhwCAAGyDekULAEj1RcdAagEuRUfAeAT6xMYAcohuwgpAcQVhRMxAYwSwxMkAgABghrZDzIBvhG5FSUCAAG6GZkMBsgP5go9TJstjgnAluAsxecf0/sQbAz/wg==",
+   "hash": 3342405300
+  },
+  {
+   "name": "L73 hero unicorn",
+   "params": {
+    "level": 73,
+    "seed": 254408,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "unicorn",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBmw9hYdvvOgACAAHRGuoXHAIAAcgk5A4qAdIZxREiAZwnCiEB9Bu3CRcB8iKbBzUBrCXHAiMB9h7OGCsB8AzBFjACAAGiF/kQIgIAAdghiBAdAcge3wwVAfgfxQgZAdge8wwhAe4BlxgvAgABugWXGB8BX6sWJAIAAYYJqxgcARHvFysCAAHkDc0YbgGYAZsVKAH0CdsTKgGsBb8bIgG6CtcWNQHmFocSLgHkFJMVNQHsH40LMgGOJJsKLgGgHpoYNgIAAb4jwhYkAdIV1h0nAcgoazIB5BiQHTMB1hLoGx8B7AmsITUBggb6HyQBkgOOIRgB/wvIIDIBmxW0GDEBoQviGzIBng6kICIBngj0ITYBoQT0HykB/hLYHCIB/hD6HxoB9iKoDiIBgB++FRsB9hrWFyEFmiTSDgABiiHgEAazb1vxIyQr3Ga92ww4ZI3yXLzKgaz0jKY=",
+   "hash": 4024131937
+  },
+  {
+   "name": "L80 hero chameleon",
+   "params": {
+    "level": 80,
+    "seed": 262327,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "chameleon",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBwAxlEU9pNwAB7CbICBUBlSmqBSgBgR/AHSMBuinJBCEBxSkOMwG2JJEPIAIAAYkopgUzAfYf5xUtAgABryKFDTMB/CYPNAHUGYsaFQHpJtgOMgGUHpMYHQIAAZgo4wcnAgAB/xuBFzECAAGFHZMaHQGeHpkYJgIAAaYZsRobBasajxgAAY0ewRkbAgABqSDRExkCAAHjIvsPMQIAAaIg4woyAd4g9xYnAfkj6wwbAckkvAw1Ae0fhBguAcMhoxA0AYIdkxIqAgABhCbyAiUCAAGpKfoEGQHmKqkEMAHsHu8TFwGMJngfAaEktgo1AYsl0QQqAe0i+AUhAY0i1hkWAYkn/AwwAYUhuBkmAagrjAQiAgAB2xjyHS8B5B/LFQUveoqmDLsAw4DhiEFLkVZ7wUHnZQ==",
+   "hash": 1766789477
+  },
+  {
+   "name": "L85 hero cat",
+   "params": {
+    "level": 85,
+    "seed": 270246,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "cat",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEB/hC2Nd0cSQABgiUYKAHiId0GGwHVHuISLgGHDeIdMwGZE9QcMgHSEt0ULQG0DLwfMwIAAawF6RgqAgAB0CkHGgIAAbIg7QkiAgAB3B+LDhwB7AWRGSYBwAO/FyoCAAGECKcYMwFzwxgfAb4H5RYkAaockRIwAgABwhmtEigBxwGLGiAB4BTbEiQB3BqzEBcBjBSPEjYBwBWpEhUB9hmbETABghmXDjEBoByZERcB9h/NCSYBgByvCxwCAAHeIp0LHgWUHN8OAAG0G9cKKgHACtkWJgHWBbcWIwGYC6MXIgIAAf4W7RQzAYwGiRcdAaYWuxM2AbYLrxgpAeAD9RQcAgABpAeHFhwBU4UYGwIAAaQFqRkdAbsB7xchAfgEwRkaAaQE0RUwAVv5GSoBNIkZGwF7jRkVAX7pFysBkg25FTEBqBX/ESYCAAGMF9URMQGGDeMVHwHsB4UVKgIAAfoghQooAbQX0Q4eAgABhCe7AxYB+huJDCEBkCC/DC0B+hPDFAcGeU1SaYXNfAVD6CcS2iUXRENdvrpEKEKBAfmT",
+   "hash": 484259254
+  },
+  {
+   "name": "L95 hero turtle",
+   "params": {
+    "level": 95,
+    "seed": 278165,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "turtle",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEB+DmszHxmngIAAeAF9g0YAeoMxhEyAesXuQEWAYYHohA2AQyODDMBLIwOKgHJD+wDHQG2A+APMwHFB+AGLAIAAZQbthsZAgAB6A/WEicCAAHOBtgRFQIAAYkInAkdAdUWeR8B/R2hBy8CAAGPD6YGKgIAAfMKkgYZAckS2AMnAcsaYDMBiwjeBzABygaYDzUBoyjEChoB1iCMGzIBlAesESAB9wrYBi8CAAHHI5MEJgHZG9EGNQIAAfMUnwEVAYsg3QMhAcUlJxwBxRBoLQWdJlkAAdUphAEyAc0DxAgkAY0XMRYBgwqmBzUB4wGCDCEBuQ2CBCEB/R+lBx0B8xcVHQIAAcslwgEbAbsJ0AYZAckBgg4mAb0ljwQsAbEc1QMyAZMUcR8B/xatAR0BhwveBhsBkSfWBjQCAAHZILkEGwIAAdEnDycB6SjxARoB7w2gBiwCAAGXJoIHFwIAAZ0KlgkgAckikQkrAc0otgYwAgABtgbWDTECAAHbJq4HNAHXEh0zAfEE8gYbAfAJ9BArAgABlQjCBywB0yCNBR4CAAHhJIgCJwIAAYUmShcCAAHdJ6IHKwHCBYwNGQIAAZoRyBMrAgABRtYOIQHhCtIGJAHzBb4MFgGzJ/cCKwHTJ5QBHQGXE44CKAEdlhE0AdMotgorAgABtyRULwGgD+wTJQIAAY0b7QQlAXG0DCECAAGRJPMFIAIAAesqlgggAgABiBvCGzQCAAH4AfYLHQHJJNwEIQHXCp4GNQWsIvIYAAHYI8oaMAIAAeMYnAIdAgABvgS6DDUB4w2yGB0B7RL8GSICAAH9BogEKAHaC+QJJAHzFKICIQH9CfgDFwIAAfcYJR8CAAGmIYgHIAIAAY4H0gknAYQSjAYXAfgKwAkdAgABjhPUBBwCAAHsIcgVKAG0FZ0BLAGVA7wRNgIAAbwdjB8oAakbyh8cAdUe/hMyAgABnh74HyAB0w28CRgBpxvkAyQB3wv2CBwCAAH6IYoMJAIAAYEQ7AIXAbMDlgsbAgABpCSEDCkBng2uGC8CAAGdC4IUJAIAAdUF3A0qAgABS/oRJgIAAc0K+hQoAgAB3RSOGi4B1AuYCRwB7APqEygCAAGiFo4dKAIAAZEC1hddAd4Fhg0uAc4M/BIkAgABpyaVAhoCAAGoGVsrAaUM2hczAaoF9AsdAbQGsBAqAZQkohAvAfMemBgzAgABzBkTKgG2Ho4cHAIAAaEQeCMCAAH4IPIIJgIAAZAVnhwaAgABtRaQHikCAAH+DbgFFQIAAecU9hsjAgABviOUDS4CAAGcGzQaAgAB5ReCAjUCAAGHIL0ELAIAAZIRgBUqAdgStB0dAgABvROcGy4BrBaeDiABhhfyGB4CAAGHA/wKHwIAAasLqhkYAgAB7xSUGysBihGGCBgB0gyiCicCAAGwJIQMKgIAAdQO0hk1AgAB7gaECCsCAAGWIooLGwIAAbgXphkbAfQN9gkfAYcCihMvAfYXkhQpAgAB9QGgEV0CAAHUBJYRMQHLCuoXGQIAAaIisAItAeYQ8gEZAZQSxBciAfQfuhocAY4N5AcqAfYKvAghAZok2hcfAZAC1gskAgAB3Bq9BS0CAAHJDPYXMAIAAb0V+h4kAgABnh+aBB4BxxywDCEBgAf6Di0CAAGQCpAHKgIAAdEd/g4iAb0VGSgCAAHpFpQCLwIAAacftg8aAfEahgQfAgAB/AqyGSkCAAGeCu4YKgIAAeIThCEWAekVgAIfAgABmhi0ESICAAHMCKQNLQHHA6AWGQH8FJgFMwGwBLoVFgHtDKgdNQGTFZAYGIw1s7gUQZV+7QvK7YssoZpvnvKFlzIcm8ObvPwHxLOSrz9bcSCiGgoMzrKDI1Epx+2xd9/vJ1XyB+/YWlbAHVGn8xUNAd2ri9omj4xKhxdBqOrYlioVeC5kZUSie/AW+Q==",
+   "hash": 1719454892
+  },
+  {
+   "name": "L7 hero penguin",
+   "params": {
+    "level": 7,
+    "seed": 286084,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "penguin",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBjwQVSzpREQABkCXYCxwBthWgHi4B4CWdChwBxiTMCh8F+hXhFgAByBe7FhgBsA2rGDEBkgPNGxkBpArxGR8BjgrBFxUB9AvTGh4BjAeXFy0B2BKtFi0BhhmrFhwB3gy1FS4BvhHXFSgBqAn/EwFhGZed",
+   "hash": 1362774805
+  },
+  {
+   "name": "L9 hero bunny",
+   "params": {
+    "level": 9,
+    "seed": 294003,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "bunny",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBwwdZlzXzGQABjCL7BywBnBW6GiUBnAqXFBUBwBSLECMCAAW+A70XAAGqBeEYsQIBlwGpFzYB/gX7GiYBvA/rFCMCAAHEEN0RMAIAAboOoRQtAfAC4xYuAgAB6Aq5FSkBlAKtFh0B5gbvGDYFWt8XAAFzzRUnAWKJGSYB6gfHFy8CAAHqDeUWA4eMNy3CRgf7LLOWBA==",
+   "hash": 4080375641
+  },
+  {
+   "name": "L11 hero axolotl",
+   "params": {
+    "level": 11,
+    "seed": 301922,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": "axolotl",
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEB7AHyV60gDQABoAmuITECAAHqIqkKNQIAAdQEnxcVAgAFwBbXFgABuBT7Fh4FuBGVFwABuhTZFy8Bau8YGwIAAfoBjxcA",
+   "hash": 548231154
+  },
+  {
+   "name": "L15 hero null",
+   "params": {
+    "level": 15,
+    "seed": 309841,
+    "squash32": 43,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBoQ1fQ5/ZKAABnBaiHBwB0g7QIhoCAAG2GfQfHgIAAZIb2hglAgAB5hi5CyQCAAXAEeMTAAGUFOkTMgHpA6kV5QQBIaMVHAH8AesYMwIAAeIGpxgwAY0B5RYpAasCtxUoAbwGrxUuAboD4RceAZ4IhRghAY4NlxYXAeQG5RYzAbwQpRU1AgAF7BPpEgABthC9FS4BuAX5FiAB+A3DFSQCAAGAE9MRIgHUAs0XGAG4DcsVIwHYE6cPJQH8C8UWNQG2Fc8UNgHiHIUMGQGOFf8SLAIAAa4X9wwFj+FbYBgXmP4qPj5xoXfDlMEVO1Q=",
+   "hash": 3651093343
+  },
+  {
+   "name": "L90 weak twin boss",
+   "params": {
+    "level": 90,
+    "seed": 317760,
+    "squash32": 61,
+    "lives": 3,
+    "scoreBefore": 0,
+    "nextLifeAt": 12000,
+    "assistFails": 0,
+    "winStreak": 0,
+    "boosters": {
+     "startBomb": false,
+     "aimLine": false,
+     "extraLife": false
+    },
+    "golden": false,
+    "continues": 1,
+    "adBomb": true,
+    "hero": null,
+    "heroLevel": 1
+   },
+   "log": "TVJQTAEBzh5PWjhYUQAB6xveHywBuSmCDzEB1g3AIDQBpS7eBiUB8CDeIjYB/Cm2HywBkSybATMBxS7YBR8B+Cn7FyEBxC6GGysBqDPGIDsBigXKFTYB2AvRHzIBii3OFTsBhiD/FC8BugrnEj0BsC77DzUBzAaiHCMBqg7wITMBzDijDCwB5A2aFkMBpSLyGS8BhRuOJS8ByDYpPAGAC7okJQH4IPkZKwG+CIgnIwHePJwOOwH+LNgMJQH0C84rHwXKB8ofAAHuB44ZQQH+OsAOMgHKD8gkJwGcL6IiNwGEGMwgMAHBEKQdKQG2KusWPQHOI+wXJgG+JfggQgH8CpgoPQHaLc0IRgGeFdQdQwGlDfojJwHNBPYWHwG+OewSJgGaL+YROgHKNtobIwGiLtgGRgHwLpQjNgGKILokPwHfC6IhJQGeDeIlOgGNK/gXKQH1G6AgRgGXGoogRQHGEL8XLQGLEu4cQgGDJbAfLwGrNIwDQAGjKeAROwGzKOwZJQGJIq8KOgGDKYEJLgHHK+kMIwG1H6MTPwGuPfsRQAG0AtkaKQGNKqMOPAHTA7UIJgHQAYUSHwGuFaUJJwHyG7EHQAHqEtIaOAG0B8AfJAGmD6gVLQWeIYgUAAHOLdgOPgH8FMQTQgGKJpIBMQEfthgN0Rnu4B4wncvPlkou8ZRAjqNF6kupR9xJxfqRa31c5YEwnWAZVU3cgWKdt+kPgmdayNlzGg==",
+   "hash": 1480088143
+  }
+ ]
+}

@@ -2,39 +2,31 @@ import Phaser from 'phaser'
 import { ads, gameplay, interstitials } from '../ads'
 import { Audio } from '../audio'
 import {
-  type Ball,
   BALANCE,
-  Boss,
-  Chain,
-  ChainSet,
-  RULES,
   GOLDEN_BONUS,
   chapterLevels,
   chapterOf,
   hasGoldenMarble,
-  mulberry32,
   nextWinStreak,
   nearMiss,
-  planMarbles,
-  shotsLeft,
-  splitPlan,
-  timeLeft,
-  type ChainEvents,
-  type Rng,
   LEVEL_COUNT,
   isLastLevel,
   levelSpec,
   type LevelSpec,
-  type Segment,
-  POWER_UPS,
-  POWER_CONFIG,
-  scaledConfig,
-  type GameConfig,
-  type Polyline,
   type PowerUp,
   type Vec2,
 } from '../core'
 import { CATALOG, itemById } from '../core/shop'
+import {
+  AIM_MAX,
+  AIM_UNIT,
+  Recorder,
+  TICK_HZ,
+  defaultParams,
+  quantSquash,
+  type SimEvent,
+  type SimParams,
+} from '../core/sim'
 import { shooterLook } from './characters/shooterTextures'
 import { applyCosmetics } from './cosmetics'
 import { animateMarbles } from './marbles/animate'
@@ -62,53 +54,33 @@ import { Hud } from './Hud'
 import { layoutOf, onResize, type Layout } from './layout'
 import { LevelIntro } from './LevelIntro'
 import { PauseOverlay } from './PauseOverlay'
-import { buildLevelPath, buildTwinPaths, type LevelPath } from './levelPath'
 import { BossView } from './BossView'
 import { GoalHud } from './GoalHud'
 import { LockView } from './LockView'
 import { showMechanicCard, unseenMechanics } from './MechanicCard'
 import { NextTeaser } from './NextTeaser'
 import { chapterName, chapterWhisper, mechanicName, tv } from '../i18n/variety'
+import { tt } from '../i18n/tomb'
 import { showStory } from './StoryPanels'
 import { noteLevelPlayed } from './sessionHook'
 import { Shooter } from './Shooter'
-import { HeroPowers } from './heroPowers'
-import type { PowerRuntime } from '../core/powers'
-import {
-  createAllTextures,
-  drawTrackTexture,
-  frogCursorCss,
-  TEX,
-} from './textures'
+import { HeroView } from './heroView'
+import { bankActive, bankPath, canCast, targetPoint, TUNING } from '../core/powers'
+import { createAllTextures, drawTrackTexture, frogCursorCss, TEX } from './textures'
 import { levelTheme, themeOf, type Theme } from './theme'
 import { FONT } from './ui'
 import { buildScenery, sceneryTrack } from './scenery'
+import { fitBoard, screenTrack, toScreen, toSim, type ViewXf } from './simView'
+import { RunExtras, type RunMode } from './runModes'
 
-
-/**
- * Yön değişiminde taşınan oyun durumu.
- *
- * Yeniden boyutlanma sahneyi BAŞTAN kuruyor (yol, toplar, HUD hepsi yeni
- * ekrana göre ölçekleniyor); bu nesne aradaki köprü. Konumlar piksel değil
- * ORAN olarak taşınıyor: yeni yolun uzunluğu farklı, ama zincirin yolun
- * neresinde olduğu — yani oyuncunun ne kadar hayatta kaldığı — aynı kalmalı.
- */
 /**
  * Hidden assist after repeated failures on the same level (dynamic
  * difficulty). Kept moderate and invisible: each failure slows the chain by
- * 6%, never more than 18%, and the first win resets it. Research on DDA
- * warns that a visible or large rubber-band feels unfair.
+ * 6%, never more than 18%, and the first win resets it. The simulation
+ * applies it (`SimParams.assistFails`); this module only remembers the
+ * failures between runs of the session. Ranked modes never get it.
  */
 const assist = { level: 0, fails: 0 }
-const ASSIST_STEP = 0.06
-const ASSIST_MAX = 0.18
-
-/** After this many failures on one level the aim line is given for free. */
-const FREE_HELP_AFTER = 3
-
-function freeHelp(level: number): boolean {
-  return assist.level === level && assist.fails >= FREE_HELP_AFTER
-}
 
 /** Stable per-player number for deterministic surprises (golden marble). */
 function playerSalt(): number {
@@ -118,19 +90,22 @@ function playerSalt(): number {
   return h >>> 0
 }
 
-function assistFactor(level: number): number {
-  if (assist.level !== level) return 1
-  return 1 - Math.min(ASSIST_MAX, assist.fails * ASSIST_STEP)
+/** The equipped character (its power rides in the run), or null for frog skins. */
+function equippedHero(): string | null {
+  const id = getEquippedSkin()
+  return id?.startsWith('char_') ? id.slice(5) : null
+}
+
+function assistFails(level: number): number {
+  return assist.level === level ? assist.fails : 0
 }
 
 /**
  * Win streak (this session). From the third won level the next level starts
- * with a free bomb on the chain — the win-streak hook of modern puzzle
- * games, kept small and free. A loss steps it back by one instead of
- * wiping it: nothing earned is taken away.
+ * with a free bomb on the chain (the simulation attaches it). A loss steps
+ * it back by one instead of wiping it: nothing earned is taken away.
  */
 let winStreak = 0
-const STREAK_BOMB_FROM = 2
 
 function noteResult(level: number, won: boolean): void {
   winStreak = nextWinStreak(winStreak, won)
@@ -146,168 +121,89 @@ function noteResult(level: number, won: boolean): void {
   assist.fails++
 }
 
-interface RunStats {
-  ballsPopped: number
-  longestCombo: number
-  longestStreak: number
-  powerUpsUsed: number
-  coinsCollected: number
-  gapShots: number
-  startedAt: number
-}
+/** Fixed simulation step in ms, and the most steps one frame may catch up. */
+const TICK_MS = 1000 / TICK_HZ
+const MAX_STEPS_PER_FRAME = 8
+/** A frame delta above this is a stall (tab switch), not play time. */
+const MAX_FRAME_MS = 250
 
-interface CarrySegments {
-  segments: Array<{
-    /** Öndeki topun yol üzerindeki oransal konumu (0..1). */
-    leadT: number
-    balls: Array<{ color: number; power?: PowerUp; lock?: number; wasStone?: boolean; chameleon?: boolean }>
-    retreating: boolean
-  }>
-  feeding: boolean
-}
+type BuildReason = 'new' | 'attempt' | 'resize'
 
-interface Carry {
-  /** One entry per track. */
-  tracks: CarrySegments[]
-  /** Seconds of play before the rebuild (the clock of timed levels). */
-  elapsed: number
-  bossHp: number
-  rng: Rng
-  levelScore: number
-  streak: number
-  /** Bölüm sonu bonusu için son ölçüm — o da oransal. */
-  lastDistanceT: number
-  shots: number
-  loadedColor: number
-  nextColor: number
-  aimLine: boolean
-  continueUsed: boolean
-  /** Duraklatma paneli açıktı: yeni sahnede de açık gelmeli. */
-  paused: boolean
-  run: RunStats
-  /** Hero power meter, timers and armed shots. */
-  powers: { rt: PowerRuntime; tick: number }
-}
-
+/**
+ * The level screen: a RENDERER and INPUT RECORDER for the deterministic
+ * simulation (`src/core/sim/LevelSim.ts`).
+ *
+ * Every frame, Phaser's delta feeds an accumulator that runs fixed 1/60 s
+ * simulation ticks (at most 8 per frame: a device that cannot keep up
+ * plays in slow motion, which the server can measure). Pointer and key
+ * input become logged simulation inputs applied between ticks. The scene
+ * then draws the state — interpolated between the last two ticks — and
+ * turns the simulation's events into effects, sound and HUD changes.
+ *
+ * A rotation or resize rebuilds only the picture: the simulation object
+ * survives `scene.restart`, so nothing about the run changes.
+ */
 export class GameScene extends Phaser.Scene {
-  /** Track of the first chain (all tracks: `paths`). */
-  private path!: Polyline
-  private paths: Polyline[] = []
-  /** Every chain of the level as one (twin tracks have two). */
-  private chain!: ChainSet
+  /** The run being played; survives restarts for a new attempt or a resize. */
+  private rec: Recorder | null = null
+  private ticket: net.RunTicket | null = null
+  private mode: RunMode = { kind: 'campaign' }
+  private keepReason: BuildReason = 'new'
+  private extras: RunExtras | null = null
+  /** Bumped on every create(): async work from an older create() is dropped. */
+  private generation = 0
+
+  private xf!: ViewXf
   private views: ChainView[] = []
   private lockViews: LockView[] = []
-  /** Seeded gameplay randomness of this attempt (replayable). */
-  private rng: Rng = mulberry32(1)
-  private boss: Boss | null = null
+  private screenPaths: Array<{ points: Vec2[]; geometry: import('../core').Polyline }> = []
   private bossView: BossView | null = null
   private goalHud!: GoalHud
   private teaser!: NextTeaser
-  /** Play time carried over a rebuild (timed levels). */
-  private elapsedBefore = 0
-  /** Set once the shot limit is reached; the level is lost if nothing is left to pop. */
-  private outOfShotsAt = 0
-  /** 1 after a rewarded continue: extra shots/seconds (mirrored on the server). */
-  private continueBonus = 0
   private fx!: Fx
   private hud!: Hud
   private shooter!: Shooter
-  /** The equipped hero's power (meter, cast, effects). */
-  private heroPowers!: HeroPowers
-  /** Last aim point (world): hero powers aim where the shooter aims. */
-  private aimPoint: Vec2 = { x: 0, y: 0 }
+  /** Hero power badge and visuals (the rules run in the simulation). */
+  private heroView: HeroView | null = null
+  /** Last aim (integer vector from the frog): power casts go where the frog aims. */
+  private lastAim = { ax: 0, ay: -800 }
   private pause!: PauseOverlay
   private audio!: Audio
-  private cfg!: GameConfig
   private layout!: Layout
+  private coinSprites = new Map<number, Phaser.GameObjects.Image>()
+  private boardReady = false
+  private acc = 0
 
-  private score = 0
-  /** Bu bölümde kullanılan renkler — bölüm ilerledikçe genişler. */
+  /** The level-end panel is up (won, or lost with or without a continue offer). */
   private finished = false
-  /** Bu bölüm profile yazıldı mı? Ödüllü devam, kaydı sona erteliyor. */
   private recorded = false
-  /** Ödüllü "devam et" bu bölümde kullanıldı mı? Bölüm başına bir kez. */
-  private continueUsed = false
-  /**
-   * Ödüllü reklam isteği havada mı?
-   *
-   * `continueUsed`'dan AYRI olmak zorunda: hak ancak reklam GERÇEKTEN
-   * izlendiğinde yanar. Bu bayrak yalnızca çift dokunuşu engeller.
-   */
   private continueRequested = false
-  /** "Coin'i ikiye katla" isteği havada mı / kullanıldı mı? */
   private doubleRequested = false
   private coinsDoubled = false
-  /** "Bombayla başla" ödüllü reklamı bu bölümde kullanıldı mı? */
   private adBombRequested = false
-  /** Son kaydın sonuçları — oyun sonu paneli bunları gösteriyor. */
   private lastStars: 0 | 1 | 2 | 3 = 0
   private lastCoinsEarned = 0
   private lastResult: 'lose' | 'win' | null = null
-  /** Duraklatma paneli açıkken zincir yürümez, atış yapılmaz. */
+  /** Held still: pause panel or a mechanic card (the simulation does not tick). */
   private paused = false
+  private pausedAt = 0
   private dangerActive = false
   private lastDangerBeep = 0
-  /** Bu bölümün görsel teması — zemin, taş kanal ve kurbağa rengi. */
   private theme: Theme = themeOf('temple')
 
-  /** Kaçıncı bölümdeyiz (1'den başlar). */
   private levelNumber = 1
   private spec: LevelSpec = levelSpec(1)
 
-  /** Bölümler arasında korunan durum. */
+  /** Session state carried from level to level (the simulation starts from it). */
   private lives: number = BALANCE.startingLives
   private nextExtraLifeAt: number = BALANCE.extraLifeEvery
+  private score = 0
 
-  /**
-   * Bu BÖLÜMDE kazanılan puan. Zuma çubuğu buna bakar.
-   * `score` toplam puandır ve can kaybında korunur; çubuğu ona bağlamak
-   * ikinci bölümü anında "besleme kesildi" durumuna düşürüyordu.
-   */
-  private levelScore = 0
-
-  /** Zincir boşalmadan önceki son mesafe — bölüm sonu bonusu için. */
-  private lastDistanceToEnd = 0
-
-  /** Ardışık isabetli atış sayısı — Zuma'nın "seri" bonusu. */
-  private streak = 0
-  private nextPowerAt = 0
-  private nextCoinAt = 0
-  private coins: Array<{ sprite: Phaser.GameObjects.Image; x: number; y: number }> = []
-
-  /** Bu turun istatistikleri; bölüm bitince profile tek seferde yazılır. */
-  private run: RunStats = {
-    ballsPopped: 0,
-    longestCombo: 0,
-    longestStreak: 0,
-    powerUpsUsed: 0,
-    coinsCollected: 0,
-    gapShots: 0,
-    startedAt: 0,
-  }
-
-  /** `prefers-reduced-motion` açık mı? Sarsıntı ve sonsuz döngüler kısılır. */
   private reduced = false
-
-  /**
-   * Booster'ların tüketildiği bölüm. Can kaybında sahne yeniden kuruluyor;
-   * envanteri her denemede yeniden harcamak booster'ı üç kat pahalı yapardı.
-   */
-  private boosterLevel = 0
-  private boosters = { startBomb: false, extraLife: false, aimLine: false }
-
-  /** Bölüm girişi bitince gösterilecek booster bildirimleri. */
   private boosterBanners: string[] = []
-
-  /** Yön değişiminden taşınan durum — `create()` bunu okuyup temizler. */
-  private carry: Carry | null = null
-  /**
-   * Panel/oyun sonu ekranı açıkken gelen yeniden boyutlanma. Sahneyi o anda
-   * kurmak oyuncunun önündeki paneli siler; güvenli ana erteleniyor.
-   */
   private pendingResize = false
-  /** Duraklatmanın başladığı an — zamanlayıcıları ileri kaydırmak için. */
-  private pausedAt = 0
+  /** Last values pushed to the HUD (it animates changes). */
+  private shown = { score: -1, meter: -1, lives: -1, balls: -1 }
 
   constructor() {
     super('game')
@@ -316,31 +212,33 @@ export class GameScene extends Phaser.Scene {
   /**
    * `fresh` yalnızca menüden gelirken true olur. Can kaybedip bölümü
    * yeniden başlatırken can ve toplam puan korunmalı.
+   * `keep` rebuilds the picture around the SAME simulation (next attempt
+   * after a lost life, or a resize).
    */
-  init(data?: { fresh?: boolean; level?: number }): void {
+  init(data?: { fresh?: boolean; level?: number; keep?: BuildReason; mode?: RunMode }): void {
+    if (data?.keep && this.rec) {
+      this.keepReason = data.keep
+      return
+    }
+    this.keepReason = 'new'
+    this.rec = null
+    this.ticket = null
+    this.mode = data?.mode ?? { kind: 'campaign' }
     if (data?.fresh !== false) {
       this.lives = BALANCE.startingLives
       this.nextExtraLifeAt = BALANCE.extraLifeEvery
       this.score = 0
       this.levelNumber = 1
     }
-    // Bölüm kazanıldığında bir sonrakine geçiliyor; can kaybında aynı bölüm
-    // yeniden kuruluyor, o yüzden `level` yalnızca ilerlerken gönderiliyor.
     if (data?.level !== undefined) this.levelNumber = Phaser.Math.Clamp(data.level, 1, LEVEL_COUNT)
-
     this.spec = levelSpec(this.levelNumber)
   }
 
   create(): void {
-    // Yön değişimi sahneyi baştan kuruyor; taşınan durum burada tüketilir.
-    const carry = this.carry
-    this.carry = null
-
-    // scene.restart() aynı örneği yeniden kullanır — durumu elle sıfırla.
-    // (Puan ve can init() içinde yönetiliyor; burada sıfırlanmaz.)
+    const generation = ++this.generation
+    this.boardReady = false
     this.finished = false
     this.recorded = false
-    this.continueUsed = carry?.continueUsed ?? false
     this.continueRequested = false
     this.doubleRequested = false
     this.coinsDoubled = false
@@ -349,42 +247,26 @@ export class GameScene extends Phaser.Scene {
     this.lastCoinsEarned = 0
     this.pendingResize = false
     this.lastResult = null
-    // The scene instance is reused across restarts: a hold left over from
-    // the previous level must not freeze this one.
     this.paused = false
     this.pausedAt = 0
-    this.streak = carry?.streak ?? 0
-    this.levelScore = carry?.levelScore ?? 0
-    this.lastDistanceToEnd = 0
-    this.coins = []
+    this.acc = 0
+    this.coinSprites = new Map()
     this.boosterBanners = []
-    this.run = carry?.run ?? {
-      ballsPopped: 0,
-      longestCombo: 0,
-      longestStreak: 0,
-      powerUpsUsed: 0,
-      coinsCollected: 0,
-      gapShots: 0,
-      // The scene clock still holds the previous level's last tick during
-      // create(); the game loop's time is current (the clock follows it).
-      startedAt: this.game.loop.time,
-    }
     this.dangerActive = false
     this.lastDangerBeep = 0
+    this.shown = { score: -1, meter: -1, lives: -1, balls: -1 }
     this.reduced = reducedMotion()
+    this.extras?.destroy()
+    this.extras = null
 
     const l = layoutOf(this)
     this.layout = l
-    // Toplar ve hızlar ekran ölçeğiyle çarpılır: oynanış süresi her cihazda
-    // aynı kalır, telefonda toplar devasa görünmez.
-    this.cfg = scaledConfig(l.scale, this.spec.speed * assistFactor(this.levelNumber))
 
     this.audio = Audio.get()
     this.audio.unlock()
     this.audio.menuMusic.stop(1.8)
     if (!this.audio.music.isPlaying) this.audio.music.start()
     this.audio.music.setIntensity(0)
-    // Every level has its own piece, in the style of its scene.
     this.audio.music.setLevel(this.levelNumber)
     this.events.once('shutdown', () => {
       // A restart or the next level starts this scene again right away;
@@ -394,282 +276,267 @@ export class GameScene extends Phaser.Scene {
       }, 150)
     })
 
-    // Tema bölümden geliyor: zemin, taş kanal ve kurbağa rengi birlikte
-    // değişince aynı mekanik her bölümde yeni bir yer gibi hissettiriyor.
     // The track palette follows the scene (graveyard, reef, volcano...).
     this.theme = levelTheme(sceneryTrack(this.levelNumber), this.levelNumber)
-
-    // Satın alınmış deri varsa kurbağanın rengini o belirler; yoksa tema.
-    // Dokular tema nesnesi üzerinden üretildiği için rengi burada değiştirmek
-    // hem kurbağayı hem fare imlecini tek yerden kapsıyor.
-    const frogColor = this.frogColor()
-    createAllTextures(this, { ...this.theme, frog: frogColor })
-    const skinId = getEquippedSkin()
-    const look = shooterLook(this, skinId ? itemById(skinId) : undefined, frogColor)
-    const frogTexture = look.key
+    createAllTextures(this, { ...this.theme, frog: this.frogColor() })
     buildScenery(this, l, this.levelNumber)
 
-    // Gameplay randomness of this attempt comes from one seeded source
-    // (the marble plan, power-up picks, coins, boss attacks): replayable.
-    // TODO(replay): take the seed from the server's run ticket.
-    this.rng = carry?.rng ?? mulberry32(Math.floor(Math.random() * 2 ** 31))
-    this.elapsedBefore = carry?.elapsed ?? 0
-    this.outOfShotsAt = 0
-    this.continueBonus = carry?.continueUsed ? 1 : 0
-
-    const pathOpts = {
-      cx: l.play.cx,
-      cy: l.play.cy,
-      outer: l.play.outer,
-      inner: l.play.inner,
-      squash: l.play.squash,
-      turns: l.play.turns,
+    // Menü, ESC, can kaybı sonrası yeniden başlatma — hepsi sahneyi kapatır.
+    this.events.once('shutdown', () => gameplay().stop())
+    this.events.once('shutdown', () => this.extras?.destroy())
+    const onHidden = (): void => {
+      this.hiddenAt = performance.now()
     }
-    const tracks: LevelPath[] = this.spec.rules.twin
-      ? buildTwinPaths(pathOpts, this.cfg.spacing * 4.2)
-      : [buildLevelPath(this.spec.path, pathOpts)]
-    this.paths = tracks.map((t) => t.geometry)
-    this.path = this.paths[0]
-    for (const t of tracks) this.drawTrack(t.points)
-
-    this.fx = new Fx(this, this.cfg.spacing)
-    new Juice(this, this.cfg.spacing)
-
-    // Per track: popped marbles are gone from the chain, so their screen
-    // position is read from the track they were on.
-    const eventsFor = (track: number): ChainEvents => ({
-        onMatch: (e) => {
-          const gain =
-            e.balls.length * BALANCE.scorePerBall * e.combo +
-            (e.combo >= 2 ? BALANCE.comboBonus * (e.combo - 1) : 0)
-          this.addScore(gain)
-
-          const positions = e.balls.map((b) => this.paths[track].pointAt(b.d))
-          this.fx.matchExplosion(positions, e.balls[0].color, e.combo)
-          emitJuice(this, { type: 'match', x: e.at.x, y: e.at.y, color: e.balls[0].color, combo: e.combo, count: e.balls.length })
-          this.fx.popup(e.at.x, e.at.y, `+${gain}`, e.balls[0].color, (28 + e.combo * 4) * l.ui)
-          this.hud.showCombo(e.combo)
-          this.heroPowers?.charge(e.balls.length, e.combo)
-          this.run.ballsPopped += e.balls.length
-          this.run.longestCombo = Math.max(this.run.longestCombo, e.combo)
-          this.hurtBoss(e.balls.length)
-
-          this.audio.matchFeedback(e.combo, e.balls.length)
-        },
-        onPower: (power, at) => this.onPowerActivated(power, at),
-        onBomb: (balls, at) => {
-          this.heroPowers?.charge(balls.length, 2)
-          this.run.ballsPopped += balls.length
-          const gain = balls.length * BALANCE.scorePerBall * 2
-          this.addScore(gain)
-          this.fx.matchExplosion(
-            balls.map((b) => this.paths[track].pointAt(b.d)),
-            balls[0].color,
-            3,
-          )
-          this.fx.popup(at.x, at.y, `+${gain}`, 0xffffff, 30 * l.ui)
-          emitJuice(this, { type: 'match', x: at.x, y: at.y, color: balls[0].color, combo: 3, count: balls.length })
-          this.hurtBoss(balls.length)
-        },
-        onLightning: (balls, at) => {
-          this.heroPowers?.charge(balls.length, 2)
-          this.run.ballsPopped += balls.length
-          const gain = balls.length * BALANCE.scorePerBall * 2
-          this.addScore(gain)
-          const points = balls.map((b) => this.paths[track].pointAt(b.d))
-          this.fx.lightning(at, points, balls[0].color)
-          this.fx.popup(at.x, at.y, `+${gain}`, 0xffffff, 30 * l.ui)
-          this.hurtBoss(balls.length)
-        },
-        onInsert: (_ball, matched) => {
-          // Seri: ardışık her isabetli atış sayılır, ıskalayınca sıfırlanır.
-          this.streak = matched ? this.streak + 1 : 0
-          this.run.longestStreak = Math.max(this.run.longestStreak, this.streak)
-          if (matched && this.streak >= BALANCE.chainBonusFrom) {
-            const bonus = this.streak * BALANCE.chainScorePerShot
-            this.addScore(bonus)
-            this.hud.showBanner(`${t('streak')} x${this.streak}  +${bonus}`)
-          }
-        },
-        onGolden: (_ball, at) => {
-          this.addScore(GOLDEN_BONUS)
-          this.fx.shockRing(at.x, at.y, 0xf5c531, 2.2)
-          this.fx.popup(at.x, at.y - this.cfg.spacing, `${tv('goldenMarble')} +${GOLDEN_BONUS}`, 0xf5c531, 32 * l.ui)
-          this.audio.sfx.stinger(4)
-          this.audio.voice.say('Golden', 1)
-        },
-        onCrack: (ball, at) => {
-          this.fx.impactSparks(at.x, at.y, ball.lock ? 0xbfb8ae : 0xdff6ff)
-          if (!ball.lock) this.fx.shockRing(at.x, at.y, ball.color, 0.5)
-        },
-        onLose: () => this.loseLife(),
-        onClear: () => this.finish('win'),
+    const onVisible = (): void => {
+      if (this.hiddenAt > 0) this.rec?.notePause(performance.now() - this.hiddenAt)
+      this.hiddenAt = 0
+    }
+    this.game.events.on('hidden', onHidden)
+    this.game.events.on('visible', onVisible)
+    this.events.once('shutdown', () => {
+      this.game.events.off('hidden', onHidden)
+      this.game.events.off('visible', onVisible)
     })
-    const palette = BALANCE.colors.slice(0, this.spec.colors)
-    const chains = tracks.map(
-      (t, i) =>
-        new Chain(t.geometry, ChainSet.events(() => this.chain, eventsFor(i)), this.cfg, {
-          tide: this.spec.rules.tide,
-          rng: this.rng,
-          palette,
-          firstId: i * 1_000_000 + 1,
-        }),
-    )
-    this.chain = new ChainSet(chains, this.rng)
-    this.views = chains.map((c, i) => new ChainView(this, c, this.cfg.spacing, tracks[i].geometry))
-    this.lockViews = chains.map((c) => new LockView(this, c, this.cfg.spacing))
 
-    for (const t of tracks) this.buildEndpoints(t.points)
-    this.buildIdols(l)
+    if (this.rec) {
+      this.buildBoard(this.keepReason)
+      return
+    }
+    void this.openRun(generation)
+  }
 
-    // The level's marbles, planned up front from the seeded source, queue in
-    // the hole and leave it in order. Twin tracks split the plan in halves.
-    const golden = hasGoldenMarble(this.levelNumber, playerSalt())
-    const plan = splitPlan(planMarbles(this.spec, this.rng, { golden }), chains.length)
-    chains.forEach((c, i) => {
-      for (const m of plan[i]) c.spawn(m.color, { lock: m.lock, chameleon: m.chameleon, golden: m.golden })
+  private hiddenAt = 0
+
+  // ------------------------------------------------------------ run start
+
+  /**
+   * Opens the run: in server mode the ticket (seed + parameters) is awaited
+   * before tick 0 — the seed must be the server's — with the scenery
+   * already on screen. Offline builds (and a server that does not answer)
+   * play from a local seed.
+   */
+  private async openRun(generation: number): Promise<void> {
+    const local = this.localParams()
+    let params = local
+    const wait = this.waitingNote()
+    const ticket = await net.openRun({
+      level: this.levelNumber,
+      boosters: this.consumeBoosters(),
+      mode: this.mode,
+      squash32: local.squash32,
+      lives: local.lives,
+      scoreBefore: local.scoreBefore,
+      nextLifeAt: local.nextLifeAt,
+      assistFails: local.assistFails,
+      winStreak: local.winStreak,
     })
-    if (carry) this.restoreChain(carry)
-    else for (const c of chains) c.preFill(Math.round(this.spec.preFill / chains.length))
+    wait?.destroy()
+    // The player left (menu) or the scene restarted while we waited.
+    if (generation !== this.generation || !this.sys.isActive()) return
+    if (ticket) {
+      this.ticket = ticket
+      params = ticket.params
+    } else {
+      params = this.mode.kind === 'campaign' ? local : this.modeParams(local)
+    }
+    this.rec = new Recorder(params)
+    this.buildBoard('new')
+  }
 
-    this.boss = null
+  /** Parameters for a local (offline / unverified) run. */
+  private localParams(): SimParams {
+    const p = defaultParams(this.levelNumber, Math.floor(Math.random() * 2 ** 32), quantSquash(this.layout.play.squash))
+    if (this.mode.kind !== 'campaign') return this.modeParams(p)
+    p.lives = this.lives
+    p.scoreBefore = this.score
+    p.nextLifeAt = this.nextExtraLifeAt
+    p.assistFails = assistFails(this.levelNumber)
+    p.winStreak = winStreak
+    p.golden = hasGoldenMarble(this.levelNumber, playerSalt())
+    p.boosters = { ...this.pendingBoosters }
+    p.hero = equippedHero()
+    return p
+  }
+
+  /** Ranked / special modes pin the parameters (see runModes.ts). */
+  private modeParams(base: SimParams): SimParams {
+    return RunExtras.paramsFor(this.mode, base)
+  }
+
+  private pendingBoosters = { startBomb: false, extraLife: false, aimLine: false }
+
+  /**
+   * Boosters are consumed once per level run (not per attempt): a lost life
+   * replays the level inside the same run. Ranked modes use none.
+   */
+  private consumeBoosters(): string[] {
+    this.pendingBoosters = { startBomb: false, extraLife: false, aimLine: false }
+    if (this.mode.kind !== 'campaign') return []
+    const used: string[] = []
+    for (const item of CATALOG) {
+      if (item.kind !== 'booster' || !item.effect) continue
+      if (getItemCount(item.id) <= 0) continue
+      if (!consumeItem(item.id)) continue
+      this.pendingBoosters[item.effect] = true
+      used.push(item.id)
+    }
+    return used
+  }
+
+  /** A quiet "opening the tomb…" while the ticket is on its way. */
+  private waitingNote(): Phaser.GameObjects.Text | null {
+    if (!net.SERVER_MODE) return null
+    const l = this.layout
+    const text = this.add
+      .text(l.w / 2, l.h / 2, tt('openingTomb'), {
+        fontFamily: FONT,
+        fontSize: `${Math.round(22 * l.ui)}px`,
+        color: '#f3e2b3',
+        stroke: '#000000',
+        strokeThickness: 5 * l.ui,
+      })
+      .setOrigin(0.5)
+      .setDepth(60)
+      .setAlpha(0)
+    this.tweens.add({ targets: text, alpha: 1, duration: 300, delay: 250 })
+    return text
+  }
+
+  // ------------------------------------------------------------ board
+
+  private get sim() {
+    return (this.rec as Recorder).sim
+  }
+
+  private buildBoard(reason: BuildReason): void {
+    const l = this.layout
+    const sim = this.sim
+    this.spec = sim.spec
+    this.xf = fitBoard(l, sim.params.squash32)
+    const s = this.xf.s
+    const spacing = BALANCE.spacing * s
+
+    this.screenPaths = sim.tracks.map((tr) => screenTrack(this.xf, tr.points))
+    for (const tr of this.screenPaths) this.drawTrack(tr.points, spacing)
+
+    this.fx = new Fx(this, spacing)
+    // Visual only: hit-stop and slow motion touch tweens and particles, never the simulation.
+    new Juice(this, spacing)
+    this.views = sim.chain.chains.map((c, i) => new ChainView(this, c, spacing, this.screenPaths[i].geometry, s))
+    this.lockViews = sim.chain.chains.map((c, i) => new LockView(this, c, spacing, this.screenPaths[i].geometry, s))
+    for (const tr of this.screenPaths) this.buildEndpoints(tr.points, spacing)
+    this.buildIdols(l, spacing)
+
     this.bossView = null
-    if (this.spec.rules.bossHp > 0) {
-      this.boss = new Boss(this.spec.rules.bossHp, this.rng)
-      if (carry) this.boss.restore(carry.bossHp, 0)
-      const size = this.cfg.spacing * 3
+    if (sim.boss) {
+      const size = spacing * 3
       const bx = this.spec.rules.twin ? l.play.cx : l.w - l.safeRight - size * 1.1
       const by = l.hudTop + size * 0.85
       this.bossView = new BossView(this, bx, by, size, l.ui)
-      this.bossView.setHp(this.boss.hp / this.boss.maxHp)
+      this.bossView.setHp(sim.boss.hp / sim.boss.maxHp)
     }
 
-    this.nextPowerAt = this.game.loop.time + POWER_CONFIG.spawnInterval * 1000
-    this.nextCoinAt = this.game.loop.time + 6500
-
-    this.shooter = new Shooter(
-      this,
-      this.chain,
-      this.path,
-      this.fx,
-      l.shooter.x,
-      l.shooter.y,
-      this.cfg,
-      frogTexture,
-    )
+    const frogColor = this.frogColor()
+    // The run's hero (the Hero of the Day in the tomb), else the equipped frog skin.
+    const skinId = sim.params.hero ? `char_${sim.params.hero}` : getEquippedSkin()
+    const look = shooterLook(this, skinId ? itemById(skinId) : undefined, frogColor)
+    const frogAt = toScreen(this.xf, sim.frog)
+    this.shooter = new Shooter(this, this.fx, frogAt.x, frogAt.y, spacing, { current: sim.currentColor, next: sim.nextColor }, look.key)
     if (look.aura !== undefined) this.shooter.addAura(look.aura)
     this.shooter.setBlink(look.blinkKey)
     applyCosmetics(this, this.shooter)
     animateMarbles(this)
-    // Kurbağaya dokunmak = takas. Mobilde takasın TEK erişilebilir yolu buydu;
-    // HUD'daki takas düğmesi de aynı kapıdan geçiyor (bkz. `swapBall`).
     this.shooter.setSwapHandler(() => this.swapBall())
-    if (carry) this.shooter.restoreColors(carry.loadedColor, carry.nextColor, carry.shots)
-    this.aimPoint = { x: l.shooter.x, y: l.shooter.y - 100 }
+    for (const c of sim.coins) this.addCoinSprite(c.id, c.x, c.y)
 
     this.hud = new Hud(this, l, {
       onRetry: () => void this.playAgain(),
-      // Oyun sürerken ☰ menüye ATMAZ, duraklatır: tek dokunuşla bölümü
-      // kaybetmek en sinir bozucu mobil hatalarından biri.
+      // Oyun sürerken ☰ menüye ATMAZ, duraklatır.
       onMenu: () => (this.finished ? this.leaveToMenu() : this.openPause()),
       onContinue: () => void this.watchAdAndContinue(),
-      // Kurbağaya dokunma ile aynı kapı: HUD düğmesi büyük ve her zaman aynı
-      // yerde, kurbağa ise küçük ekranda küçük kalıyor. İkisi de gerekli.
       onSwap: () => this.swapBall(),
       onDoubleCoins: () => void this.watchAdAndDoubleCoins(),
       onAdBomb: () => void this.watchAdForBomb(),
     })
     this.hud.setLevel(this.levelNumber)
-    this.heroPowers = new HeroPowers(
+    this.heroView = new HeroView(
       {
         scene: this,
-        chain: this.chain,
-        paths: this.paths,
-        cfg: this.cfg,
         layout: l,
         shooter: this.shooter,
         fx: this.fx,
         audio: this.audio,
-        rng: this.rng,
         reduced: this.reduced,
-        levelBalls: this.spec.balls,
-        aim: () => this.aimPoint,
-        live: () => !this.finished && !this.paused && !this.pause?.isOpen,
-        onPowerPop: (balls, at, by) => this.onPowerPop(balls, at, by),
-        grabCoins: () => this.grabAllCoins(),
+        spacing,
+        scale: this.xf.s,
+        scr: (p) => this.scr(p),
+        field: () => {
+          const b = this.sim.bounds
+          const a = this.scr({ x: b.x0, y: b.y0 })
+          const c = this.scr({ x: b.x1, y: b.y1 })
+          return { x0: Math.min(a.x, c.x), y0: Math.min(a.y, c.y), x1: Math.max(a.x, c.x), y1: Math.max(a.y, c.y) }
+        },
+        angleAt: (track, d) => {
+          const p0 = this.scr(this.sim.paths[track].pointAt(d))
+          const p1 = this.scr(this.sim.paths[track].pointAt(d + 1))
+          return Math.atan2(p1.y - p0.y, p1.x - p0.x)
+        },
+        cast: () => this.castHero(),
         banner: (text) => this.hud.showBanner(text),
       },
-      skinId ? itemById(skinId) : undefined,
-      frogTexture,
-      carry?.powers,
+      sim,
+      look.key,
     )
+    this.shooter.decorateShot = (mod, sprite, extras, target) => this.heroView?.decorate(mod, sprite, extras, target) ?? null
     this.onTutorialShot = null
-    if (this.levelNumber === 1 && getProfile().stats.levelsCleared === 0) this.showTutorial(l)
+    if (reason === 'new' && this.levelNumber === 1 && getProfile().stats.levelsCleared === 0 && this.mode.kind === 'campaign') {
+      this.showTutorial(l)
+    }
 
     this.pause = new PauseOverlay(this, l, {
       onResume: () => this.closePause(),
       onRestart: () => {
         this.closePause()
-        this.scene.restart({ fresh: false })
+        // A restart is a new run (a new ticket); the lives carry over.
+        this.scene.restart({ fresh: false, level: this.levelNumber, mode: this.mode })
       },
       onMenu: () => {
         this.closePause()
         this.leaveToMenu()
       },
     })
-    // Booster'lar HUD'dan ÖNCE değil sonra uygulanıyor: `extraLife` can
-    // sayısını değiştiriyor ve göstergenin ilk değeri doğru olmalı.
-    this.applyBoosters(carry)
 
-    this.hud.setScore(this.score)
-    this.hud.setLives(this.lives)
-    this.hud.setMeter(this.meterFraction())
+    // Aim line: the booster, or free help after repeated failures.
+    if (sim.params.boosters.aimLine || sim.freeHelp) this.shooter.enableAimLine()
+    if (reason === 'new') {
+      if (sim.params.boosters.aimLine) this.boosterBanners.push(t('powerAccuracy'))
+      if (sim.params.boosters.extraLife) this.boosterBanners.push(t('extraLife'))
+    }
+    if (reason !== 'resize' && sim.freeHelp && !sim.params.boosters.aimLine) this.boosterBanners.push(tv('freeHelp'))
+    // Events from the attempt's set-up (booster bomb, win-streak bomb).
+    this.handleEvents(sim.drainEvents())
+
     this.goalHud = new GoalHud(this, l, this.spec)
     this.teaser = new NextTeaser(this, l)
-    // Kalan top ve tehlike şeridi normalde `update()` içinde tazeleniyor;
-    // duraklatılmış halde yeniden kurulan sahnede update erken döndüğü için
-    // ikisi de sıfırda kalıyordu.
-    this.hud.setBallsLeft(this.chain.ballCount)
-    this.hud.setDanger(this.chain.progress)
-
-    // Fare imleci kurbağa kafası olur; düğmelerin üzerinde Phaser otomatik
-    // olarak "pointer"a geçer.
+    this.syncHud()
     this.input.setDefaultCursor(frogCursorCss(this, frogColor))
-
     this.bindInput()
+    this.extras = new RunExtras(this, l, this.mode, this.rec as Recorder)
 
-    // Menü, ESC, can kaybı sonrası yeniden başlatma — hepsi sahneyi kapatır.
-    // Tek yerden kapatmak, her çıkış yoluna ayrı ayrı stop koymaktan güvenli.
-    this.events.once('shutdown', () => gameplay().stop())
+    this.cameras.main.fadeIn(reason === 'resize' ? 120 : 280, 0, 0, 0)
+    this.boardReady = true
 
-    this.cameras.main.fadeIn(carry ? 120 : 280, 0, 0, 0)
-
-    if (carry) {
-      // Yön değişiminden geliyoruz: bölüm girişi tekrar oynamamalı, aynı
-      // bölümü ikinci kez tanıtmak kesinti gibi hissettiriyor.
+    if (reason === 'resize') {
       this.flushBoosterBanners()
-      // Panel açıkken döndürüldüyse panel açık kalır: oyuncu duraklattığı
-      // yerden devam etmeli, ekranı çevirmek oyuna geri atmamalı.
-      if (carry.paused) this.openPause()
+      if (this.resumePausedAfterResize) this.openPause()
+      this.resumePausedAfterResize = false
     } else {
-      // Bölüm girişi: oyuncu hangi bölümde olduğunu ve ortamın değiştiğini
-      // görsün. Girdiyi yakalamıyor — ilk dokunuş introyu atlayıp oyuna geçer.
-      // Bitiş geri çağrısı booster bildirimlerini taşıyor: ikisi aynı anda
-      // ekranda olursa hangisinin ne olduğu okunmuyor.
-      // Win streak: a free bomb on the chain from the third won level on.
-      if (winStreak >= STREAK_BOMB_FROM && this.chain.attachPower('bomb')) {
-        this.boosterBanners.push(`🔥 ${tv('winStreak', { n: winStreak })} — ${tv('streakBomb')}`)
+      if (this.levelNumber % 10 === 5 && this.mode.kind === 'campaign') {
+        this.boosterBanners.push(chapterWhisper(chapterOf(this.levelNumber)))
       }
-      if (freeHelp(this.levelNumber) && !this.boosters.aimLine) {
-        this.boosters.aimLine = true
-        this.shooter.enableAimLine()
-        this.boosterBanners.push(tv('freeHelp'))
-      }
-      // Mid-chapter whisper: one line of the story half-way through.
-      if (this.levelNumber % 10 === 5) this.boosterBanners.push(chapterWhisper(chapterOf(this.levelNumber)))
       const notes: string[] = []
-      // A chapter's first level announces the chapter.
-      if (this.levelNumber % 10 === 1) notes.push(chapterName(chapterOf(this.levelNumber)).toUpperCase())
+      if (this.mode.kind !== 'campaign') notes.push(RunExtras.title(this.mode))
+      else if (this.levelNumber % 10 === 1) notes.push(chapterName(chapterOf(this.levelNumber)).toUpperCase())
       if (this.spec.mechanics.length > 0) {
         const names = this.spec.mechanics.map((m) => mechanicName(m).toUpperCase()).join(' + ')
         notes.push(this.spec.intro ? `${tv('newMechanic')} ${names}` : names)
@@ -680,7 +547,6 @@ export class GameScene extends Phaser.Scene {
         l,
         {
           number: this.levelNumber,
-          // The scene's own name (100 unique scenes); chapter and mechanics in the note.
           title: sceneName(levelScene(this.levelNumber).archetype),
           note: notes.length ? notes.join('  ·  ') : undefined,
         },
@@ -694,137 +560,29 @@ export class GameScene extends Phaser.Scene {
     onResize(this, (next) => this.refit(next))
   }
 
+  private resumePausedAfterResize = false
+
   /**
-   * Yeniden boyutlanma / yön değişimi.
-   *
-   * Eskiden burada yalnızca kamera zoom'u küçültülüyordu: 390x844'ten
-   * 844x390'a dönünce zoom 0.46'ya düşüyor, oyun ekranın ortasında dev siyah
-   * bantlarla kalıyordu. Doğrusu sahneyi YENİ ekrana göre baştan kurmak;
-   * zincirin yol üzerindeki oransal konumu `Carry` ile taşındığı için
-   * ilerleme kaybolmuyor.
+   * Resize / rotation: the picture is rebuilt for the new screen around the
+   * SAME simulation. While the level-end panel is up the rebuild waits
+   * (the panel's state cannot be rebuilt); the camera fits meanwhile.
    */
   private refit(next: Layout): void {
-    // Yalnızca DPI/adres çubuğu kıpırdaması: yeniden kurmaya değmez.
     if (Math.abs(next.w - this.layout.w) < 2 && Math.abs(next.h - this.layout.h) < 2) return
-
-    // Oyun sonu ekranı açıkken sahneyi kurmak oyuncunun önündeki paneli siler
-    // (ödüllü "devam et" teklifi dahil) ve o panelin durumu — yıldız, coin,
-    // rekor — yeniden üretilemez. Orada oyun ZATEN durmuş durumda: geçici
-    // olarak sığdırıp yeniden kurmayı oyuncu paneli kapatana kadar
-    // erteliyoruz. Duraklatma panelinin böyle bir sorunu yok, o taşınabiliyor.
-    if (this.finished) {
+    if (this.finished || !this.boardReady) {
       this.pendingResize = true
       const zoom = Math.min(next.w / this.layout.w, next.h / this.layout.h)
       this.cameras.main.setZoom(zoom)
       this.cameras.main.centerOn(this.layout.w / 2, this.layout.h / 2)
       return
     }
-
     this.rebuildForResize()
   }
 
-  /** Sahneyi yeni ekran ölçüsüyle baştan kurar, oyun durumunu taşıyarak. */
   private rebuildForResize(): void {
     this.pendingResize = false
-    this.carry = this.captureState()
-    this.scene.restart({ fresh: false, level: this.levelNumber })
-  }
-
-  /** Yeniden kurulacak sahneye taşınacak her şey — konumlar ORAN olarak. */
-  private captureState(): Carry {
-    const len = this.path.length
-    return {
-      tracks: this.chain.chains.map((chain, t) => {
-        const tl = this.paths[t].length
-        return {
-          segments: chain.segments.map((seg) => ({
-            leadT: seg.balls[0].d / tl,
-            balls: seg.balls.map((b) => ({
-              color: b.color,
-              power: b.power,
-              lock: b.lock,
-              wasStone: b.wasStone,
-              chameleon: b.chameleon,
-            })),
-            retreating: seg.retreating,
-          })),
-          feeding: chain.isFeeding,
-        }
-      }),
-      elapsed: this.elapsed(),
-      bossHp: this.boss?.hp ?? 0,
-      rng: this.rng,
-      levelScore: this.levelScore,
-      streak: this.streak,
-      lastDistanceT: this.lastDistanceToEnd / len,
-      shots: this.shooter.shots,
-      loadedColor: this.shooter.currentColor,
-      nextColor: this.shooter.nextColor,
-      aimLine: this.boosters.aimLine,
-      continueUsed: this.continueUsed,
-      paused: this.pause.isOpen,
-      run: this.run,
-      powers: this.heroPowers.snapshot(),
-    }
-  }
-
-  /**
-   * Taşınan zinciri yeni yola yazar.
-   *
-   * Toplar yeni yolda yeni `spacing` ile diziliyor; korunan şey her parçanın
-   * BAŞININ yol üzerindeki oranı. Böylece "zincir yolun %70'inde" durumu
-   * ekran döndükten sonra da %70 kalıyor, parçalar arası boşluklar dahil.
-   *
-   * Kimlikler taze zincirin kendi toplarından alınıyor: ChainView'ın dalga
-   * havuzu kimliğe göre çalışıyor, dışarıdan uydurulmuş kimlik çakışırdı.
-   */
-  private restoreChain(carry: Carry): void {
-    const spacing = this.cfg.spacing
-    this.chain.chains.forEach((chain, t) => {
-      const saved = carry.tracks[t]
-      if (!saved) return
-      const len = this.paths[t].length
-      const ids: number[] = []
-      for (const seg of chain.segments) for (const b of seg.balls) ids.push(b.id)
-
-      let taken = 0
-      // Kuyruktakinden fazla top olabilir (oyuncunun zincire soktukları):
-      // artanlara negatif kimlik veriyoruz, çekirdek asla üretmez.
-      let spare = -t * 1_000_000
-      const segments: Segment[] = saved.segments.map((seg) => {
-        const lead = seg.leadT * len
-        const balls: Ball[] = seg.balls.map((b, i) => ({
-          id: ids[taken++] ?? --spare,
-          color: b.color,
-          d: lead - i * spacing,
-          power: b.power,
-          lock: b.lock,
-          wasStone: b.wasStone,
-          chameleon: b.chameleon,
-          // Taze zincirin saati sıfırdan başlıyor; güçler yeniden süre alır.
-          powerExpiresAt: b.power ? POWER_CONFIG.ttl : undefined,
-        }))
-        return { balls, speed: 0, retreating: seg.retreating }
-      })
-
-      chain.segments.length = 0
-      chain.segments.push(...segments)
-      // Zuma çubuğu dolmuşsa besleme yeniden kesilmeli, yoksa bölüm hiç bitmez.
-      if (!saved.feeding) chain.stopFeeding()
-    })
-
-    this.lastDistanceToEnd = carry.lastDistanceT * this.path.length
-  }
-
-  /** Seconds of play in this attempt (pauses excluded; survives a rebuild). */
-  private elapsed(): number {
-    return this.elapsedBefore + this.chain.clock
-  }
-
-  /** Zuma meter, or the guardian's lost HP on a boss level. */
-  private meterFraction(): number {
-    if (this.boss) return 1 - this.boss.hp / this.boss.maxHp
-    return Math.min(this.levelScore / this.spec.meterTarget, 1)
+    this.resumePausedAfterResize = this.pause.isOpen
+    this.scene.restart({ keep: 'resize' })
   }
 
   /**
@@ -845,83 +603,27 @@ export class GameScene extends Phaser.Scene {
     next()
   }
 
-  /** Freezes play (like the pause panel, without the panel). */
   private holdStill(): void {
     if (this.paused) return
     this.paused = true
-    this.pausedAt = this.time.now
+    this.pausedAt = performance.now()
   }
 
   private resumeFromHold(): void {
     this.paused = false
-    const stalled = this.time.now - this.pausedAt
-    if (stalled > 0) {
-      this.nextPowerAt += stalled
-      this.nextCoinAt += stalled
-      this.run.startedAt += stalled
-      this.shooter.deferTimers(stalled)
-    }
-  }
-
-  /** Boss takes `n` hits; on the killing blow every track shatters. */
-  private hurtBoss(n: number): void {
-    if (!this.boss || this.boss.dead) return
-    const killed = this.boss.damage(n)
-    this.bossView?.setHp(this.boss.hp / this.boss.maxHp)
-    this.bossView?.hit()
-    this.hud.setMeter(this.meterFraction())
-    if (!killed) return
-
-    this.bossView?.die()
-    const shattered = this.chain.shatter()
-    if (shattered.length > 0) {
-      this.run.ballsPopped += shattered.length
-      const gain = shattered.length * BALANCE.scorePerBall * 2
-      this.addScore(gain)
-      this.fx.matchExplosion(
-        shattered.map((s) => s.at),
-        shattered[0].ball.color,
-        4,
-      )
-    }
-    this.hud.showBanner(tv('bossDefeated'))
-    this.time.delayedCall(1100, () => this.hud.showBanner(tv('guardianFragment')))
-    this.audio.sfx.win()
-    if (!this.reduced) this.cameras.main.shake(400, 0.012)
-  }
-
-  /** A boss attack fell due. */
-  private bossAttack(kind: 'petrify' | 'surge'): void {
-    if (!this.bossView) return
-    if (kind === 'petrify') {
-      const hit = this.chain.petrify(RULES.bossPetrify)
-      if (hit.length === 0) return
-      this.bossView.strike(hit.map((b) => this.chain.pointOf(b)))
-      this.hud.showBanner(tv('bossPetrify'))
-    } else {
-      this.chain.surge(RULES.bossSurgeSeconds)
-      this.bossView.strike([], 0xe5484d)
-      this.hud.showBanner(tv('bossSurge'))
-    }
-    this.audio.sfx.danger()
+    this.rec?.notePause(performance.now() - this.pausedAt)
   }
 
   /** Giriş mağarası ve bitiş deliği. */
-  private buildEndpoints(points: Vec2[]): void {
-    const size = this.cfg.spacing * 2.8
+  private buildEndpoints(points: Vec2[], spacing: number): void {
+    const size = spacing * 2.8
 
     const start = points[0]
-    this.add
-      .image(start.x, start.y, TEX.hole)
-      .setDepth(5)
-      .setDisplaySize(size, size)
-      .setTint(0x5a6a8a)
-      .setAlpha(0.85)
+    this.add.image(start.x, start.y, TEX.hole).setDepth(5).setDisplaySize(size, size).setTint(0x5a6a8a).setAlpha(0.85)
 
     const end = points[points.length - 1]
     this.add.image(end.x, end.y, TEX.hole).setDepth(6).setDisplaySize(size, size)
-    // Ember light breathing up out of the shaft (the hole itself stays put:
-    // it is carved stone now, and stone does not pulse).
+    // Ember light breathing up out of the shaft.
     const ember = this.add
       .image(end.x, end.y, TEX.glow)
       .setDisplaySize(size * 0.75, size * 0.75)
@@ -939,37 +641,16 @@ export class GameScene extends Phaser.Scene {
       .setAlpha(0.5)
       .setDepth(6)
 
-    // Hareket azaltma: nabız, dönüş ve alfa döngüsü kapanır. Delik ve halka
-    // yerinde ve tam görünür kalır — taşıdıkları bilgi "burası bitiş", o da
-    // hareketten değil konumdan okunuyor.
     if (this.reduced) return
 
-    this.tweens.add({
-      targets: ember,
-      alpha: 0.7,
-      scale: ember.scale * 1.12,
-      duration: 900,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    })
+    this.tweens.add({ targets: ember, alpha: 0.7, scale: ember.scale * 1.12, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
     this.tweens.add({ targets: ring, angle: 360, duration: 9000, repeat: -1 })
-    this.tweens.add({
-      targets: ring,
-      alpha: 0.16,
-      duration: 1100,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    })
+    this.tweens.add({ targets: ring, alpha: 0.16, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
   }
 
-  /**
-   * Oyun alanının köşelerinde duran taş kurbağa heykelleri — Zuma'nın tapınak
-   * atmosferini veren dekor. Oynanışa karışmaz, sadece zeminin üstünde durur.
-   */
-  private buildIdols(l: Layout): void {
-    const size = this.cfg.spacing * 2.6
+  /** Oyun alanının köşelerinde duran taş kurbağa heykelleri — dekor. */
+  private buildIdols(l: Layout, spacing: number): void {
+    const size = spacing * 2.6
     const inset = size * 0.75
     const spots: Array<[number, number, number]> = [
       [inset, l.hudTop + inset, 0.7],
@@ -977,29 +658,10 @@ export class GameScene extends Phaser.Scene {
       [inset, l.h - l.hudBottom - inset, 2.4],
       [l.w - inset, l.h - l.hudBottom - inset, -2.4],
     ]
-
     for (const [x, y, rot] of spots) {
-      const idol = this.add
-        .image(x, y, TEX.frog)
-        .setDisplaySize(size, size)
-        .setRotation(rot)
-        // Tint çarpımsal: açık gri kullanınca yeşil kalıyordu. Taş hissi için
-        // çok koyu bir renkle çarpıp doygunluğu tamamen düşürüyoruz.
-        .setTint(0x27303f)
-        .setAlpha(0.5)
-        .setDepth(3)
-
-      // Çok hafif nefes: taş heykeller bile tamamen ölü durmasın.
-      // Hareket azaltmada sabit kalırlar; sadece dekorlar, bilgi taşımıyorlar.
+      const idol = this.add.image(x, y, TEX.frog).setDisplaySize(size, size).setRotation(rot).setTint(0x27303f).setAlpha(0.5).setDepth(3)
       if (this.reduced) continue
-      this.tweens.add({
-        targets: idol,
-        alpha: 0.62,
-        duration: Phaser.Math.Between(2400, 3800),
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut',
-      })
+      this.tweens.add({ targets: idol, alpha: 0.62, duration: Phaser.Math.Between(2400, 3800), yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
     }
   }
 
@@ -1008,54 +670,6 @@ export class GameScene extends Phaser.Scene {
     const id = getEquippedSkin()
     const skin = id ? itemById(id) : undefined
     return skin?.color ?? this.theme.frog
-  }
-
-  /**
-   * Bölüm başında booster'ları uygular.
-   *
-   * Envanterden düşme BÖLÜM BAŞINA bir kez: can kaybedince sahne yeniden
-   * kuruluyor ve her denemede tüketmek booster'ı üç kat pahalı yapardı.
-   * Etkiler ise her denemede yeniden kurulur (nişan çizgisi, bomba), çünkü
-   * yeni sahnenin nişancısı ve zinciri sıfırdan yaratılıyor. `extraLife`
-   * bunun istisnası: can init() üzerinden zaten taşınıyor, ikinci kez
-   * eklemek bedava can basmak olurdu.
-   */
-  private applyBoosters(carry: Carry | null): void {
-    const fresh = this.boosterLevel !== this.levelNumber
-
-    const used: string[] = []
-    if (fresh) {
-      this.boosterLevel = this.levelNumber
-      this.boosters = { startBomb: false, extraLife: false, aimLine: false }
-
-      for (const item of CATALOG) {
-        if (item.kind !== 'booster' || !item.effect) continue
-        if (getItemCount(item.id) <= 0) continue
-        if (!consumeItem(item.id)) continue
-        this.boosters[item.effect] = true
-        used.push(item.id)
-      }
-    }
-    // Server mode: open the attempt's ticket (no-op while one is open for this level).
-    net.startRun(this.levelNumber, used)
-
-    // Yön değişimi sahneyi yeniden kuruyor ama bölüm aynı: taşınan bayrak
-    // kazanır, yoksa envanterden düşmüş bir booster sessizce kaybolurdu.
-    if (carry?.aimLine) this.boosters.aimLine = true
-
-    if (this.boosters.aimLine) {
-      this.shooter.enableAimLine()
-      if (fresh) this.boosterBanners.push(t('powerAccuracy'))
-    }
-    if (this.boosters.startBomb) {
-      // Zincire hazır bir bomba iliştirmek "ilk mermi bomba" seçeneğinden
-      // iyi: oyuncu onu ne zaman patlatacağına kendi karar veriyor.
-      if (this.chain.attachPower('bomb') && fresh) this.boosterBanners.push(t('powerBomb'))
-    }
-    if (this.boosters.extraLife && fresh) {
-      this.lives++
-      this.boosterBanners.push(t('extraLife'))
-    }
   }
 
   /** Booster bildirimlerini sırayla gösterir — bölüm girişi bittikten sonra. */
@@ -1069,43 +683,13 @@ export class GameScene extends Phaser.Scene {
     })
   }
 
-  /** Puan ekler, Zuma çubuğunu ve ekstra can eşiğini yönetir. */
-  private addScore(amount: number): void {
-    this.score += amount
-    this.levelScore += amount
-    this.hud.setScore(this.score)
-    this.hud.setMeter(this.meterFraction())
-
-    while (this.score >= this.nextExtraLifeAt) {
-      this.lives++
-      this.nextExtraLifeAt += BALANCE.extraLifeEvery
-      this.hud.setLives(this.lives)
-      this.hud.showBanner(t('extraLife'))
-      this.audio.sfx.win()
-    }
-
-    // Zuma çubuğu dolunca yeni top gelmez; kalanları temizlemek yeter.
-    // Boss levels have no meter: the feed stops only when the guardian falls.
-    if (!this.boss && this.chain.isFeeding && this.levelScore >= this.spec.meterTarget) {
-      this.chain.stopFeeding()
-      this.hud.showBanner(t('lastBalls'))
-      this.audio.voice.say('Last balls', 1)
-    }
-  }
-
-  /** Güç topu patlatıldı. Bomba/yavaşlatma/geri çekirdekte; nişan burada. */
   /** First-shot coaching, cleared once the player has fired. */
   private onTutorialShot: (() => void) | null = null
 
-  /**
-   * Two-step coaching on the very first level: how to shoot, then how to
-   * swap. Learn-by-doing: the hint sits under the frog and goes away as soon
-   * as the player does the thing, it never blocks play.
-   */
   private showTutorial(l: Layout): void {
     const make = (text: string): Phaser.GameObjects.Text =>
       this.add
-        .text(l.shooter.x, l.shooter.y + 96 * l.ui, text, {
+        .text(this.shooter.x, this.shooter.y + 96 * l.ui, text, {
           fontFamily: FONT,
           fontSize: `${Math.round(22 * l.ui)}px`,
           fontStyle: 'bold',
@@ -1135,10 +719,159 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private onPowerActivated(power: PowerUp, at: Vec2): void {
-    this.run.powerUpsUsed++
-    if (power === 'accuracy') this.shooter.activateAccuracy()
+  // ------------------------------------------------------------ simulation events
 
+  private scr(p: Vec2): Vec2 {
+    return toScreen(this.xf, p)
+  }
+
+  private handleEvents(events: SimEvent[]): void {
+    const ui = this.layout.ui
+    const sim = this.sim
+    for (const ev of events) {
+      if (this.heroView?.handle(ev)) continue
+      switch (ev.e) {
+        case 'match': {
+          const at = this.scr(ev.at)
+          this.fx.matchExplosion(ev.points.map((p) => this.scr(p)), ev.color, ev.combo)
+          this.fx.popup(at.x, at.y, `+${ev.gain}`, ev.color, (28 + ev.combo * 4) * ui)
+          emitJuice(this, { type: 'match', x: at.x, y: at.y, color: ev.color, combo: ev.combo, count: ev.count })
+          this.hud.showCombo(ev.combo)
+          this.audio.matchFeedback(ev.combo, ev.count)
+          break
+        }
+        case 'bomb': {
+          const at = this.scr(ev.at)
+          this.fx.matchExplosion(ev.points.map((p) => this.scr(p)), ev.color, 3)
+          this.fx.popup(at.x, at.y, `+${ev.gain}`, 0xffffff, 30 * ui)
+          emitJuice(this, { type: 'match', x: at.x, y: at.y, color: ev.color, combo: 3, count: ev.points.length })
+          break
+        }
+        case 'lightning': {
+          const at = this.scr(ev.at)
+          this.fx.lightning(at, ev.points.map((p) => this.scr(p)), ev.color)
+          this.fx.popup(at.x, at.y, `+${ev.gain}`, 0xffffff, 30 * ui)
+          break
+        }
+        case 'golden': {
+          const at = this.scr(ev.at)
+          this.fx.shockRing(at.x, at.y, 0xf5c531, 2.2)
+          this.fx.popup(at.x, at.y - BALANCE.spacing * this.xf.s, `${tv('goldenMarble')} +${GOLDEN_BONUS}`, 0xf5c531, 32 * ui)
+          this.audio.sfx.stinger(4)
+          this.audio.voice.say('Golden', 1)
+          break
+        }
+        case 'crack': {
+          const at = this.scr(ev.at)
+          this.fx.impactSparks(at.x, at.y, ev.freed ? 0xdff6ff : 0xbfb8ae)
+          if (ev.freed) this.fx.shockRing(at.x, at.y, ev.color, 0.5)
+          break
+        }
+        case 'power':
+          this.onPowerActivated(ev.power, this.scr(ev.at))
+          break
+        case 'streak':
+          this.hud.showBanner(`${t('streak')} x${ev.streak}  +${ev.bonus}`)
+          break
+        case 'insert': {
+          const at = this.scr(ev.at)
+          this.views[0].popAt(at.x, at.y, ev.color)
+          this.fx.impactSparks(at.x, at.y, ev.color)
+          emitJuice(this, { type: 'hit', x: at.x, y: at.y, color: ev.color, fromX: this.layout.shooter.x, fromY: this.layout.shooter.y })
+          const ids = sim.chain.neighborIds(ev.ballId, 3)
+          for (const v of this.views) v.ripple(ids)
+          this.audio.sfx.impact()
+          if (ev.gaps > 0) {
+            this.fx.popup(at.x, at.y - BALANCE.spacing * this.xf.s, `${t('gapShot')} +${ev.gapBonus}`, 0x7ad6ff, 26 * ui)
+            this.audio.sfx.stinger(2)
+          }
+          break
+        }
+        case 'fire':
+          this.shooter.fired(sim.currentColor, sim.nextColor)
+          this.audio.sfx.shoot()
+          break
+        case 'swap':
+          this.shooter.swapped(sim.currentColor, sim.nextColor)
+          this.audio.sfx.swap()
+          break
+        case 'coinSpawn':
+          this.addCoinSprite(ev.id, ev.x, ev.y)
+          break
+        case 'coinTaken': {
+          const at = this.scr(ev)
+          this.fx.popup(at.x, at.y, `+${ev.gain}`, 0xf5c531, 30 * ui)
+          this.fx.shockRing(at.x, at.y, 0xf5c531, 0.8)
+          emitJuice(this, { type: 'coin', x: at.x, y: at.y })
+          this.removeCoinSprite(ev.id)
+          break
+        }
+        case 'coinGone':
+          this.removeCoinSprite(ev.id)
+          break
+        case 'extraLife':
+          this.hud.showBanner(t('extraLife'))
+          this.audio.sfx.win()
+          break
+        case 'lastBalls':
+          this.hud.showBanner(t('lastBalls'))
+          this.audio.voice.say('Last balls', 1)
+          break
+        case 'bossHit':
+          this.bossView?.setHp(ev.hp / ev.max)
+          this.bossView?.hit()
+          break
+        case 'bossDead':
+          this.bossView?.die()
+          if (ev.points.length > 0) this.fx.matchExplosion(ev.points.map((p) => this.scr(p)), ev.color, 4)
+          this.hud.showBanner(tv('bossDefeated'))
+          this.time.delayedCall(1100, () => this.hud.showBanner(tv('guardianFragment')))
+          this.audio.sfx.win()
+          if (!this.reduced) this.cameras.main.shake(400, 0.012)
+          break
+        case 'bossAttack':
+          if (ev.kind === 'petrify') {
+            this.bossView?.strike(ev.hits.map((p) => this.scr(p)))
+            this.hud.showBanner(tv('bossPetrify'))
+          } else {
+            this.bossView?.strike([], 0xe5484d)
+            this.hud.showBanner(tv('bossSurge'))
+          }
+          this.audio.sfx.danger()
+          break
+        case 'outOfShots':
+          this.hud.showBanner(tv('outOfShots'))
+          break
+        case 'lifeLost':
+          this.onLifeLost(ev.reason)
+          break
+        case 'attempt':
+          // The next attempt of the same run: rebuild the picture around it.
+          this.boardReady = false
+          this.scene.restart({ keep: 'attempt' })
+          return
+        case 'win':
+          this.finish('win', ev.bonus)
+          break
+        case 'gameOver':
+          if (ev.reason === 'time') this.hud.showBanner(tv('timesUp'))
+          this.finish('lose', 0)
+          break
+        case 'revive':
+          break
+        case 'powerAttached':
+          if (ev.source === 'booster') this.boosterBanners.push(t('powerBomb'))
+          else if (ev.source === 'streak') this.boosterBanners.push(`🔥 ${tv('winStreak', { n: winStreak })} — ${tv('streakBomb')}`)
+          else this.hud.showBanner(t('powerBomb'))
+          break
+        case 'heroCast':
+          if (ev.cast.paid) this.extras?.onHeroPower(ev.cast.id)
+          break
+      }
+    }
+  }
+
+  private onPowerActivated(power: PowerUp, at: Vec2): void {
     const label: Record<PowerUp, string> = {
       bomb: t('powerBomb'),
       slow: t('powerSlow'),
@@ -1151,130 +884,54 @@ export class GameScene extends Phaser.Scene {
     this.audio.sfx.stinger(3)
   }
 
-  /** Can kaybı: canlar bitmediyse bölüm baştan, bittiyse oyun sonu. */
-  private loseLife(): void {
-    if (this.finished) return
-    this.lives--
-    this.hud.setLives(this.lives)
-
-    if (this.lives <= 0) {
-      this.finish('lose')
-      return
-    }
-
-    this.finished = true
+  /** A life is gone but the run goes on: the simulation starts the next attempt shortly. */
+  private onLifeLost(reason: 'hole' | 'time' | 'shots'): void {
     noteResult(this.levelNumber, false)
-    // Sarsıntı hareket azaltmada atlanır; kaybı zaten banner, ses ve can
-    // göstergesi anlatıyor, bilgi kaybolmuyor.
     if (!this.reduced) this.cameras.main.shake(420, 0.018)
     this.audio.sfx.lose()
+    if (reason === 'time') this.hud.showBanner(tv('timesUp'))
     const miss = this.currentNearMiss()
-    this.hud.showBanner(
-      miss?.kind === 'balls'
-        ? tv('nearBalls', { n: miss.left })
-        : miss?.kind === 'meter'
-          ? tv('nearMeter', { n: miss.percent })
-          : miss?.kind === 'boss'
-            ? tv('nearBoss', { n: miss.percent })
-            : t('lifeLost'),
+    this.time.delayedCall(reason === 'time' ? 700 : 0, () =>
+      this.hud.showBanner(
+        miss?.kind === 'balls'
+          ? tv('nearBalls', { n: miss.left })
+          : miss?.kind === 'meter'
+            ? tv('nearMeter', { n: miss.percent })
+            : miss?.kind === 'boss'
+              ? tv('nearBoss', { n: miss.percent })
+              : t('lifeLost'),
+      ),
     )
-    this.time.delayedCall(1500, () => this.scene.restart({ fresh: false }))
   }
 
-  /** Zincirin ötesinde beliren madeni para. */
-  private spawnCoin(): void {
-    if (this.coins.length >= 2) return
-
-    // Yolun ilerisinde, zincirin ötesinde bir nokta seç.
-    const leadD = this.chain.progress * this.path.length
-    const d = leadD + this.cfg.spacing * (4 + Math.floor(this.rng() * 9))
-    if (d >= this.path.length) return
-
-    const on = this.path.pointAt(d)
-    const tangent = this.path.tangentAt(d)
-    // Yolun dışına, normal yönünde kaydır: zincirin "öbür tarafı".
-    const off = this.cfg.spacing * 1.5
-    const x = on.x - tangent.y * off
-    const y = on.y + tangent.x * off
-
-    const sprite = this.add
-      .image(x, y, TEX.coin)
-      .setDisplaySize(this.cfg.spacing * 1.1, this.cfg.spacing * 1.1)
-      .setDepth(15)
-
-    // Paranın dönüşü onu fon dokusundan ayıran şey; hareket azaltmada
-    // dönmüyor ama tam boy duruyor, yani görülebilirliği azalmıyor.
+  private addCoinSprite(id: number, x: number, y: number): void {
+    const at = this.scr({ x, y })
+    const size = BALANCE.spacing * this.xf.s * 1.1
+    const sprite = this.add.image(at.x, at.y, TEX.coin).setDisplaySize(size, size).setDepth(15)
     if (!this.reduced) {
-      this.tweens.add({
-        targets: sprite,
-        scaleX: sprite.scaleX * 0.25,
-        duration: 700,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut',
-      })
+      this.tweens.add({ targets: sprite, scaleX: sprite.scaleX * 0.25, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' })
     }
-    // Sönme HAREKET DEĞİL BİLGİ: "bu para birazdan kaybolacak". Kalıyor.
-    this.tweens.add({ targets: sprite, alpha: 0, duration: 400, delay: 9000 })
-
-    const coin = { sprite, x, y }
-    this.coins.push(coin)
-    this.time.delayedCall(9400, () => this.removeCoin(coin))
+    // The fade is information ("this coin is about to go"), so it stays.
+    const coin = this.sim.coins.find((c) => c.id === id)
+    const left = coin ? ((coin.expires - this.sim.tick) * 1000) / TICK_HZ : 9400
+    this.tweens.add({ targets: sprite, alpha: 0, duration: 400, delay: Math.max(0, left - 400) })
+    this.coinSprites.set(id, sprite)
   }
 
-  private removeCoin(coin: { sprite: Phaser.GameObjects.Image }): void {
-    const i = this.coins.findIndex((c) => c.sprite === coin.sprite)
-    if (i >= 0) this.coins.splice(i, 1)
-    coin.sprite.destroy()
+  private removeCoinSprite(id: number): void {
+    this.coinSprites.get(id)?.destroy()
+    this.coinSprites.delete(id)
   }
 
-  /** Pickpocket: every path coin on the board is collected at once. */
-  private grabAllCoins(): Vec2[] {
-    const out: Vec2[] = []
-    for (const coin of [...this.coins]) {
-      out.push({ x: coin.x, y: coin.y })
-      this.collectCoin(coin.x, coin.y, 0)
-    }
-    return out
-  }
+  // ------------------------------------------------------------ level end
 
-  /** Marbles removed by a hero power: scored like a bomb, never charge the meter. */
-  private onPowerPop(balls: Ball[], at: Vec2[], _by: string): void {
-    this.run.ballsPopped += balls.length
-    const gain = balls.length * BALANCE.scorePerBall * 2
-    this.addScore(gain)
-    const mid = at[Math.floor(at.length / 2)]
-    if (mid) this.fx.popup(mid.x, mid.y, `+${gain}`, 0xffffff, 30 * this.layout.ui)
-    this.audio.matchFeedback(2, balls.length)
-    this.hurtBoss(balls.length)
-  }
-
-  /** Mermi paraya değdi mi? Değdiyse toplanır ama mermi yoluna devam eder. */
-  private collectCoin(x: number, y: number, radius: number): boolean {
-    for (const coin of this.coins) {
-      const limit = radius + this.cfg.spacing * 0.55
-      if (Phaser.Math.Distance.Between(x, y, coin.x, coin.y) > limit) continue
-
-      // Skora +500 (juice) burada; CÜZDANA yazım bölüm sonunda `recordGame`
-      // içinde, `coinsCollected` sayacı üzerinden. İkisi ayrı para birimi:
-      // skor turun performansı, coin turlar arası kalıcı kazanç.
-      this.run.coinsCollected++
-      this.addScore(BALANCE.coinValue)
-      this.fx.popup(coin.x, coin.y, `+${BALANCE.coinValue}`, 0xf5c531, 30 * this.layout.ui)
-      this.fx.shockRing(coin.x, coin.y, 0xf5c531, 0.8)
-      emitJuice(this, { type: 'coin', x: coin.x, y: coin.y })
-      this.removeCoin(coin)
-      return true
-    }
-    return false
-  }
-
-  private finish(kind: 'lose' | 'win'): void {
+  private finish(kind: 'lose' | 'win', bonus: number): void {
     if (this.finished) return
     this.finished = true
     noteLevelPlayed(kind === 'lose')
     this.lastResult = kind
     noteResult(this.levelNumber, kind === 'win')
+    this.syncSession()
 
     gameplay().stop()
     this.audio.music.setIntensity(0)
@@ -1283,144 +940,122 @@ export class GameScene extends Phaser.Scene {
       emitJuice(this, { type: 'lose', x: this.layout.play.cx, y: this.layout.play.cy })
       this.audio.sfx.lose()
     } else {
-      // Zuma'daki bölüm bonusu: kafatası ile SON TOP arasında kalan mesafe.
-      // Zincir bittiğinde `distanceToEnd` yolun tamamını döndürür, o yüzden
-      // boşalmadan önceki son ölçüm kullanılıyor — yoksa bonus hep tavan olur.
-      const distanceBonus = Math.round(this.lastDistanceToEnd / this.cfg.spacing) * 25
-      this.score += distanceBonus
-      // Bonus BÖLÜM puanına da yazılıyor: profil `levelScore`'u topluyor,
-      // sadece koşu toplamına eklemek bonusu istatistiklerden düşürürdü.
-      this.levelScore += distanceBonus
-      this.hud.setScore(this.score)
-      this.hud.showBanner(`${t('levelBonus')} +${distanceBonus}`)
+      this.hud.showBanner(`${t('levelBonus')} +${bonus}`)
       emitJuice(this, { type: 'win', x: this.layout.play.cx, y: this.layout.play.cy })
       this.audio.sfx.win()
     }
+    this.syncHud()
 
-    // Bölüm kazanıldı: bir sonrakinin kilidi açılır. `recordGame` bunu zaten
-    // yapıyor ama kayıt ödüllü reklam teklifi yüzünden ERTELENEBİLİYOR;
-    // ilerleme, oyuncunun reklam düğmesine basıp basmamasına bağlı olmamalı.
+    if (this.mode.kind !== 'campaign') {
+      // Daily Tomb / duel: their own result panel, no campaign rewards.
+      this.recorded = true
+      const offer = kind === 'lose' && this.sim.canContinue && ads().rewardedAvailable()
+      if (offer) {
+        this.recorded = false
+        this.hud.showOverlay(kind, this.sim.levelScore, false, true, 0, 0)
+        return
+      }
+      this.extras?.finish(kind === 'win', this.ticket, () => this.leaveToMenu(), () => this.replayMode())
+      return
+    }
+
     if (kind === 'win') setLevelReached(this.levelNumber + 1)
-
-    // Rekor kontrolü KAYITTAN ÖNCE: recordGame en yüksek skoru günceller,
-    // sonra sorarsak sonuç her zaman "rekor değil" olurdu.
     const isRecord = this.score > getBestScore()
-
-    // Ödüllü "devam et" sunulacaksa kayıt ERTELENİR: yoksa aynı bölüm profile
-    // iki kez yazılırdı — bir kez burada, bir kez devamdan sonraki bitişte.
-    const offerContinue = kind === 'lose' && !this.continueUsed && ads().rewardedAvailable()
+    const offerContinue = kind === 'lose' && this.sim.canContinue && ads().rewardedAvailable()
     if (!offerContinue) this.recordRun(kind === 'win')
-
     if (isRecord && kind === 'win') this.audio.voice.say('New record', 1)
 
-    // Yıldız ve coin ancak KAYIT yapıldıysa biliniyor; ödüllü devam teklifi
-    // varken kayıt erteleniyor, o durumda panel ikisini de göstermez —
-    // oyuncu devam ederse bölüm zaten henüz bitmemiş demektir.
     const present = (): void => {
       this.hud.showOverlay(kind, this.score, isRecord, offerContinue, this.lastStars, this.lastCoinsEarned)
       if (kind === 'win') this.teaser.showWin(this.levelNumber, getLevelReached())
       else this.teaser.showNearMiss(this.currentNearMiss(), this.progressFraction())
+      if (kind === 'win') this.extras?.offerChallenge(this.ticket)
     }
-    // Chapter cleared: the guardian's story beat first, then the result.
     if (kind === 'win' && this.levelNumber === chapterLevels(chapterOf(this.levelNumber)).last) {
       this.time.delayedCall(900, () => showStory(this, this.layout, chapterOf(this.levelNumber), present))
     } else present()
   }
 
-  /** How far the level got (0..1) for the "almost!" bar on a loss. */
-  private progressFraction(): number {
-    if (this.boss) return 1 - this.boss.hp / this.boss.maxHp
-    const meter = Math.min(1, this.levelScore / this.spec.meterTarget)
-    if (meter < 1) return meter * 0.8
-    const total = Math.max(1, this.spec.balls)
-    return 0.8 + 0.2 * Math.max(0, 1 - this.chain.ballCount / total)
+  /** The session carries lives and score from the simulation to the next level. */
+  private syncSession(): void {
+    if (this.mode.kind !== 'campaign') return
+    this.lives = this.sim.lives
+    this.score = this.sim.score
+    this.nextExtraLifeAt = this.sim.nextLifeAt
   }
 
-  /** How close the player was, for the "so close" line (null when not close). */
+  private progressFraction(): number {
+    const sim = this.sim
+    if (sim.boss) return 1 - sim.boss.hp / sim.boss.maxHp
+    const meter = Math.min(1, sim.levelScore / this.spec.meterTarget)
+    if (meter < 1) return meter * 0.8
+    const total = Math.max(1, this.spec.balls)
+    return 0.8 + 0.2 * Math.max(0, 1 - sim.chain.ballCount / total)
+  }
+
   private currentNearMiss(): ReturnType<typeof nearMiss> {
-    return nearMiss(this.spec, {
-      ballsLeft: this.chain.ballCount,
-      levelScore: this.levelScore,
-      bossHp: this.boss?.hp,
-    })
+    const sim = this.sim
+    return nearMiss(this.spec, { ballsLeft: sim.chain.ballCount, levelScore: sim.levelScore, bossHp: sim.boss?.hp })
   }
 
   /**
-   * Bölüm istatistiklerini profile yazar — bölüm başına en fazla bir kez.
-   * Bonus EKLENDİKTEN sonra çağrılmalı, yoksa bölüm bonusu ne en yüksek
-   * skora ne de toplam puana yansır.
+   * Writes the level to the profile and sends the run to the server — at
+   * most once. The server REPLAYS the input log and pays from its own
+   * result; the local numbers are the same simulation, for instant feedback.
    */
   private recordRun(cleared: boolean): void {
     if (this.recorded) return
     this.recorded = true
+    const sim = this.sim
+    const s = sim.summary()
 
     interstitials.levelFinished()
-    // Yıldız, ilerleme kilidi ve cüzdan ödülü buradan yazılıyor: `recordGame`
-    // atış sayısına bakıp yıldızı hesaplıyor, `levelReached`'i ilerletiyor ve
-    // toplanan paralarla bölüm bitirme ödülünü cüzdana yazıyor. Bu yüzden
-    // para toplarken AYRICA `addCoins` çağırmıyoruz — iki kat ödeme olurdu.
     const result = recordGame({
-      levelScore: this.levelScore,
-      score: this.score,
+      levelScore: s.levelScore,
+      score: s.score,
       cleared,
       level: this.levelNumber,
-      shotsFired: this.shooter.shots,
-      ballsPopped: this.run.ballsPopped,
-      longestCombo: this.run.longestCombo,
-      longestStreak: this.run.longestStreak,
-      powerUpsUsed: this.run.powerUpsUsed,
-      coinsCollected: this.run.coinsCollected,
-      seconds: (this.time.now - this.run.startedAt) / 1000,
-      heroPowerId: this.heroPowers.rt.id,
-      heroPowers: this.heroPowers.uses,
+      shotsFired: s.shots,
+      ballsPopped: s.ballsPopped,
+      longestCombo: s.longestCombo,
+      longestStreak: s.longestStreak,
+      powerUpsUsed: s.powerUpsUsed,
+      coinsCollected: s.coinsCollected,
+      seconds: s.attemptTicks / TICK_HZ,
+      heroPowerId: sim.hero.id,
+      heroPowers: s.heroPowers,
     })
-
     this.lastStars = result.stars
     this.lastCoinsEarned = result.coinsEarned
-    net.finishRun({
-      cleared,
-      levelScore: this.levelScore,
-      shots: this.shooter.shots,
-      ballsPopped: this.run.ballsPopped,
-      longestCombo: this.run.longestCombo,
-      longestStreak: this.run.longestStreak,
-      powerUpsUsed: this.run.powerUpsUsed,
-      coinsCollected: this.run.coinsCollected,
-      gapShots: this.run.gapShots,
-      heroPowers: this.heroPowers.uses,
-      durationMs: this.time.now - this.run.startedAt,
-    })
+    this.sendRun()
 
-    // Daily missions: celebrate any that this level completed.
     const completed = recordMissionRun({
-      ballsPopped: this.run.ballsPopped,
-      longestCombo: this.run.longestCombo,
+      ballsPopped: s.ballsPopped,
+      longestCombo: s.longestCombo,
       cleared,
       stars: result.stars,
-      coinsCollected: this.run.coinsCollected,
-      powerUpsUsed: this.run.powerUpsUsed,
-      gapShots: this.run.gapShots,
-      longestStreak: this.run.longestStreak,
+      coinsCollected: s.coinsCollected,
+      powerUpsUsed: s.powerUpsUsed,
+      gapShots: s.gapShots,
+      longestStreak: s.longestStreak,
     })
-    if (completed.length > 0) {
-      this.time.delayedCall(900, () => this.hud.showBanner(`${t('missionDone')} ✓`))
-    }
+    if (completed.length > 0) this.time.delayedCall(900, () => this.hud.showBanner(`${t('missionDone')} ✓`))
     const unlocked = checkAchievements()
     if (unlocked.length > 0) {
       const coins = unlocked.reduce((sum, a) => sum + a.reward, 0)
-      this.time.delayedCall(completed.length > 0 ? 2400 : 900, () =>
-        this.hud.showBanner(`🏆 ${t('achievementUnlocked')} +${coins}`),
-      )
+      this.time.delayedCall(completed.length > 0 ? 2400 : 900, () => this.hud.showBanner(`🏆 ${t('achievementUnlocked')} +${coins}`))
     }
   }
 
-  /**
-   * Oyun sonu ekranındaki "TEKRAR OYNA".
-   *
-   * Geçiş reklamı SADECE burada ve sadece bölüm kazanıldıysa çıkabilir:
-   * oyuncunun keyfi yerinde, zaten bir geçiş bekliyor ve oyun durmuş durumda.
-   * Kaybettikten sonra reklam göstermek oyunu kapattıran şeydir.
-   */
+  /** Server mode: the log goes to the server, which replays it. */
+  private sendRun(): Promise<net.FinishResult | null> {
+    if (!this.ticket || !this.rec) return Promise.resolve(null)
+    const ticket = this.ticket
+    this.ticket = null
+    return net.finishRun(ticket, this.rec)
+  }
+
+  /** "TEKRAR OYNA" on the level-end panel. */
   private async playAgain(): Promise<void> {
     if (this.finished) this.recordRun(this.lastResult === 'win')
 
@@ -1431,14 +1066,7 @@ export class GameScene extends Phaser.Scene {
       this.audio.duck(false)
     }
 
-    // Kazandıysa bir SONRAKİ bölüm (puan ve canlar korunur).
-    //
-    // Kaybettiyse AYNI bölüm baştan: puan ve canlar sıfırlanır ama bölüm
-    // korunur. Eskiden 1. bölüme düşülüyordu — 9. bölümde kaybedip başa
-    // dönmek oyunu bıraktıran şeydi. `fresh: true` puanı/canı sıfırlar,
-    // `level` de bölümü yerinde tutar.
     if (this.lastResult === 'win' && isLastLevel(this.levelNumber)) {
-      // All levels done: there is no next level, back to the menu.
       this.audio.voice.stop()
       this.scene.start('levels')
     } else if (this.lastResult === 'win') {
@@ -1448,16 +1076,15 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /**
-   * Duraklat. Portal SDK'sına da bildiriliyor: oynanışın kesildiği her an
-   * `gameplayStop` gitmeli, yoksa portal oyun süresini yanlış ölçer.
-   */
-  private openPause(): void {
-    // A mechanic card holds the game still; the pause panel waits for it.
-    if (this.finished || this.pause.isOpen || this.paused) return
+  /** Daily Tomb / duel: play the same mode again (practice). */
+  private replayMode(): void {
+    this.scene.restart({ fresh: true, level: this.levelNumber, mode: RunExtras.again(this.mode) })
+  }
 
+  private openPause(): void {
+    if (this.finished || !this.boardReady || this.pause.isOpen || this.paused) return
     this.paused = true
-    this.pausedAt = this.time.now
+    this.pausedAt = performance.now()
     gameplay().stop()
     this.audio.voice.stop()
     this.audio.music.setIntensity(0)
@@ -1466,48 +1093,26 @@ export class GameScene extends Phaser.Scene {
 
   private closePause(): void {
     if (!this.pause.isOpen) return
-
     this.pause.hide()
     this.paused = false
-
-    // Sahne saati duraklamada da akıyor (update() sadece erken dönüyor).
-    // Zamanlayıcıları geçen süre kadar ileri itmezsek panelden çıkar çıkmaz
-    // güç ve para aynı karede beliriyor, nişan gücü de duraklamada eriyordu.
-    const stalled = this.time.now - this.pausedAt
-    if (stalled > 0) {
-      this.nextPowerAt += stalled
-      this.nextCoinAt += stalled
-      this.run.startedAt += stalled
-      this.shooter.deferTimers(stalled)
-    }
-
-    // `gameplayStart` burada değil ilk atışta gidiyor; oyuncu paneli kapatıp
-    // düşünmeye devam edebilir.
-
-    // Panel açıkken ertelenen yön değişimi artık güvenli.
+    this.rec?.notePause(performance.now() - this.pausedAt)
     if (this.pendingResize) this.rebuildForResize()
   }
 
   private leaveToMenu(): void {
-    // ☰ düğmesi oyun sırasında da var; yarım kalmış bölüm profile yazılmaz.
-    if (this.finished) this.recordRun(this.lastResult === 'win')
+    if (this.finished && this.mode.kind === 'campaign') this.recordRun(this.lastResult === 'win')
+    else if (this.finished && !this.recorded) {
+      this.recorded = true
+      this.extras?.finish(this.lastResult === 'win', this.ticket, () => undefined, () => undefined, true)
+    }
     this.audio.voice.stop()
-    this.scene.start('menu')
+    this.scene.start(this.mode.kind === 'daily' ? 'daily' : 'menu')
   }
 
-  /**
-   * Ödüllü reklam → bölüme devam. Tamamen isteğe bağlı: oyuncu düğmeye
-   * basmazsa hiç reklam görmez. Reklam yarıda kesilirse hiçbir şey değişmez,
-   * oyun sonu ekranı olduğu gibi kalır.
-   */
+  /** Rewarded continue: the simulation revives the run (logged input). */
   private async watchAdAndContinue(): Promise<void> {
-    // Hak `await`'ten ÖNCE yakılıyordu: reklam gelmezse (envanter boş, ağ
-    // hatası) oyuncu hakkını hiç kullanmadan kaybediyor, düğme de ölü
-    // kalıyordu. Çift dokunuşu AYRI bir bayrak engelliyor; hak yalnızca
-    // reklam gerçekten izlendiğinde yanıyor.
-    if (this.continueUsed || this.continueRequested) return
+    if (!this.rec || !this.sim.canContinue || this.continueRequested) return
     this.continueRequested = true
-
     this.audio.duck(true)
     let watched = false
     try {
@@ -1516,22 +1121,22 @@ export class GameScene extends Phaser.Scene {
       this.audio.duck(false)
       this.continueRequested = false
     }
-
-    if (!watched) return
-    this.continueUsed = true
-    this.reviveRun()
+    if (!watched || !this.rec.apply({ t: 'continue' })) return
+    this.sim.drainEvents()
+    this.hud.hideOverlay()
+    this.teaser.hide()
+    this.hud.showBanner(t('extraLife'))
+    this.dangerActive = false
+    this.finished = false
+    this.lastResult = null
+    gameplay().start()
+    this.syncHud()
+    if (this.pendingResize) this.rebuildForResize()
   }
 
-  /**
-   * Bölüm sonu: reklam izleyip bu turda kazanılan coin'i ikiye katlama.
-   *
-   * `continueUsed` gibi burada da hak reklam GERÇEKTEN izlenince yanıyor;
-   * reklam gelmezse HUD düğmeyi geri açıyor ve oyuncu hiçbir şey kaybetmiyor.
-   */
   private async watchAdAndDoubleCoins(): Promise<void> {
     if (this.doubleRequested || this.coinsDoubled || this.lastCoinsEarned <= 0) return
     this.doubleRequested = true
-
     this.audio.duck(true)
     let watched = false
     try {
@@ -1540,26 +1145,21 @@ export class GameScene extends Phaser.Scene {
       this.audio.duck(false)
       this.doubleRequested = false
     }
-
     if (!watched) {
       this.hud.resolveDoubleCoins(null)
       return
     }
-
     this.coinsDoubled = true
     const total = this.lastCoinsEarned * BALANCE.economy.rewardedMultiplier
-    // Ödül FARK kadar yazılıyor: kazanç zaten `recordGame` içinde cüzdana
-    // girdi, toplamı bir kez daha eklemek üç kat ödeme olurdu.
     addCoins(total - this.lastCoinsEarned)
     net.doubleLastRun()
     this.hud.resolveDoubleCoins(total)
   }
 
-  /** Bölüm başı: reklam izleyip zincire bir bomba iliştirme. İsteğe bağlı. */
+  /** Bölüm başı: reklam izleyip zincire bir bomba iliştirme (logged input). */
   private async watchAdForBomb(): Promise<void> {
-    if (this.adBombRequested || this.finished) return
+    if (this.adBombRequested || this.finished || !this.rec || !this.sim.params.adBomb) return
     this.adBombRequested = true
-
     this.audio.duck(true)
     let watched = false
     try {
@@ -1567,104 +1167,100 @@ export class GameScene extends Phaser.Scene {
     } finally {
       this.audio.duck(false)
     }
-
-    // İzlenmediyse hak yanmasın: teklif kendiliğinden kapanana kadar durur.
     if (!watched) {
       this.adBombRequested = false
       return
     }
-
     this.hud.hideBoosterOffer()
-    if (this.chain.attachPower('bomb')) this.hud.showBanner(t('powerBomb'))
+    if (this.sim.canAct) {
+      this.rec.apply({ t: 'adBomb' })
+      this.handleEvents(this.sim.drainEvents())
+    }
   }
 
-  /** Reklam izlendi: zincir geri itilir, bir can verilir, bölüm devam eder. */
-  private reviveRun(): void {
-    this.chain.revive(
-      this.cfg.spacing * BALANCE.ads.continuePullbackBalls,
-      BALANCE.ads.continuePauseSeconds,
-    )
+  // ------------------------------------------------------------ input
 
-    this.lives = Math.max(this.lives, 1)
-    this.hud.setLives(this.lives)
-    this.hud.hideOverlay()
-    this.teaser.hide()
-    // A continue on a timed or shot-limited level also gives a little room,
-    // otherwise the level would be lost again the next frame.
-    this.continueBonus = 1
-    this.outOfShotsAt = 0
-    this.hud.showBanner(t('extraLife'))
-
-    this.dangerActive = false
-    this.finished = false
-    gameplay().start()
-
-    // Oyun sonu ekranı açıkken ertelenen yön değişimi şimdi güvenli.
-    if (this.pendingResize) this.rebuildForResize()
-  }
-
-  /**
-   * Top takasının TEK kapısı: kurbağaya dokunma, sağ tık, SPACE ve HUD'daki
-   * takas düğmesi hep buraya bağlanıyor. Durum kontrolü tek yerde olmalı,
-   * yoksa duraklatmadayken takas yapan bir yol her zaman açık kalıyor.
-   */
   private swapBall(): void {
-    if (this.finished || this.pause.isOpen) return
-    this.shooter.swap()
-    this.audio.sfx.swap()
+    if (!this.rec || this.finished || this.paused || !this.sim.canAct) return
+    this.rec.apply({ t: 'swap' })
+    this.handleEvents(this.sim.drainEvents())
+  }
+
+  /** Bank shot aim line in simulation space, mapped to the screen. */
+  private bankSight(): Vec2[] {
+    const sim = this.sim
+    const { ax, ay } = this.lastAim
+    const len = Math.sqrt(ax * ax + ay * ay) || 1
+    const dir = { x: ax / len, y: ay / len }
+    const from = { x: sim.frog.x + dir.x * sim.mouthOffset, y: sim.frog.y + dir.y * sim.mouthOffset }
+    const b = sim.bounds
+    return bankPath(from, dir, b, TUNING.bankBounces, (b.x1 - b.x0 + b.y1 - b.y0) * 1.6).map((q) => this.scr(q))
+  }
+
+  /** Integer aim vector (1/8 simulation px) from the frog to a screen point. */
+  private aimVector(px: number, py: number): { ax: number; ay: number } {
+    const p = toSim(this.xf, px, py)
+    const sim = this.sim
+    let ax = Math.round((p.x - sim.frog.x) * AIM_UNIT)
+    let ay = Math.round((p.y - sim.frog.y) * AIM_UNIT)
+    const big = Math.max(Math.abs(ax), Math.abs(ay))
+    if (big > AIM_MAX) {
+      ax = Math.round((ax * AIM_MAX) / big)
+      ay = Math.round((ay * AIM_MAX) / big)
+    }
+    return { ax, ay }
+  }
+
+  /** The POWER input, logged with the current aim. Only sent when the badge is ready. */
+  private castHero(): boolean {
+    if (!this.rec || this.finished || this.paused || this.pause.isOpen) return false
+    const sim = this.sim
+    if (!sim.canAct || !canCast(sim.hero)) return false
+    this.rec.apply({ t: 'power', ...this.lastAim })
+    this.handleEvents(sim.drainEvents())
+    return true
   }
 
   private bindInput(): void {
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (this.finished) return
+      if (this.finished || !this.boardReady) return
       // Over the power badge the hero keeps its aim: the cast goes where it was pointing.
-      if (this.heroPowers.hitsBadge(p.worldX, p.worldY)) return
-      this.aimPoint = { x: p.worldX, y: p.worldY }
-      // Takas alanının üstünde nişan alma: kurbağanın merkezine nişan almak
-      // açıyı sıçratıyor, dokunarak takas edende bu gözle görülür.
+      if (this.heroView?.hitsBadge(p.worldX, p.worldY)) return
       if (this.shooter.hitsSwapZone(p.worldX, p.worldY)) return
       this.shooter.aimAt(p.worldX, p.worldY)
+      const v = this.aimVector(p.worldX, p.worldY)
+      if (v.ax !== 0 || v.ay !== 0) this.lastAim = v
+      this.rec?.noteAim(v.ax, v.ay)
     })
 
-    this.input.on(
-      'pointerdown',
-      (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
-        this.audio.unlock()
-        if (this.finished || this.pause.isOpen) return
-
-        // Tıklanabilir bir nesnenin (ses/☰ düğmeleri, HUD'daki takas düğmesi,
-        // kurbağa) üzerine basıldıysa atış yok. Eskiden burada elle yazılmış
-        // 150x70'lik bir koordinat kutusu vardı: düğmelerden büyüktü, ölü
-        // tıklama alanı bırakıyordu ve yeni bir düğme eklendiğinde sessizce
-        // yanlış oluyordu. Phaser zaten hangi nesnenin altında olduğumuzu
-        // biliyor — kutuyu tahmin etmek yerine ona soruyoruz.
-        if (over.length > 0) return
-
-        if (p.rightButtonDown()) {
-          this.swapBall()
-          return
-        }
-        // Portal SDK'sı oynanışın ilk girdide başladığını görmeli.
-        // Oturum nesnesi tekrarları yutuyor, her atışta çağırmak zararsız.
-        gameplay().start()
-
-        this.aimPoint = { x: p.worldX, y: p.worldY }
-        this.shooter.aimAt(p.worldX, p.worldY)
-        // Shot-limited level: the frog stays silent at the limit.
-        if (shotsLeft(this.spec, this.shooter.shots - this.continueBonus * RULES.continueShots) <= 0) return
-        this.shooter.fire()
-        this.onTutorialShot?.()
-        this.audio.sfx.shoot()
-        // Oyuncu oynamaya başladı: bölüm başı reklam teklifi ekrandan çekilir.
-        this.hud.hideBoosterOffer()
-      },
-    )
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
+      this.audio.unlock()
+      if (this.finished || !this.boardReady || this.pause.isOpen || !this.rec) return
+      if (over.length > 0) return
+      if (p.rightButtonDown()) {
+        this.swapBall()
+        return
+      }
+      gameplay().start()
+      this.shooter.aimAt(p.worldX, p.worldY)
+      const sim = this.sim
+      // Only inputs the rules accept are sent: an honest log has no illegal input.
+      if (this.paused || !sim.canFire) return
+      const v = this.aimVector(p.worldX, p.worldY)
+      if (v.ax === 0 && v.ay === 0) return
+      this.lastAim = v
+      this.rec.noteAim(v.ax, v.ay)
+      this.rec.apply({ t: 'fire', ...v })
+      this.handleEvents(sim.drainEvents())
+      this.onTutorialShot?.()
+      this.hud.hideBoosterOffer()
+    })
 
     this.input.mouse?.disableContextMenu()
     this.input.keyboard?.on('keydown-SPACE', () => this.swapBall())
     // Hero power: E (or Q) casts where the hero is aiming.
-    this.input.keyboard?.on('keydown-E', () => this.heroPowers.cast())
-    this.input.keyboard?.on('keydown-Q', () => this.heroPowers.cast())
+    this.input.keyboard?.on('keydown-E', () => this.heroView?.tap())
+    this.input.keyboard?.on('keydown-Q', () => this.heroView?.tap())
     this.input.keyboard?.on('keydown-ESC', () => {
       if (this.finished) return
       if (this.pause.isOpen) this.closePause()
@@ -1672,96 +1268,71 @@ export class GameScene extends Phaser.Scene {
     })
   }
 
+  // ------------------------------------------------------------ frame
+
   override update(_time: number, delta: number): void {
-    // Sekme arka plana alınıp geri gelince delta patlar; zinciri ışınlamasın.
-    const dt = Math.min(delta / 1000, 0.05)
-
-    if (this.finished || this.paused) {
-      this.renderChains()
-      return
-    }
-
-    this.heroPowers.update(dt)
-    this.chain.update(dt)
-    this.chain.markCleared()
-    if (this.finished) {
-      this.renderChains()
-      return
-    }
-
-    // Level rules: the clock, the shot limit and the guardian.
-    const elapsed = this.elapsed()
-    const secondsLeft = timeLeft(this.spec, elapsed - this.continueBonus * RULES.continueSeconds)
-    const shotsRemaining = shotsLeft(this.spec, this.shooter.shots - this.continueBonus * RULES.continueShots)
-    this.goalHud.update(this.shooter.shots, shotsRemaining, secondsLeft)
-    if (secondsLeft <= 0) {
-      this.hud.showBanner(tv('timesUp'))
-      this.loseLife()
-      return
-    }
-    if (shotsRemaining <= 0 && this.chain.ballCount > 0) {
-      // The last shot may still be flying or start a chain reaction.
-      if (this.outOfShotsAt === 0) {
-        this.outOfShotsAt = this.time.now
-        this.hud.showBanner(tv('outOfShots'))
-      } else if (this.time.now - this.outOfShotsAt > 2200 && !this.chain.isRecoiling) {
-        this.loseLife()
-        return
+    if (!this.rec || !this.boardReady) return
+    const sim = this.sim
+    const running = !this.finished && !this.paused && (sim.phase === 'play' || sim.phase === 'between')
+    if (running) {
+      this.acc += Math.min(delta, MAX_FRAME_MS)
+      let steps = 0
+      while (this.acc >= TICK_MS && steps < MAX_STEPS_PER_FRAME) {
+        this.rec.step()
+        this.acc -= TICK_MS
+        steps++
+        this.handleEvents(sim.drainEvents())
+        if (!this.boardReady || this.finished || (sim.phase !== 'play' && sim.phase !== 'between')) break
       }
+      // Too slow to keep up: drop the backlog (honest slow motion).
+      if (steps === MAX_STEPS_PER_FRAME) this.acc = Math.min(this.acc, TICK_MS)
+      if (!this.boardReady) return
     }
-    if (this.boss) {
-      const attack = this.boss.update(this.chain.clock)
-      if (attack) this.bossAttack(attack)
-    }
+    const alpha = running && sim.phase === 'play' ? Math.min(1, this.acc / TICK_MS) : 1
+    this.render(alpha, delta / 1000)
+  }
 
-    this.shooter.update(
-      dt,
-      this.layout.w,
-      this.layout.h,
-      (x, y, color, ballId, gaps) => {
-        this.views[0].popAt(x, y, color)
-        this.fx.impactSparks(x, y, color)
-        emitJuice(this, { type: 'hit', x, y, color, fromX: this.layout.shooter.x, fromY: this.layout.shooter.y })
-        const ids = this.chain.neighborIds(ballId, 3)
-        for (const v of this.views) v.ripple(ids)
-        this.audio.sfx.impact()
-
-        // Boşluktan geçerek vurmak Zuma'nın en tatmin edici bonusu.
-        if (gaps > 0) {
-          this.run.gapShots++
-          const bonus = BALANCE.gapBonus * gaps
-          this.addScore(bonus)
-          this.fx.popup(x, y - this.cfg.spacing, `${t('gapShot')} +${bonus}`, 0x7ad6ff, 26 * this.layout.ui)
-          this.audio.sfx.stinger(2)
-        }
-      },
-      (x, y, r) => this.collectCoin(x, y, r),
+  private render(alpha: number, dt: number): void {
+    const sim = this.sim
+    for (const v of this.views) v.render(alpha)
+    for (const v of this.lockViews) v.render(alpha)
+    this.shooter.setAccuracy(sim.hasAccuracy)
+    this.shooter.bankSight = bankActive(sim.hero, sim.tick) ? this.bankSight() : null
+    this.shooter.update(Math.min(dt, 0.05))
+    this.shooter.renderProjectiles(
+      sim.projectiles.map((p) => ({
+        id: p.id,
+        color: p.color,
+        at: this.scr({ x: p.px + (p.x - p.px) * alpha, y: p.py + (p.y - p.py) * alpha }),
+        mod: p.mod,
+        target: () => {
+          if (!p.lock) return null
+          const to = targetPoint(sim.powerBoard(), p.lock.track, p.lock.id)
+          return to ? this.scr(to) : null
+        },
+      })),
     )
-
-    // Güç topu ve para üretimi.
-    if (this.time.now >= this.nextPowerAt) {
-      const power = POWER_UPS[Math.floor(this.rng() * POWER_UPS.length)]
-      if (this.chain.attachPower(power)) {
-        this.nextPowerAt = this.time.now + POWER_CONFIG.spawnInterval * 1000
-      } else {
-        this.nextPowerAt = this.time.now + 1500
-      }
-    }
-    if (this.time.now >= this.nextCoinAt) {
-      this.spawnCoin()
-      this.nextCoinAt = this.time.now + 9000 + Math.floor(this.rng() * 6000)
-    }
-
-    this.renderChains()
-
-    if (this.chain.ballCount > 0) this.lastDistanceToEnd = this.chain.distanceToEnd
-
-    const progress = this.chain.progress
+    this.heroView?.update()
+    this.syncHud()
+    this.extras?.update()
+    if (this.finished || sim.phase !== 'play') return
+    this.goalHud.update(sim.shots, sim.shotsRemaining, sim.secondsLeft)
+    const progress = sim.chain.progress
     this.hud.setDanger(progress)
-    this.hud.setBallsLeft(this.chain.ballCount)
-
     this.audio.music.setIntensity(Math.max(0, (progress - 0.35) / 0.65))
     this.updateDangerCue(progress)
+  }
+
+  /** Pushes changed numbers to the HUD (it animates every change). */
+  private syncHud(): void {
+    const sim = this.sim
+    const v = { score: sim.score, meter: sim.meter, lives: sim.lives, balls: sim.chain.ballCount }
+    if (v.score !== this.shown.score) this.hud.setScore(v.score)
+    if (v.meter !== this.shown.meter) this.hud.setMeter(v.meter)
+    if (v.lives !== this.shown.lives) this.hud.setLives(v.lives)
+    if (v.balls !== this.shown.balls) this.hud.setBallsLeft(v.balls)
+    if (this.shown.score < 0) this.hud.setDanger(sim.chain.progress)
+    this.shown = v
   }
 
   /** Tehlike bölgesinde ritmik alçak uyarı sesi. */
@@ -1769,7 +1340,6 @@ export class GameScene extends Phaser.Scene {
     const danger = progress > 0.78
     if (danger && !this.dangerActive) this.audio.sfx.danger()
     this.dangerActive = danger
-
     if (!danger) return
     const now = this.time.now
     if (now - this.lastDangerBeep > 1400) {
@@ -1778,21 +1348,14 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private renderChains(): void {
-    for (const v of this.views) v.render()
-    for (const v of this.lockViews) v.render()
+  /** Oyulmuş taş kanalı tek bir dokuya çizip yerleştirir. */
+  private drawTrack(points: Vec2[], spacing: number): void {
+    const key = drawTrackTexture(this, points, spacing, this.layout.w, this.layout.h, this.theme)
+    this.add.image(0, 0, key).setOrigin(0).setDepth(4)
   }
 
-  /** Oyulmuş taş kanalı tek bir dokuya çizip yerleştirir. */
-  private drawTrack(points: Vec2[]): void {
-    const key = drawTrackTexture(
-      this,
-      points,
-      this.cfg.spacing,
-      this.layout.w,
-      this.layout.h,
-      this.theme,
-    )
-    this.add.image(0, 0, key).setOrigin(0).setDepth(4)
+  /** Test/bot hook: the live run (read-only use). */
+  get debugRun(): { rec: Recorder | null; xf: ViewXf | null } {
+    return { rec: this.rec, xf: this.boardReady ? this.xf : null }
   }
 }

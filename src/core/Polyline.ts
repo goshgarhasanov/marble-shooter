@@ -22,7 +22,7 @@ export class Polyline implements PathGeometry {
     for (let i = 1; i < this.pts.length; i++) {
       const dx = this.pts[i].x - this.pts[i - 1].x
       const dy = this.pts[i].y - this.pts[i - 1].y
-      this.cum[i] = this.cum[i - 1] + Math.hypot(dx, dy)
+      this.cum[i] = this.cum[i - 1] + Math.sqrt(dx * dx + dy * dy)
     }
     this.length = this.cum[this.cum.length - 1]
   }
@@ -72,7 +72,7 @@ export class Polyline implements PathGeometry {
     const { lo, hi } = this.locate(d)
     const dx = this.pts[hi].x - this.pts[lo].x
     const dy = this.pts[hi].y - this.pts[lo].y
-    const len = Math.hypot(dx, dy) || 1
+    const len = Math.sqrt(dx * dx + dy * dy) || 1
     return { x: dx / len, y: dy / len }
   }
 }

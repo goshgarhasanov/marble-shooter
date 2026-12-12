@@ -1,5 +1,6 @@
 import type Phaser from 'phaser'
-import type { Chain } from '../core'
+import type { Chain, PathGeometry } from '../core'
+import { forEachShown } from './ChainView'
 import { chameleonRing, goldenRing, lockOverlay } from './mechanicArt'
 
 /**
@@ -14,6 +15,9 @@ export class LockView {
     private readonly scene: Phaser.Scene,
     private readonly chain: Chain,
     private readonly spacing: number,
+    /** The track on screen and screen pixels per simulation pixel. */
+    private readonly path: PathGeometry,
+    private readonly k = 1,
   ) {
     lockOverlay(scene, 'ice')
     lockOverlay(scene, 'stone')
@@ -22,11 +26,12 @@ export class LockView {
     goldenRing(scene)
   }
 
-  render(): void {
+  render(alpha = 1): void {
     let used = 0
     const spin = this.scene.time.now / 600
-    this.chain.forEachBall((ball, pos) => {
+    forEachShown(this.chain, alpha, (ball, d) => {
       if (!ball.lock && !ball.chameleon && !ball.golden) return
+      const pos = this.path.pointAt(d * this.k)
       const img = this.obtain(used++)
       if (ball.lock) {
         const key = ball.lock >= 2 ? 'lock_stone_96' : ball.lock === 1 && ball.wasStone ? 'lock_cracked_96' : 'lock_ice_96'

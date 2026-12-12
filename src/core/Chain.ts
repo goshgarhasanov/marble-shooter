@@ -31,6 +31,8 @@ export interface Ball {
   chameleon?: boolean
   /** Rare golden marble: popping it strikes every marble of its colour. */
   golden?: boolean
+  /** Render only: `d` one simulation tick ago (interpolation). Never read by the rules. */
+  pd?: number
 }
 
 /** Per-level rules the chain itself runs. All optional. */
@@ -435,7 +437,8 @@ export class Chain implements ShotTarget {
    * doğrusal tarama yeterli ve fizik motorundan çok daha ucuz/deterministik.
    */
   hitTest(p: Vec2, radius: number, skip?: (b: Ball) => boolean): HitResult | null {
-    const limit = (radius + this.cfg.ballRadius) ** 2
+    const reach = radius + this.cfg.ballRadius
+    const limit = reach * reach
     let best: HitResult | null = null
     let bestDist = Number.POSITIVE_INFINITY
 
@@ -491,7 +494,9 @@ export class Chain implements ShotTarget {
       for (const ball of seg.balls) {
         if (ball.d < 0) continue
         const pos = this.path.pointAt(ball.d)
-        const dist = Math.hypot(p.x - pos.x, p.y - pos.y)
+        const dx = p.x - pos.x
+        const dy = p.y - pos.y
+        const dist = Math.sqrt(dx * dx + dy * dy)
         if (dist < best) best = dist
       }
     }

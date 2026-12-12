@@ -44,6 +44,9 @@ export interface Layout {
     inner: number
     squash: number
     turns: number
+    /** Half the free play area (the canonical board is fitted into it). */
+    halfW: number
+    halfH: number
   }
   shooter: { x: number; y: number }
 }
@@ -132,7 +135,7 @@ export function computeLayout(w: number, h: number): Layout {
     safeBottom: safe.bottom,
     safeLeft: safe.left,
     safeRight: safe.right,
-    play: { cx, cy, outer, inner, squash, turns: 2.45 },
+    play: { cx, cy, outer, inner, squash, turns: 2.45, halfW: availW / 2, halfH: availH / 2 },
     shooter: { x: cx, y: cy - outer * 0.2 },
   }
 }

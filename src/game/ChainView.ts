@@ -1,9 +1,23 @@
 import Phaser from 'phaser'
-import { BALANCE, type Chain, type PathGeometry } from '../core'
+import { BALANCE, type Ball, type Chain, type PathGeometry } from '../core'
 import { TEX } from './textures'
 import { createMarble3D, createSymbol, MARBLE3D, ROLL_FRAMES } from './marble3d'
 import { createRollGlint, ROLL_GLINT } from './marbles/rollGlint'
 import { equippedMarbleStyle, marbleColorOf, marbleSymbolOf } from './theme'
+
+/**
+ * Every visible marble with its interpolated track distance (simulation
+ * units): between the previous tick's `pd` and the current `d`.
+ */
+export function forEachShown(chain: Chain, alpha: number, fn: (ball: Ball, d: number) => void): void {
+  for (const seg of chain.segments) {
+    for (const ball of seg.balls) {
+      if (ball.d < 0) continue
+      const from = ball.pd ?? ball.d
+      fn(ball, from + (ball.d - from) * alpha)
+    }
+  }
+}
 
 /** Bir topun geçici büyüme animasyonu (araya girme dalgası). */
 interface Pulse {
@@ -41,8 +55,10 @@ export class ChainView {
     private readonly scene: Phaser.Scene,
     private readonly chain: Chain,
     private readonly spacing: number,
-    /** The track geometry: the roll direction is its tangent. */
+    /** The track geometry ON SCREEN: the roll direction is its tangent. */
     private readonly path: PathGeometry,
+    /** Screen pixels per simulation pixel (the chain's `d` is in simulation units). */
+    private readonly k = 1,
   ) {
     const style = equippedMarbleStyle()
     this.rolling = !style || style === 'classic'
@@ -95,11 +111,17 @@ export class ChainView {
     })
   }
 
-  render(): void {
+  /**
+   * @param alpha How far the display is between the last two simulation
+   *   ticks (0..1): marbles are drawn between their previous and current
+   *   position, so motion stays smooth on 120/144 Hz screens.
+   */
+  render(alpha = 1): void {
     this.used = 0
     const now = this.scene.time.now
 
-    this.chain.forEachBall((ball, pos) => {
+    forEachShown(this.chain, alpha, (ball, d) => {
+      const pos = this.path.pointAt(d * this.k)
       const i = this.used++
       this.obtain(i)
 
@@ -153,9 +175,9 @@ export class ChainView {
         this.shadows[i].setPosition(pos.x, pos.y).setDisplaySize(size * 2, size * 2).setVisible(true)
         // Roll: frame from the distance travelled, sprite turned to the
         // direction of travel. Backwards motion rolls backwards for free.
-        const turns = ball.d / (Math.PI * 2 * this.radius)
+        const turns = (d * this.k) / (Math.PI * 2 * this.radius)
         const frame = ((Math.floor(turns * ROLL_FRAMES) % ROLL_FRAMES) + ROLL_FRAMES) % ROLL_FRAMES
-        const tan = this.path.tangentAt(ball.d)
+        const tan = this.path.tangentAt(d * this.k)
         marble
           .setFrame(frame)
           .setTint(marbleColorOf(ball.color))
@@ -175,9 +197,9 @@ export class ChainView {
           .setDisplaySize(size * 1.5, size * 1.5)
           .setVisible(true)
         marble.setTexture(TEX.marble(ball.color)).setPosition(pos.x, pos.y).setDisplaySize(size, size).setVisible(true)
-        const turns = ball.d / (Math.PI * 2 * this.radius)
+        const turns = (d * this.k) / (Math.PI * 2 * this.radius)
         const frame = ((Math.floor(turns * ROLL_FRAMES) % ROLL_FRAMES) + ROLL_FRAMES) % ROLL_FRAMES
-        const tan = this.path.tangentAt(ball.d)
+        const tan = this.path.tangentAt(d * this.k)
         this.shades[i]
           .setFrame(frame)
           .setRotation(Math.atan2(tan.y, tan.x))

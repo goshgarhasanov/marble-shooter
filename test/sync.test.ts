@@ -20,6 +20,7 @@ import * as net from '../src/net/server'
 import * as profile from '../src/profile'
 import * as missions from '../src/missions'
 import * as achievements from '../src/achievements'
+import { HUMAN, playLevel as playSim } from '../scripts/simBot'
 
 const ORIGIN = 'https://marble.test'
 let pg: PGlite
@@ -120,22 +121,23 @@ function expectLocalEquals(s: net.ServerProfile): void {
 
 /** Plays a level through the client API with a plausible honest result. */
 async function playLevel(level: number): Promise<void> {
-  net.startRun(level, [])
-  await net.idle()
+  const ticket = await net.openRun({
+    level,
+    boosters: [],
+    mode: { kind: 'campaign' },
+    squash32: 43,
+    lives: 3,
+    scoreBefore: 0,
+    nextLifeAt: 12000,
+    assistFails: 0,
+    winStreak: 0,
+  })
+  assert.ok(ticket, 'the server issues a ticket')
   // The server measures the run; move its clock forward by back-dating the start.
   await pg.query("UPDATE runs SET started_at = started_at - interval '70 seconds' WHERE status = 'open'")
-  net.finishRun({
-    cleared: true,
-    levelScore: 5000,
-    shots: 27,
-    ballsPopped: 54,
-    longestCombo: 5,
-    longestStreak: 3,
-    powerUpsUsed: 1,
-    coinsCollected: 0,
-    gapShots: 2,
-    durationMs: 1000,
-  })
+  const { rec, result } = playSim(ticket.params, HUMAN, level)
+  assert.equal(result, 'win')
+  await net.finishRun(ticket, rec)
   await net.idle()
 }
 
