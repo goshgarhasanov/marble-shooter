@@ -619,6 +619,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     onResize(this, (next) => this.refit(next))
+    // A rotation while the ticket was awaited (no listener yet) would
+    // otherwise leave the board fitted to the old screen until the next one.
+    this.time.delayedCall(0, () => this.refit(layoutOf(this)))
   }
 
   private resumePausedAfterResize = false
