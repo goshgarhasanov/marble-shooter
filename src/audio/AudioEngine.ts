@@ -60,14 +60,19 @@ export class AudioEngine {
   /** Between the music bus and the master: dipped under big SFX. */
   private readonly musicDuck: GainNode
 
-  /** `ctx` is injectable so the whole mix can be rendered offline in tests. */
-  constructor(ctx?: BaseAudioContext) {
+  /**
+   * `ctx` is injectable so the whole mix can be rendered offline in tests.
+   * `destination`: where the mastered mix goes instead of the speakers (a
+   * clip recording's MediaStreamDestination); such an engine ignores the
+   * player's mute, nobody hears it live.
+   */
+  constructor(ctx?: BaseAudioContext, destination?: AudioNode) {
     this.ctx = (ctx ?? new AudioContext()) as AudioContext
 
     this.master = this.ctx.createGain()
     // Mastering: rumble filter, air, glue compression and a limiter, so
     // stacked combo voices never clip (src/audio/master.ts).
-    this.master.connect(buildMasterChain(this.ctx, this.ctx.destination))
+    this.master.connect(buildMasterChain(this.ctx, destination ?? this.ctx.destination))
 
     this.musicDuck = this.ctx.createGain()
     this.musicDuck.connect(this.master)
@@ -92,7 +97,7 @@ export class AudioEngine {
 
     this.noiseBuffer = this.buildNoise()
 
-    this.muted = readMuted()
+    this.muted = destination ? false : readMuted()
     this.master.gain.value = this.muted ? 0 : MASTER_LEVEL
   }
 

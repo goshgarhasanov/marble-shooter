@@ -12,6 +12,7 @@ import { MenuScene } from './game/MenuScene'
 import { MissionsScene } from './game/MissionsScene'
 import { AchievementsScene } from './game/AchievementsScene'
 import { NameScene } from './game/NameScene'
+import { MomentsScene } from './game/MomentsScene'
 import { ProfileScene } from './game/ProfileScene'
 import { SettingsScene } from './game/SettingsScene'
 import { ShopScene } from './game/ShopScene'
@@ -83,6 +84,7 @@ async function boot(): Promise<void> {
       AccountScene,
       TombScene,
       DuelScene,
+      MomentsScene,
     ],
   })
 

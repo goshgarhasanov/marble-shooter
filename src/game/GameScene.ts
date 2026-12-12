@@ -73,6 +73,8 @@ import { buildScenery, sceneryTrack } from './scenery'
 import { fitBoard, screenTrack, toScreen, toSim, type ViewXf } from './simView'
 import { RunExtras, type RunMode } from './runModes'
 import { tombLevel } from '../core/tomb'
+import { EPIC_SCORE, HighlightTracker, makeMoment, type Moment } from '../core/clips'
+import { rememberMoment } from './clips/share'
 
 /**
  * Hidden assist after repeated failures on the same level (dynamic
@@ -344,6 +346,7 @@ export class GameScene extends Phaser.Scene {
       params = this.mode.kind === 'campaign' ? local : this.modeParams(local)
     }
     this.rec = new Recorder(params)
+    this.tracker = new HighlightTracker().attach(this.rec.sim)
     this.buildBoard('new')
   }
 
@@ -960,6 +963,7 @@ export class GameScene extends Phaser.Scene {
         this.hud.showOverlay(kind, this.sim.levelScore, false, true, 0, 0)
         return
       }
+      if (this.extras) this.extras.moment = this.captureMoment(kind === 'win', this.ticket?.runId)
       this.extras?.finish(kind === 'win', this.ticket, () => this.leaveToMenu(), () => this.replayMode())
       return
     }
@@ -969,16 +973,53 @@ export class GameScene extends Phaser.Scene {
     const offerContinue = kind === 'lose' && this.sim.canContinue && ads().rewardedAvailable()
     if (!offerContinue) this.recordRun(kind === 'win')
     if (isRecord && kind === 'win') this.audio.voice.say('New record', 1)
+    const moment = this.captureMoment(kind === 'win', this.lastSent?.runId)
 
     const present = (): void => {
       this.hud.showOverlay(kind, this.score, isRecord, offerContinue, this.lastStars, this.lastCoinsEarned)
       if (kind === 'win') this.teaser.showWin(this.levelNumber, getLevelReached())
       else this.teaser.showNearMiss(this.currentNearMiss(), this.progressFraction())
       if (kind === 'win') this.extras?.offerChallenge(this.lastSent)
+      if (kind === 'win' && moment) this.extras?.offerClip(moment, this.lastSent?.sent)
     }
     if (kind === 'win' && this.levelNumber === chapterLevels(chapterOf(this.levelNumber)).last) {
       this.time.delayedCall(900, () => showStory(this, this.layout, chapterOf(this.levelNumber), present))
     } else present()
+  }
+
+  /** Watches the run for clip-worthy moments (src/core/clips/highlights.ts). */
+  private tracker: HighlightTracker | null = null
+
+  /**
+   * The run's best moment, ready for a clip. Epic ones are also kept in
+   * "My best moments" (Profile); the id is per run and moment, so a
+   * continued run does not store the same moment twice.
+   */
+  private captureMoment(cleared: boolean, runId?: string): Moment | null {
+    if (!this.rec || !this.tracker) return null
+    const best = this.tracker.top(1)[0]
+    if (!best) return null
+    try {
+      const sim = this.sim
+      const moment = makeMoment({
+        params: sim.params,
+        log: this.rec.log(),
+        aim: this.rec.trace().aim,
+        highlight: best,
+        mode: this.mode.kind,
+        day: this.mode.kind === 'daily' ? this.mode.day : undefined,
+        score: sim.levelScore,
+        cleared,
+        runId,
+        duelId: this.mode.kind === 'duel' ? this.mode.duelId : undefined,
+        now: Date.now(),
+        id: `${sim.params.seed.toString(36)}-${best.tick.toString(36)}`,
+      })
+      if (best.score >= EPIC_SCORE) rememberMoment(moment)
+      return moment
+    } catch {
+      return null
+    }
   }
 
   /** The session carries lives and score from the simulation to the next level. */
@@ -1289,6 +1330,7 @@ export class GameScene extends Phaser.Scene {
       let steps = 0
       while (this.acc >= TICK_MS && steps < MAX_STEPS_PER_FRAME) {
         this.rec.step()
+        this.tracker?.afterStep(sim)
         this.acc -= TICK_MS
         steps++
         this.handleEvents(sim.drainEvents())

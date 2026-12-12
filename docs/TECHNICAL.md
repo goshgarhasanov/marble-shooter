@@ -337,6 +337,56 @@ only draws. The server runs the same file to check every run.
   the ghost race bar and the result card. Offline builds play the public
   seed and keep the tomb record on the device (`ms.tomb`).
 
+### Shareable highlight clips
+
+The viral loop: a player's best seconds become a 9:16 clip (TikTok, Shorts,
+Reels, Telegram, VK, WhatsApp) whose link opens a ghost duel against that
+very run.
+
+- **Detection** (`src/core/clips/highlights.ts`, pure): `HighlightTracker`
+  watches a `LevelSim` through its read-only `listener` (every event, as it
+  is emitted) plus one `afterStep()` sample per tick. Kinds: near save (the
+  front marble came within 5 marbles of the hole, then was pushed back past
+  12 or the board was cleared, with no life lost), guardian kill, combo
+  burst (matches within 100 ticks; the top combo), big hero power (5+
+  marbles), gap shot, level clear. `scoreOf` ranks them (a save beats a
+  kill beats any combo); `pickTop` keeps 3, at least 4 s apart. The
+  GameScene runs it live; `detectHighlights(params, log)` gets the same
+  answer from a replay (tested).
+- **Timing** (`plan.ts`): `clipWindow` takes ~3 s of set-up before the
+  moment (never more than 6 s), 2–4 s after it, then a 2.5 s end card:
+  8–12 s in all, never crossing into another attempt. `framingZoom` pushes
+  the camera in towards the moment.
+- **Rendering** (`src/game/clips/`): only on request, after the level. The
+  simulation is fast-forwarded invisibly (in slices) to the window start;
+  `ClipScene` then plays the window in a hidden 1080×1710 Phaser game with
+  the GameScene's views (scenery, track, marbles, frog, effects, hero
+  visuals), driven by the input log and the recorded aim, and no side
+  effects (profile, server, ads, speakers). `compose.ts` draws each frame
+  into a 1080×1920 canvas: logo strip, level / display name / score, a hook
+  caption in the first seconds, the moment's caption, combo callouts, and
+  the end card ("Can you beat this?", score, link). `canvas.captureStream`
+  + MediaRecorder record it with the clip's own `AudioEngine`, whose master
+  bus feeds a `MediaStreamDestination` (`AudioEngine(ctx, destination)`).
+  Format: H.264 MP4 where available (Safari, Chrome with its codecs), else
+  WebM VP9/Opus with a Duration patched in (`webm.ts`; live WebM has none,
+  and uploaders choke on it). Memory: one hidden game, one canvas, chunks
+  capped at 40 MB; everything (WebGL context included) is torn down after.
+  Without MediaRecorder the same path stops at the moment and returns a
+  still PNG share card.
+- **Sharing** (`share.ts`, `ClipButton.ts`): first tap renders (progress in
+  the label), second tap shares: Web Share level 2 with the file where the
+  platform accepts files, else download + copy the link. Links: a verified
+  campaign run becomes `?duel=` (existing endpoint), a duel shares itself,
+  a Daily Tomb clip links `?tomb` (opens today's tomb). No new server
+  endpoint.
+- **My best moments** (`moments.ts`, `MomentsScene`): the last 10 epic
+  moments (score ≥ 270) as params + input log + a slice of the aim trace,
+  a few KB each, in `ms.moments`. Validated on load; logs from another
+  `SIM_VERSION` are dropped (they would no longer replay the same run).
+- **Privacy**: nothing personal in a clip or a moment beyond the display
+  name the player chose (guests: none); file names are `marble-l12-combo.mp4`.
+
 ## Balance and tuning
 
 Every tunable number lives in `src/core/balance.ts` — ball spacing, speeds,

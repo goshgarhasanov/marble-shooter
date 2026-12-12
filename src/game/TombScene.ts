@@ -249,3 +249,16 @@ export function takeDuelLink(): string | null {
     return null
   }
 }
+
+/** Reads (and strips) a `?tomb` link parameter (a shared Daily Tomb clip). */
+export function takeTombLink(): boolean {
+  try {
+    const url = new URL(location.href)
+    if (!url.searchParams.has('tomb')) return false
+    url.searchParams.delete('tomb')
+    history.replaceState(null, '', url.toString())
+    return true
+  } catch {
+    return false
+  }
+}

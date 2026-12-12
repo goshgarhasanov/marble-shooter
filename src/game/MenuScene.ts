@@ -4,7 +4,7 @@ import { LEVEL_COUNT } from '../core'
 import { LOCALES, getLocale, setLocale, t } from '../i18n'
 import { claimableCount, dailyAvailable } from '../missions'
 import { tt } from '../i18n/tomb'
-import { takeDuelLink } from './TombScene'
+import { takeDuelLink, takeTombLink } from './TombScene'
 import { getBestScore, getGems, getLevelReached, getProfile, isGuest } from '../profile'
 import { coins } from '../wallet'
 import { layoutOf, onResize, type Layout } from './layout'
@@ -39,6 +39,11 @@ export class MenuScene extends Phaser.Scene {
     const duel = takeDuelLink()
     if (duel) {
       this.scene.start('duel', { id: duel })
+      return
+    }
+    // A shared Daily Tomb clip links today's tomb.
+    if (takeTombLink()) {
+      this.scene.start('daily')
       return
     }
     const l = layoutOf(this)

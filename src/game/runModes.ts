@@ -17,6 +17,8 @@ import { addCoins } from '../wallet'
 import type { Layout } from './layout'
 import { copyText } from './ProfileScene'
 import { FONT, makeButton, PALETTE } from './ui'
+import type { Moment } from '../core/clips'
+import { clipButton } from './clips/ClipButton'
 
 export type RunMode =
   | { kind: 'campaign' }
@@ -91,6 +93,9 @@ export class RunExtras {
   private race: Phaser.GameObjects.Graphics | null = null
   private raceText: Phaser.GameObjects.Text[] = []
   private objs: Phaser.GameObjects.GameObject[] = []
+  /** The run's best moment (set by the scene before `finish`): the result card offers a clip. */
+  moment: Moment | null = null
+  private challengeShown = false
 
   constructor(
     readonly scene: Phaser.Scene,
@@ -204,6 +209,22 @@ export class RunExtras {
     )
     btn.container.setDepth(DEPTH)
     this.objs.push(btn.container)
+    this.challengeShown = true
+  }
+
+  /** Campaign win: "Share clip" under the challenge button (or in its place). */
+  offerClip(moment: Moment, sent?: Promise<net.FinishResult | null>): void {
+    const { l } = this
+    // Just above the result panel (Hud: centred, min(h·0.62, 330·ui) tall),
+    // clear of the top HUD and of the challenge button.
+    const panelTop = l.h / 2 - Math.min(l.h * 0.62, 330 * l.ui) / 2
+    const y = Math.max(panelTop - 36 * l.ui, l.safeTop + (this.challengeShown ? 98 : 40) * l.ui)
+    const btn = clipButton(this.scene, l.w / 2, y, Math.min(l.w * 0.7, 300 * l.ui), 46 * l.ui, moment, {
+      sent,
+      fontSize: Math.round(17 * l.ui),
+    })
+    btn.container.setDepth(DEPTH)
+    this.objs.push(btn.container)
   }
 
   // -------------------------------------------------------- result card
@@ -311,12 +332,21 @@ export class RunExtras {
     const again = makeButton(scene, cx - bw / 2 - 8 * l.ui, by, bw, bh, tt('again'), onAgain, { fontSize: fs })
     const back = makeButton(scene, cx + bw / 2 + 8 * l.ui, by, bw, bh, mode.kind === 'daily' ? tt('toTomb') : t('menu'), onMenu, { fontSize: fs })
     this.objs.push(again.container.setDepth(DEPTH + 2), back.container.setDepth(DEPTH + 2))
+    // Share row: the spoiler-free result text (tomb) and the clip, side by side.
+    const shareY = by - bh - 12 * l.ui
+    const twoShares = mode.kind === 'daily' && this.moment !== null
+    if (this.moment) {
+      const clip = clipButton(scene, twoShares ? cx + bw / 2 + 8 * l.ui : cx, shareY, twoShares ? bw : Math.min(pw * 0.8, bw * 1.5), bh, this.moment, {
+        fontSize: fs,
+      })
+      this.objs.push(clip.container.setDepth(DEPTH + 2))
+    }
     if (mode.kind === 'daily') {
       const share = makeButton(
         scene,
-        cx,
-        by - bh - 12 * l.ui,
-        Math.min(pw * 0.8, bw * 1.5),
+        twoShares ? cx - bw / 2 - 8 * l.ui : cx,
+        shareY,
+        twoShares ? bw : Math.min(pw * 0.8, bw * 1.5),
         bh,
         tt('share'),
         () => {

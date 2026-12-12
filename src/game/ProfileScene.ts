@@ -7,6 +7,7 @@ import { createAllTextures, frogCursorCss } from './textures'
 import { appear, countUp, fadeInScene, FONT, makeButton, panelTexture, PALETTE, transitionTo } from './ui'
 import { gildTitle, tombBackdrop } from './tombUi'
 import { equippedShooterKey } from './characters/equipped'
+import { tc } from '../i18n/clips'
 
 /** Bir istatistik satırının ölçeklenmemiş yüksekliği. */
 const STAT_ROW = 42
@@ -194,7 +195,22 @@ export class ProfileScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
       .setDepth(10)
 
-    const parts: Array<Phaser.GameObjects.Image | Phaser.GameObjects.Text> = [avatar, name, since, idText]
+    // "My best moments": the last epic highlights, each one a clip away.
+    const moments = this.add
+      .text(since.x + since.width + 12 * ui, since.y, `🎬 ${tc('moments')}`, {
+        fontFamily: FONT,
+        fontSize: `${Math.round(13 * ui)}px`,
+        fontStyle: 'bold',
+        color: '#0b1020',
+        backgroundColor: '#7fe0a8',
+        padding: { x: 8, y: 3 },
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(10)
+      .setInteractive({ useHandCursor: true })
+    moments.on('pointerdown', () => transitionTo(this, 'moments'))
+
+    const parts: Array<Phaser.GameObjects.Image | Phaser.GameObjects.Text> = [avatar, name, since, moments, idText]
     if (profile.id) {
       const id = profile.id
       const copy = this.add

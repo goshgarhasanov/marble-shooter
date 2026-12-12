@@ -331,6 +331,11 @@ export class LevelSim {
   events: SimEvent[] = []
   /** Off on the server: nobody renders, so events are not collected. */
   collectEvents = true
+  /**
+   * Sees every event as it happens, whether or not events are collected
+   * (highlight detection, src/core/clips/). Read-only: it never changes the run.
+   */
+  listener: ((e: SimEvent) => void) | null = null
 
   private readonly rng: Streams
   private nextPowerAt = 0
@@ -818,6 +823,7 @@ export class LevelSim {
 
   private emit(e: SimEvent): void {
     if (this.collectEvents) this.events.push(e)
+    this.listener?.(e)
   }
 
   private addScore(amount: number): void {
