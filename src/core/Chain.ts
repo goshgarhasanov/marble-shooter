@@ -1,3 +1,18 @@
+/**
+ * The marble chain: the one-dimensional heart of the rules.
+ *
+ * Architecture: `Chain` (pure, engine-free) <- `ChainSet` in mechanics.ts
+ * (one chain per track) <- `LevelSim` (ticks, inputs, scoring) <- the
+ * GameScene / ChainView only draw it. Runs on the server replay too, so it
+ * is under the simulation's determinism rules: no `Math.random` (use the
+ * injected `Rng`), no trig, and any behaviour change needs a `SIM_VERSION`
+ * bump plus regenerated goldens (docs/DEVELOPING.md).
+ *
+ * Units: distances are px along the track in the canonical board scale
+ * (`d`), times are seconds inside `update(dt)` (the sim calls it with the
+ * fixed 1/60 s step). Main exports: `Chain`, `Ball`, `Segment`, `ShotTarget`.
+ * Tests: test/chain.test.ts.
+ */
 import { BALANCE } from './balance'
 import { DEFAULT_CONFIG, type GameConfig } from './config'
 import { RULES } from './levels'
@@ -6,19 +21,20 @@ import { pick, type Rng } from './rng'
 import type { PathGeometry, Vec2 } from './types'
 
 /**
- * Bir top. Konumu 2B olarak DEĞİL, yol üzerindeki tek bir mesafe değeriyle (`d`)
- * tutulur. Ekran konumu her karede `path.pointAt(d)` ile türetilir.
+ * One marble. Its position is NOT kept in 2D but as a single distance along
+ * the track (`d`). The board position is derived each frame with
+ * `path.pointAt(d)`.
  *
- * Bu, oyunun en önemli tasarım kararı: zincir mantığı (araya girme, geri
- * çekilme, patlama) tek boyutlu aritmetiğe indirgeniyor.
+ * This is the game's most important design decision: the chain logic
+ * (insertion, pullback, explosions) reduces to one-dimensional arithmetic.
  */
 export interface Ball {
   id: number
   color: number
   d: number
-  /** İliştirilmiş güç topu. Patlatılırsa devreye girer. */
+  /** Attached power-up. It fires when this marble is popped. */
   power?: PowerUp
-  /** Güç bu ana kadar vurulmazsa top normale döner (chain saati, sn). */
+  /** If not hit by this moment (chain clock, s), the marble turns back to normal. */
   powerExpiresAt?: number
   /**
    * Hits left on an ice (1) or stone (2) lock. A locked marble never
@@ -47,19 +63,20 @@ export interface ChainOptions {
   firstId?: number
 }
 
-/** Birbirine temas eden, birlikte hareket eden ardışık top grubu. */
+/** A run of consecutive marbles that touch each other and move together. */
 export interface Segment {
-  /** Önden arkaya sıralı: balls[0] en öndeki (en büyük `d`). */
+  /** Ordered front to back: balls[0] is the front one (largest `d`). */
   balls: Ball[]
   speed: number
-  /** Patlama sonrası boşluğu kapatmak için geriye kayıyor mu? */
+  /** Is it sliding back to close a gap after an explosion? */
   retreating: boolean
 }
 
+/** Result of `hitTest`: which marble a shot touched and on which side it goes in. */
 export interface HitResult {
   segIndex: number
   ballIndex: number
-  /** Merminin çarptığı topun önüne mi arkasına mı gireceği. */
+  /** Whether the shot goes in front of or behind the marble it hit. */
   side: 'front' | 'back'
   /** Track index when several chains share the board (see ChainSet). */
   track?: number
@@ -78,6 +95,7 @@ export interface ShotTarget {
   activeColors(): number[]
 }
 
+/** A popped run of same-coloured marbles (score and effects are derived from it). */
 export interface MatchEvent {
   balls: Ball[]
   /** 1 = normal patlama, 2+ = zincirleme combo. */
@@ -85,11 +103,12 @@ export interface MatchEvent {
   at: Vec2
 }
 
+/** Optional callbacks the host (LevelSim) installs to hear about chain events. */
 export interface ChainEvents {
   onMatch?(e: MatchEvent): void
-  /** Bir güç topu patlatıldı. Bomba çekirdekte işlenir; diğerleri sahnede. */
+  /** A power-up marble was popped. The bomb is handled in the core; the others by the host. */
   onPower?(power: PowerUp, at: Vec2): void
-  /** Bomba yarıçapındaki topları yok etti. */
+  /** The bomb destroyed the marbles within its radius. */
   onBomb?(balls: Ball[], at: Vec2): void
   /** Lightning removed every visible marble of one colour. */
   onLightning?(balls: Ball[], at: Vec2): void
@@ -105,8 +124,9 @@ export interface ChainEvents {
 
 const EPSILON = 0.001
 
+/** One track's chain: segments, the feed, pullback, recoil and the power-up timers. */
 export class Chain implements ShotTarget {
-  /** Önden arkaya sıralı: segments[0] sona en yakın olan. */
+  /** Ordered front to back: segments[0] is the one closest to the hole. */
   readonly segments: Segment[] = []
 
   private nextId = 1
@@ -116,14 +136,14 @@ export class Chain implements ShotTarget {
   private lost = false
   private cleared = false
 
-  /** Patlama sonrası geri savrulma: kalan mesafe (px). */
+  /** Recoil after an explosion: distance still to travel (px). */
   private knockbackRemaining = 0
-  /** Geri savrulmadan sonra zincirin durduğu süre (sn). */
+  /** How long the chain stays stopped after the recoil (s). */
   private pauseRemaining = 0
-  /** Yavaşlatma ve geri gitme güçlerinin bitiş zamanları. */
+  /** End times of the slow and backwards power-ups. */
   private slowUntil = 0
   private reverseUntil = 0
-  /** Beslemesi kesildi mi (Zuma çubuğu doldu)? */
+  /** Has the feed been cut (the meter filled up)? */
   private feeding = true
   /** Boss surge: the chain marches faster until then (chain clock). */
   private surgeUntil = 0
@@ -217,18 +237,19 @@ export class Chain implements ShotTarget {
     return n
   }
 
-  /** Öndeki topun yolu ne kadar tamamladığı (0..1). Tehlike çubuğu için. */
+  /** How much of the track the front marble has covered (0..1). For the danger bar. */
   get progress(): number {
     const leader = this.segments[0]?.balls[0]
     return leader ? Math.min(Math.max(leader.d / this.path.length, 0), 1) : 0
   }
 
   /**
-   * Zincirin arkasına yeni top ekler.
+   * Adds a new marble at the back of the chain.
    *
-   * Yeni toplar NEGATİF `d` alabilir: yolun başlangıcından önce, yani "deliğin
-   * içinde" beklerler ve zincir yürüdükçe ortaya çıkarlar. Gerçek Zuma da böyle
-   * çalışır. Yer açılmasını beklemek zinciri asla yoğunlaştıramazdı.
+   * New marbles may get a NEGATIVE `d`: they wait before the start of the
+   * track, "inside the hole", and appear as the chain advances. That is how
+   * the genre original works; waiting for room to open up could never make
+   * the chain dense.
    */
   spawn(color: number, extra: Pick<Ball, 'lock' | 'chameleon' | 'golden'> = {}): boolean {
     if (this.lost) return false
@@ -249,11 +270,12 @@ export class Chain implements ShotTarget {
   }
 
   /**
-   * Seviye başlarken zincirin bir kısmını hazır olarak yola çıkarır.
+   * Puts part of the chain on the track, ready, when the level starts.
    *
-   * Sıfırdan başlatınca ilk yarım dakika neredeyse boş geçiyor: ekranda birkaç
-   * top olduğu için atış yapacak hedef yok ve üçlü patlatınca o renk ekrandan
-   * tamamen kalkabiliyor. Zuma da bölümlere kısmen dolu zincirle başlar.
+   * Starting from nothing left the first half minute almost empty: with only
+   * a few marbles on screen there was nothing to shoot at, and a triple could
+   * wipe a colour off the board entirely. The genre's levels also start
+   * with a partly filled chain.
    */
   preFill(count: number): void {
     const seg = this.segments[0]
@@ -269,19 +291,19 @@ export class Chain implements ShotTarget {
 
     if (this.segments.length === 0) return
 
-    // 1) Boşlukları ÖNDEKİ parçayı geri çekerek kapat.
+    // 1) Close gaps by pulling the FRONT segment back.
     //
-    //    Arkadaki parçayı öne yürütmek yanlıştı: zincir patlamadan sonra da
-    //    deliğe doğru ilerlemeye devam ediyordu. Doğrusu bunun tersi —
-    //    deliğe yakın olan parça geriye kayar, zincir delikten uzaklaşır.
-    //    Arkadan öne doğru tara ki zincirleme geri çekilmeler aynı karede
-    //    birbirine aktarılsın.
+    //    Marching the rear segment forward was wrong: the chain kept moving
+    //    towards the hole after an explosion. It is the other way round: the
+    //    segment nearer the hole slides back and the chain moves away from
+    //    the hole. Scan back to front so chained pullbacks hand over to each
+    //    other within the same frame.
     for (let i = this.segments.length - 1; i >= 1; i--) {
       const behind = this.segments[i]
       const front = this.segments[i - 1]
 
-      // Öndeki parçanın son topu, arkadakinin ilk topundan tam bir top boyu
-      // ileride olmalı.
+      // The front segment's last marble must sit exactly one marble length
+      // ahead of the rear segment's first marble.
       const target = behind.balls[0].d + this.cfg.spacing
       const gap = front.balls[front.balls.length - 1].d - target
 
@@ -296,10 +318,10 @@ export class Chain implements ShotTarget {
       this.shift(front, -Math.min(gap, this.cfg.pullbackSpeed * dt))
     }
 
-    // 2) Zincirin bütününü etkileyen hareket.
+    // 2) Movement that affects the whole chain.
     //
-    //    Öncelik sırası: geri savrulma → duraklama → "geri" gücü → yürüyüş.
-    //    Zuma'da patlamanın ödülü bu: zincir savrulur, durur, sonra devam eder.
+    //    Priority: recoil -> pause -> "backwards" power -> march.
+    //    That is the reward of an explosion: the chain recoils, stops, then goes on.
     const lead = this.segments[0]
 
     if (this.knockbackRemaining > 0) {
@@ -321,9 +343,9 @@ export class Chain implements ShotTarget {
       lead.speed = this.cfg.marchSpeed * factor
     }
 
-    // 3) Temas eden segmentleri birleştir. Birleşme yeni bir patlama
-    //    tetikleyebilir (combo), o da segment listesini değiştirir — bu yüzden
-    //    her birleşmeden sonra baştan tara.
+    // 3) Merge touching segments. A merge may trigger a new explosion
+    //    (combo), which changes the segment list, so rescan from the start
+    //    after every merge.
     let merged = true
     while (merged) {
       merged = false
@@ -339,7 +361,7 @@ export class Chain implements ShotTarget {
       }
     }
 
-    // 4) Bitiş koşulu.
+    // 4) End condition.
     const leader = this.segments[0]?.balls[0]
     if (leader && leader.d >= this.path.length) {
       this.lost = true
@@ -348,10 +370,10 @@ export class Chain implements ShotTarget {
   }
 
   /**
-   * Kaybedilen bölümü yeniden oynanır kılar — ödüllü reklamla "devam et".
+   * Makes a lost level playable again: the rewarded "continue".
    *
-   * Zinciri geriye iter ve kısa bir duraklama verir: bunlar olmadan oyuncu
-   * reklamı izleyip yarım saniye sonra aynı yerde tekrar kaybederdi.
+   * Pushes the chain back and gives a short pause: without them the player
+   * would watch the ad and lose at the same spot half a second later.
    */
   revive(distance: number, pauseSeconds: number): void {
     if (!this.lost) return
@@ -362,7 +384,7 @@ export class Chain implements ShotTarget {
     this.pauseRemaining = Math.max(this.pauseRemaining, pauseSeconds)
   }
 
-  /** Görünür rastgele bir topa güç iliştirir. Uygun top yoksa false döner. */
+  /** Attaches a power-up to a random visible marble. Returns false if none is eligible. */
   attachPower(power: PowerUp): boolean {
     const candidates: Ball[] = []
     for (const seg of this.segments) {
@@ -396,8 +418,8 @@ export class Chain implements ShotTarget {
   }
 
   /**
-   * Zuma çubuğu doldu: artık yeni top gelmiyor. Kuyrukta bekleyen (henüz
-   * yola çıkmamış) toplar silinir, oyuncu sadece ekrandakileri temizler.
+   * The meter is full: no more marbles come in. Marbles still queued (not
+   * on the track yet) are deleted; the player only clears what is on screen.
    */
   stopFeeding(): void {
     if (!this.feeding) return
@@ -409,7 +431,7 @@ export class Chain implements ShotTarget {
     return this.feeding
   }
 
-  /** Zincir şu an duraklamış veya geri gidiyor mu? (HUD ipucu için) */
+  /** Is the chain currently paused or going backwards? (for the HUD hint) */
   get isRecoiling(): boolean {
     return this.knockbackRemaining > 0 || this.pauseRemaining > 0 || this.time < this.reverseUntil
   }
@@ -418,13 +440,13 @@ export class Chain implements ShotTarget {
     return this.time < this.slowUntil
   }
 
-  /** Öndeki topun kafatasına olan uzaklığı (px) — bölüm sonu bonusu için. */
+  /** Distance from the front marble to the skull (px), for the level-end bonus. */
   get distanceToEnd(): number {
     const leader = this.segments[0]?.balls[0]
     return leader ? Math.max(this.path.length - leader.d, 0) : this.path.length
   }
 
-  /** Tüm toplar temizlendiyse bölüm kazanılır. */
+  /** The level is won once every marble is cleared. */
   markCleared(): void {
     if (this.lost || this.cleared) return
     if (this.segments.length > 0) return
@@ -433,8 +455,9 @@ export class Chain implements ShotTarget {
   }
 
   /**
-   * Mermi çarpışma testi. Zincirdeki top sayısı birkaç yüzü geçmediği için
-   * doğrusal tarama yeterli ve fizik motorundan çok daha ucuz/deterministik.
+   * Shot collision test. A chain never holds more than a few hundred
+   * marbles, so a linear scan is enough, and far cheaper and more
+   * deterministic than a physics engine.
    */
   hitTest(p: Vec2, radius: number, skip?: (b: Ball) => boolean): HitResult | null {
     const reach = radius + this.cfg.ballRadius
@@ -445,7 +468,7 @@ export class Chain implements ShotTarget {
     for (let s = 0; s < this.segments.length; s++) {
       const balls = this.segments[s].balls
       for (let i = 0; i < balls.length; i++) {
-        // Henüz delikten çıkmamış toplar vurulamaz.
+        // Marbles that have not left the hole yet cannot be hit.
         if (balls[i].d < 0) continue
         if (skip?.(balls[i])) continue
 
@@ -464,8 +487,8 @@ export class Chain implements ShotTarget {
   }
 
   /**
-   * Mermiyi zincire yerleştirir ve eşleşme kontrolü yapar.
-   * Yer açmak için önündeki toplar ileri kaydırılır — kötü atışın bedeli budur.
+   * Inserts the shot into the chain and checks for a match.
+   * The marbles in front are pushed forward to make room: that is the price of a bad shot.
    */
   insert(hit: HitResult, color: number): Ball | null {
     const seg = this.segments[hit.segIndex]
@@ -487,7 +510,7 @@ export class Chain implements ShotTarget {
     return ball
   }
 
-  /** Bir noktanın en yakın GÖRÜNÜR topa uzaklığı. Boşluk tespitinde kullanılır. */
+  /** Distance from a point to the nearest VISIBLE marble. Used for gap-shot detection. */
   nearestBallDistance(p: Vec2): number {
     let best = Number.POSITIVE_INFINITY
     for (const seg of this.segments) {
@@ -504,8 +527,8 @@ export class Chain implements ShotTarget {
   }
 
   /**
-   * Verilen topun kendisi ve `radius` kadar komşusunun kimlikleri.
-   * Araya girme dalgası animasyonu için kullanılır.
+   * Ids of the given marble and its `radius` neighbours on each side.
+   * Used for the insertion wave animation.
    */
   neighborIds(ballId: number, radius: number): number[] {
     for (const seg of this.segments) {
@@ -523,10 +546,11 @@ export class Chain implements ShotTarget {
   }
 
   /**
-   * Ekranda GÖRÜNEN topların renkleri — atıcının işe yaramaz renk vermemesi için.
+   * Colours of the marbles VISIBLE on the track, so the shooter never hands
+   * out a useless colour.
    *
-   * Kuyrukta bekleyen (d < 0) topları saymak, oyuncuya hiçbir yere atamayacağı
-   * bir renk vermek demekti; oyunun başında neredeyse her atış boşa gidiyordu.
+   * Counting queued marbles (d < 0) meant giving the player a colour that
+   * could go nowhere; early in a level almost every shot was wasted.
    */
   activeColors(): number[] {
     const set = new Set<number>()
@@ -539,8 +563,8 @@ export class Chain implements ShotTarget {
   }
 
   /**
-   * Render katmanı için: görünür her topu ekran konumuyla birlikte gezer.
-   * Negatif `d`'li (henüz delikten çıkmamış) toplar atlanır.
+   * For the render layer: visits every visible marble with its board position.
+   * Marbles with negative `d` (not out of the hole yet) are skipped.
    */
   forEachBall(fn: (ball: Ball, pos: Vec2, segIndex: number, index: number) => void): void {
     for (let s = 0; s < this.segments.length; s++) {
@@ -552,7 +576,7 @@ export class Chain implements ShotTarget {
     }
   }
 
-  // --- iç işler ---
+  // --- internals ---
 
   private shift(seg: Segment, delta: number): void {
     for (const ball of seg.balls) ball.d += delta
@@ -562,7 +586,7 @@ export class Chain implements ShotTarget {
     const front = this.segments[frontIdx]
     const behind = this.segments[backIdx]
 
-    // Öndeki parçayı tam temas edecek şekilde oturt.
+    // Seat the front segment so it exactly touches.
     const target = behind.balls[0].d + this.cfg.spacing
     this.shift(front, target - front.balls[front.balls.length - 1].d)
 
@@ -571,14 +595,14 @@ export class Chain implements ShotTarget {
     front.retreating = false
     this.segments.splice(backIdx, 1)
 
-    // Birleşme noktasında yeni bir eşleşme doğmuş olabilir — combo kaynağı.
+    // A new match may have formed at the joint: this is where combos come from.
     this.resolveMatch(frontIdx, junction)
   }
 
   /**
-   * `index` etrafındaki aynı renkli diziyi bulur, minMatch'i geçiyorsa patlatır.
-   * Patlama segmenti ikiye böler; öndeki parça boşluğu kapatmak için geri
-   * çekilir ve temas edince yeni bir eşleşme doğurabilir → zincirleme combo.
+   * Finds the same-coloured run around `index` and pops it if it reaches minMatch.
+   * The pop splits the segment in two; the front part slides back to close
+   * the gap and, on contact, may form a new match -> chain-reaction combo.
    */
   private resolveMatch(segIndex: number, index: number): boolean {
     const seg = this.segments[segIndex]
@@ -612,14 +636,14 @@ export class Chain implements ShotTarget {
     const mid = removed[Math.floor(removed.length / 2)]
     const at = this.path.pointAt(mid.d)
 
-    // Geri savrulma combo ile birlikte güçlenir; duraklama da öyle.
+    // Recoil grows with the combo, and so does the pause.
     this.knockbackRemaining += this.cfg.knockbackPerCombo * this.combo
     this.pauseRemaining = Math.max(this.pauseRemaining, BALANCE.pausePerCombo * this.combo)
 
     this.events.onMatch?.({ balls: removed, combo: this.combo, at })
 
-    // Patlayan topların üzerindeki güçler. Bomba burada işlenir çünkü
-    // zinciri değiştirir; diğerleri sahnenin sorumluluğunda.
+    // Power-ups on the popped marbles. The bomb is handled here because it
+    // changes the chain; the others are the host's responsibility.
     for (const ball of removed) {
       if (!ball.power) continue
       const where = this.path.pointAt(ball.d)
@@ -681,7 +705,7 @@ export class Chain implements ShotTarget {
     }
   }
 
-  /** Zincirin tamamını kaydırır; öndeki top yolun başından geriye taşmasın. */
+  /** Shifts the whole chain; the front marble must not run back past the start of the track. */
   private shiftAll(delta: number): void {
     for (const seg of this.segments) this.shift(seg, delta)
 
@@ -691,7 +715,7 @@ export class Chain implements ShotTarget {
     }
   }
 
-  /** Süresi dolan güçleri topların üzerinden kaldırır. */
+  /** Removes expired power-ups from the marbles. */
   private expirePowers(): void {
     for (const seg of this.segments) {
       for (const ball of seg.balls) {
@@ -712,7 +736,7 @@ export class Chain implements ShotTarget {
     this.events.onLightning?.(removed, at)
   }
 
-  /** Bomba: verilen mesafenin çevresindeki her rengi yok eder. */
+  /** Bomb: destroys every colour around the given distance. */
   private detonate(centerD: number, at: Vec2): void {
     const radius = this.cfg.bombRadius
     const removed = this.removeBalls((b) => Math.abs(b.d - centerD) <= radius)
@@ -724,8 +748,8 @@ export class Chain implements ShotTarget {
   }
 
   /**
-   * Koşulu sağlayan topları siler ve kalanları bitişikliğe göre yeni
-   * segmentlere böler. Bomba ve besleme kesme bunu kullanır.
+   * Deletes the marbles that match the predicate and splits the rest into new
+   * segments by adjacency. Used by the bomb and by cutting the feed.
    */
   private removeBalls(predicate: (b: Ball) => boolean): Ball[] {
     const removed: Ball[] = []

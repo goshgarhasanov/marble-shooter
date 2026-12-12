@@ -1,19 +1,26 @@
+/**
+ * Engine-free geometry types shared by the core rules, the simulation and
+ * the renderers. Coordinates are canonical board px unless a caller says
+ * otherwise.
+ */
+
+/** A 2D point or vector (px). */
 export interface Vec2 {
   x: number
   y: number
 }
 
 /**
- * Zincirin üzerinde ilerlediği yol. Çekirdek katman yolun nasıl çizildiğini
- * bilmez — sadece "başlangıçtan d kadar uzaktaki nokta neresi" sorusunu sorar.
- * Bu sayede tüm oyun mantığı motordan bağımsız kalır ve test edilebilir.
+ * The track the chain moves along. The core layer does not know how the
+ * track is drawn; it only asks "where is the point at distance d from the
+ * start?". That keeps all game logic engine-independent and testable.
  */
 export interface PathGeometry {
-  /** Yolun toplam yay uzunluğu (piksel). */
+  /** Total arc length of the track (px). */
   readonly length: number
-  /** Başlangıçtan `d` piksel ilerideki konum. `d` [0, length] aralığına kırpılır. */
+  /** Position `d` px along the track from the start. `d` is clamped to [0, length]. */
   pointAt(d: number): Vec2
-  /** `d` noktasındaki birim ilerleme yönü. */
+  /** Unit direction of travel at `d`. */
   tangentAt(d: number): Vec2
   /** `pointAt` / `tangentAt` into a caller's object (optional; Polyline has them). */
   pointAtInto?(d: number, out: Vec2): Vec2

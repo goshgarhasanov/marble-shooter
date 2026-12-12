@@ -1,26 +1,29 @@
 /**
- * Zuma'nın dört güç topu. Zincirdeki rastgele bir topa iliştirilir; o top
- * patlatılırsa güç devreye girer. Süresi dolarsa top normale döner —
- * yani oyuncu onu zamanında vurmak zorunda.
+ * The genre's classic power-up marbles. One is attached to a random marble
+ * in the chain; popping that marble fires the power. If it expires, the
+ * marble turns back to normal, so the player has to hit it in time.
+ * (Separate from the hero powers in ./powers/.)
  */
-/** `lightning` clears every marble of the struck colour (Zuma's lightning ball). */
+/** `lightning` clears every marble of the struck colour (the classic lightning ball). */
 export type PowerUp = 'bomb' | 'slow' | 'backwards' | 'accuracy' | 'lightning'
 
+/** Every power-up the chain may carry (the sim picks with its `powers` stream). */
 export const POWER_UPS: readonly PowerUp[] = ['bomb', 'slow', 'backwards', 'accuracy', 'lightning']
 
+/** Power-up timings and sizes. Gameplay numbers: changing them changes replays (`SIM_VERSION`). */
 export const POWER_CONFIG = {
-  /** Güç topunun normale dönmeden önce ekranda kalma süresi (sn). */
+  /** How long a power-up marble stays before turning back to normal (s). */
   ttl: 9,
-  /** İki güç topu arasındaki en az süre (sn). */
+  /** Minimum time between two power-up marbles (s). */
   spawnInterval: 11,
-  /** Bomba yarıçapı — yol üzerindeki mesafe cinsinden, top boyunun katı. */
+  /** Bomb radius: a distance along the track, in marble lengths. */
   bombRadiusInBalls: 3.2,
-  /** Yavaşlatma: yürüyüş hızı bu katsayıyla çarpılır ve bu kadar sürer. */
+  /** Slow: the march speed is multiplied by this factor for this long. */
   slowFactor: 0.32,
   slowSeconds: 8,
-  /** Geri: zincir bu hızla geri gider, bu kadar süreyle. */
+  /** Backwards: the chain goes back at this speed for this long. */
   backwardsSeconds: 4.5,
   backwardsSpeedFactor: 2.2,
-  /** Nişan: lazer nişangâh bu kadar süre açık kalır. */
+  /** Accuracy: the laser sight stays on for this long. */
   accuracySeconds: 10,
 } as const

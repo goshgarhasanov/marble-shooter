@@ -7,6 +7,7 @@
  */
 import { pick, type Rng } from '../rng'
 
+/** FIFO of upcoming shooter colours; draws from the sim's `shooter` stream only. */
 export class ColorQueue {
   private readonly buffer: number[] = []
 

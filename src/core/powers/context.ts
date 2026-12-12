@@ -1,3 +1,9 @@
+/**
+ * The contract between `powers/index.ts` (dispatch) and the per-power rule
+ * files (`timed.ts`, `shots.ts`, `strikes.ts`). A rule gets a read-only
+ * view of the board plus the runtime and returns effects as plain data; the
+ * host (LevelSim) applies them. Same determinism rules as ./types.ts.
+ */
 import type { Rng } from '../rng'
 import type { Vec2 } from '../types'
 import type { PowerRuntime } from './runtime'
@@ -21,4 +27,8 @@ export interface RuleResult {
   color?: number
 }
 
+/**
+ * One power's cast logic. Register a new one in the `RULES` table of
+ * ./index.ts; return `null` when there is nothing to hit so the charge is kept.
+ */
 export type PowerRule = (ctx: CastContext) => RuleResult | null

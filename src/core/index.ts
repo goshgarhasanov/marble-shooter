@@ -1,3 +1,9 @@
+/**
+ * Barrel for the engine-free core (`src/core`): rules, levels, catalog,
+ * economy, events. Nothing exported here may import Phaser or the DOM, so
+ * the server and the tests can use it too. The simulation has its own
+ * barrel (`./sim`), the hero powers theirs (`./powers`).
+ */
 export { BALANCE } from './balance'
 export { Chain } from './Chain'
 export { DEFAULT_CONFIG, scaledConfig } from './config'

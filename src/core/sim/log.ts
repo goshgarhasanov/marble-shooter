@@ -20,11 +20,13 @@
  */
 import { CHECKPOINT_EVERY, LevelSim, MAX_TICKS, type SimInput, type SimParams, type SimSummary } from './LevelSim'
 
+/** One logged input and the tick it was applied after. */
 export interface LogRecord {
   tick: number
   input: SimInput
 }
 
+/** A decoded replay log: what the server replays to pay a run. */
 export interface RunLog {
   simVersion: number
   endTick: number
@@ -34,12 +36,14 @@ export interface RunLog {
   checkpoints: number[]
 }
 
+/** One aim sample of the telemetry trace (integer aim vector, `AIM_UNIT` per px). */
 export interface TraceSample {
   tick: number
   ax: number
   ay: number
 }
 
+/** Telemetry sent next to the log (`MTRC`): never replayed, only scored by server/heuristics.ts. */
 export interface Trace {
   /** Aim samples (at most ~10 Hz, only when the aim moved). */
   aim: TraceSample[]
@@ -99,6 +103,7 @@ class Writer {
   }
 }
 
+/** Thrown for any malformed or oversized log/trace; the server answers 400 for it. */
 export class LogFormatError extends Error {}
 
 class Reader {
@@ -141,6 +146,7 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(s)
 }
 
+/** Strict base64 decode (rejects any non-alphabet character before `atob`). */
 export function fromBase64(text: string): Uint8Array {
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text)) throw new LogFormatError('bad base64')
   const s = atob(text)
@@ -235,6 +241,7 @@ export function encodeTrace(t: Trace): Uint8Array {
   return w.bytes()
 }
 
+/** Decodes an `MTRC` telemetry blob; size-capped by `LOG_LIMITS.maxTraceBytes`. */
 export function decodeTrace(bytes: Uint8Array): Trace {
   if (bytes.length > LOG_LIMITS.maxTraceBytes) throw new LogFormatError('trace too large')
   const r = new Reader(bytes)

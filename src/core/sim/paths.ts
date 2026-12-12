@@ -21,11 +21,13 @@ function dist(a: Vec2, b: Vec2): number {
   return Math.sqrt(dx * dx + dy * dy)
 }
 
+/** A built track: sampled points (canonical px, 1/16 px grid) and its arc-length geometry. */
 export interface LevelPath {
   points: Vec2[]
   geometry: Polyline
 }
 
+/** Board box a track is fitted into: centre, outer radius and aspect, all in canonical px. */
 export interface PathOptions {
   cx: number
   cy: number
@@ -36,9 +38,9 @@ export interface PathOptions {
 }
 
 /**
- * Örnekleme sıklığı. Referans ölçekte (~3000 px yol) nokta aralığını ~4 px
- * yapıyor: daha seyreği eğriyi köşeli gösteriyor, daha sıkısı Polyline'ın
- * mesafe tablosunu boşuna şişiriyor.
+ * Sampling density. At the reference scale (~3000 px of track) this puts
+ * points ~4 px apart: sparser makes the curve look angular, denser only
+ * bloats Polyline's distance table.
  */
 const STEPS = 760
 
@@ -48,9 +50,9 @@ function build(points: Vec2[]): LevelPath {
 }
 
 /**
- * Ham örnek sayısı. Şekiller açıya göre örnekleniyor, sonra yay uzunluğuna
- * göre yeniden dağıtılıyor; ham örnek bol olmalı ki yeniden dağıtım eğriyi
- * kesmesin.
+ * Raw sample count. Shapes are sampled by angle and then redistributed by
+ * arc length; there must be plenty of raw samples so the redistribution
+ * does not cut corners off the curve.
  */
 const RAW = 6000
 
@@ -60,7 +62,7 @@ function sample(steps: number, at: (t: number) => Vec2): Vec2[] {
   return points
 }
 
-/** Kutupsal konumu ekran koordinatına çevirir (x ekranın oranıyla ezilir). */
+/** Polar position to board coordinates (x is squashed by the board aspect). */
 function place(o: PathOptions, angle: number, radius: number): Vec2 {
   return {
     x: o.cx + dcos(angle) * radius * o.squash,
@@ -69,11 +71,12 @@ function place(o: PathOptions, angle: number, radius: number): Vec2 {
 }
 
 /**
- * Ham örnekleri yay uzunluğuna göre eşit aralığa dağıtır.
+ * Redistributes raw samples at equal arc-length spacing.
  *
- * Açıya göre örneklemede nokta sıklığı eğrinin hızına bağlı: süperelipsin
- * köşelerinde aralık on katına çıkıyor. Zincir mantığı bundan etkilenmiyor
- * (Polyline zaten yay uzunluğu kullanıyor) ama çizilen yol köşeli görünüyor.
+ * Sampled by angle, point density follows the curve's speed: at the
+ * corners of a superellipse the spacing grows tenfold. Chain logic does not
+ * care (Polyline already works in arc length) but the drawn track looks
+ * angular.
  */
 function resample(raw: Vec2[], steps: number): Vec2[] {
   const cum = new Float64Array(raw.length)
@@ -98,9 +101,9 @@ function resample(raw: Vec2[], steps: number): Vec2[] {
 }
 
 /**
- * Noktaları oyun alanı kutusuna hapseder. Şekiller zaten kutuya göre
- * ölçekleniyor; bu yalnızca yuvarlama payının yolu ekranın dışına
- * taşırmayacağının garantisi.
+ * Clamps points into the play-field box. Shapes are already scaled to the
+ * box; this only guarantees that rounding can never push the track off
+ * the board.
  */
 function clampToBox(points: Vec2[], o: PathOptions): Vec2[] {
   const ax = o.outer * o.squash
@@ -112,15 +115,15 @@ function clampToBox(points: Vec2[], o: PathOptions): Vec2[] {
 }
 
 /**
- * Yumuşak kare dalga. tanh sinüsün tepelerini düzleştiriyor: yılankavi
- * yolda yatay kolları uzatıp dönüşleri kısaltıyor, sekizde de loblari
- * sivri bırakmak yerine şişiriyor.
+ * Soft square wave. tanh flattens the sine's peaks: on the serpentine it
+ * lengthens the horizontal runs and shortens the turns, and on the figure
+ * eight it fattens the lobes instead of leaving them pointed.
  */
 function flatten(s: number, k: number): number {
   return dtanh(k * s) / dtanh(k)
 }
 
-/** Dışarıdan içeri sarmal. Klasik marble-shooter düzeni. */
+/** Spiral from the outside in. The classic marble-shooter layout. */
 export function spiralPath(
   cx: number,
   cy: number,
@@ -142,13 +145,14 @@ export function spiralPath(
 }
 
 /**
- * İçe sarılıp merkezde dönerek dışa çıkan tek sürekli yol.
+ * One continuous track that spirals in, turns at the centre and spirals out.
  *
- * Dönüş kolu ters yönde ve giden kolla AYNI adımla açılıyor: bu sayede iki
- * kol tam ortadan geçerek asla kesişmiyor. Aynı yönde dönen bir dönüş kolu
- * er geç giden kolu keser — deneyip gördük, toplar üst üste biniyordu.
- * Merkezdeki U dönüşü yarım tur boşluğun yarısı kadar yarıçapta; dönüş
- * ekranın altına denk getirildi ki kurbağanın olduğu üst bölge boş kalsın.
+ * The return arm turns the opposite way and opens with the SAME pitch as
+ * the inbound arm, so the two arms pass exactly between each other and
+ * never cross. A return arm turning the same way sooner or later cuts the
+ * inbound arm (tried: marbles overlapped). The U-turn at the centre has a
+ * radius of half the half-turn gap; it is placed at the bottom of the board
+ * so the area above, where the frog sits, stays clear.
  */
 function doubleSpiralPath(o: PathOptions): Vec2[] {
   const rOut = 0.98
@@ -166,8 +170,8 @@ function doubleSpiralPath(o: PathOptions): Vec2[] {
     raw.push(place(o, start + D_PI * 2 * u, (rOut - gap * u) * o.outer))
   }
 
-  // Merkezdeki U dönüşü: yarıçapı gap/4 olan yarım çember, giden kolu
-  // dönüş koluna yarım tur boşluk kaydırarak bağlıyor.
+  // U-turn at the centre: a half circle of radius gap/4 that joins the
+  // inbound arm to the return arm, offset by half a turn's gap.
   const hub = gap / 4
   const ur = { x: dcos(endAngle), y: dsin(endAngle) }
   const ut = { x: -dsin(endAngle), y: dcos(endAngle) }
@@ -193,15 +197,15 @@ function doubleSpiralPath(o: PathOptions): Vec2[] {
 }
 
 /**
- * Yukarıdan aşağı inen yılankavi.
+ * Serpentine running from top to bottom.
  *
- * Kıvrım sayısı ekranın oranına bağlı: dar (dikey) ekranda yatay koşular
- * kısaldığı için yol da kısalır, bir iki kıvrım eklemek uzunluğu diğer
- * masalarla aynı bantta tutuyor.
+ * The number of bends depends on the board aspect: on a narrow (portrait)
+ * board the horizontal runs are shorter, so the track is too; one or two
+ * extra bends keep its length in the same band as the other tables.
  *
- * Faz, atıcının bulunduğu yükseklikte (cy - outer * 0.2) eğrinin yatay uca
- * denk gelmesi için kaydırıldı: aksi halde S'nin orta geçişi tam kurbağanın
- * üstünden geçiyordu.
+ * The phase is shifted so the curve reaches a horizontal extreme at the
+ * shooter's height (cy - outer * 0.2); otherwise the S's middle crossing
+ * ran right over the frog.
  */
 function serpentinePath(o: PathOptions): Vec2[] {
   const waves = Math.min(2.8, Math.max(2, 2 + 0.4 / o.squash))
@@ -209,7 +213,7 @@ function serpentinePath(o: PathOptions): Vec2[] {
   const top = -o.outer * 0.94
   const span = o.outer * 1.88
 
-  // Atıcının hizasına (y = cy - 0.2 * outer) düşen t.
+  // The t that lands on the shooter's height (y = cy - 0.2 * outer).
   const tShooter = (-0.2 * o.outer - top) / span
   const phase = D_PI / 2 - D_PI * 2 * waves * tShooter
 
@@ -221,15 +225,15 @@ function serpentinePath(o: PathOptions): Vec2[] {
 }
 
 /**
- * Yatık sekiz — iç içe iki tur.
+ * Lying figure eight: two nested loops.
  *
- * Tek turluk bir sekiz sarmalın yarısı kadar uzunluk veriyor (yatay ve dikey
- * gidiş geliş toplamı kutuyla sınırlı), o yüzden eğri küçülerek ikinci turu
- * atıyor. Merkez tur boyunca aşağı kayıyor: kesişme noktaları üst üste
- * binmesin ve hiçbiri kurbağanın durduğu yere denk gelmesin diye.
+ * A single-loop eight gives half a spiral's length (its horizontal and
+ * vertical travel are bounded by the box), so the curve shrinks and runs a
+ * second loop. The centre drifts down over the loop so the crossing points
+ * do not stack and none of them lands where the frog sits.
  *
- * Gerono eğrisinin sivri loblari tanh ile şişirildi, yoksa yol ortada iki
- * ince dile dönüşüyor.
+ * The Gerono curve's pointed lobes are fattened with tanh; otherwise the
+ * track turns into two thin tongues in the middle.
  */
 function figureEightPath(o: PathOptions): Vec2[] {
   const laps = 2
@@ -247,13 +251,12 @@ function figureEightPath(o: PathOptions): Vec2[] {
 }
 
 /**
- * Köşeleri yuvarlatılmış, içe doğru küçülen dikdörtgen turlar.
+ * Rounded rectangular loops that shrink inwards.
  *
- * Süperelips kullanılıyor: üsteli düşürünce elips dikdörtgene yaklaşıyor,
- * ama köşeler yine türevli kalıyor — kırık çizgiden farklı olarak toplar
- * köşede takılmadan dönüyor. Açıya göre örneklendiğinde köşelerde nokta
- * aralığı on katına çıktığı için çıktı yay uzunluğuna göre yeniden
- * dağıtılıyor.
+ * A superellipse: lowering the exponent pushes the ellipse towards a
+ * rectangle while the corners stay differentiable, so unlike a polyline the
+ * marbles turn the corners without snagging. Sampled by angle the corner
+ * spacing grows tenfold, so the output is redistributed by arc length.
  */
 function labyrinthPath(o: PathOptions): Vec2[] {
   const turnsL = 2.15
@@ -274,11 +277,12 @@ function labyrinthPath(o: PathOptions): Vec2[] {
 }
 
 /**
- * Tek büyük elips, sonunda içeriye kıvrılıp küçük bir halkada biten kuyruk.
+ * One big ellipse whose tail finally curls inwards into a small ring.
  *
- * Sarmaldan farkı: yolun büyük kısmı sabit yarıçapta — oyuncu uzun süre aynı
- * çemberi görüyor. Kıvrım başta hızlı iniyor (kare geçiş), yoksa halkayı
- * ikinci kez teğet geçip kendi üstüne biniyordu.
+ * Unlike the spiral, most of the track keeps a constant radius: the player
+ * watches the same circle for a long time. The curl drops fast at first (a
+ * squared transition); otherwise it grazed the ring a second time and ran
+ * over itself.
  */
 function loopPath(o: PathOptions): Vec2[] {
   const rRing = 0.95
@@ -301,7 +305,7 @@ function loopPath(o: PathOptions): Vec2[] {
   return resample(raw, STEPS)
 }
 
-/** Bölümün yol tipini geometriye çevirir. */
+/** Turns a level's track kind into geometry. */
 export function buildLevelPath(kind: PathKind, o: PathOptions): LevelPath {
   switch (kind) {
     case 'doubleSpiral':

@@ -11,6 +11,7 @@
 
 const HALF_PI_HI = 1.5707963267341256
 const HALF_PI_LO = 6.077100506506192e-11
+/** π as a literal, so no engine-provided constant is involved. */
 export const D_PI = 3.141592653589793
 const LN2_HI = 0.6931471803691238
 const LN2_LO = 1.9082149292705877e-10
@@ -45,6 +46,7 @@ function reduce(x: number): { k: number; r: number } {
   return { k: ((k % 4) + 4) % 4, r }
 }
 
+/** Deterministic `Math.sin` replacement (radians). Use in sim and track code, never `Math.sin`. */
 export function dsin(x: number): number {
   const { k, r } = reduce(x)
   if (k === 0) return sinKernel(r)
@@ -53,6 +55,7 @@ export function dsin(x: number): number {
   return -cosKernel(r)
 }
 
+/** Deterministic `Math.cos` replacement (radians). */
 export function dcos(x: number): number {
   const { k, r } = reduce(x)
   if (k === 0) return cosKernel(r)
@@ -112,6 +115,7 @@ export function dpowAbs(x: number, p: number): number {
   return dexp(p * dlog(a))
 }
 
+/** Deterministic `Math.tanh`; saturates to ±1 beyond |x| > 20. */
 export function dtanh(x: number): number {
   if (x > 20) return 1
   if (x < -20) return -1
