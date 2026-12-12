@@ -2,6 +2,13 @@
 
 Every change bumps the version in `package.json` (shown on the About screen).
 
+## 0.15.0 — 2026-12-12
+
+- Share clips of your best moments: near saves, boss kills, big combos, hero powers and gap shots are found automatically and turned into 8–12 s vertical (9:16) videos with game sound, for TikTok, Shorts, Reels, Telegram, VK and WhatsApp.
+- A "Share clip" button on the win screen and the Daily Tomb / duel result card renders the clip after the level, then shares it through the system share sheet, or downloads it and copies the link.
+- The clip's link opens a ghost duel against your run (Daily Tomb clips open today's tomb).
+- Profile → "My best moments" keeps your last 10 epic moments on the device, each ready to become a clip again.
+
 ## 0.14.0 — 2026-12-12
 
 - Deterministic simulation: fixed 60 Hz ticks, seeded random streams, a canonical board independent of screen size, no engine-dependent maths; the scene only draws. Golden replays match in Chromium, Firefox and Node.
