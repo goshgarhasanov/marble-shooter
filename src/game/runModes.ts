@@ -24,6 +24,7 @@ import { copyText } from './ProfileScene'
 import { FONT, makeButton, PALETTE } from './ui'
 import type { Moment } from '../core/clips'
 import { clipButton } from './clips/ClipButton'
+import { practiceOf } from './runFlow'
 
 export type RunMode =
   | { kind: 'campaign' }
@@ -140,9 +141,7 @@ export class RunExtras {
 
   /** "Again" after a tomb or duel run is always practice: the ranked try is single. */
   static again(mode: RunMode): RunMode {
-    if (mode.kind === 'daily') return { ...mode, ranked: false }
-    if (mode.kind === 'duel') return { ...mode, practice: true }
-    return mode
+    return practiceOf(mode)
   }
 
   // -------------------------------------------------------- ghost race bar

@@ -14,6 +14,7 @@ import { t } from '../i18n'
 import { shopT } from '../i18n/shop'
 import { tt } from '../i18n/tomb'
 import * as net from '../net/server'
+import { GUEST_NAME } from '../profile'
 import { shooterLook } from './characters/shooterTextures'
 import { layoutOf, onResize, type Layout } from './layout'
 import { localTomb, rememberDuel, rememberTombSeed, type RunMode } from './runModes'
@@ -230,7 +231,10 @@ export class DuelScene extends Phaser.Scene {
       rememberDuel(d)
       msg.destroy()
       gildTitle(label(this, cx, l.safeTop + 50 * l.ui, tt('duelTitle'), 36, PALETTE.gold, l))
-      label(this, cx, l.h * 0.3, tt('duelVs', { name: tagged(d.challenger.name || '?', d.challenger.tag) }), 24, PALETTE.text, l)
+      // A guest challenger has no name: "A friend challenges you", never "? challenges you".
+      const who = (d.challenger.name ?? '').trim()
+      const vs = who && who !== GUEST_NAME ? tt('duelVs', { name: tagged(who, d.challenger.tag) }) : tt('duelVsAnon')
+      label(this, cx, l.h * 0.3, vs, 24, PALETTE.text, l)
       if (d.ghost.params.hero) portrait(this, d.ghost.params.hero, cx, l.h * 0.42, 90 * l.ui)
       label(this, cx, l.h * 0.54, tt('duelBeat', { score: d.challenger.score.toLocaleString(), n: d.level }), 20, PALETTE.gold, l)
       const note = d.own ? tt('duelOwn') : d.me && d.me.status !== 'open' ? tt('duelPlayed') : tt('duelOneTry')

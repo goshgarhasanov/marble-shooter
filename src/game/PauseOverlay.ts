@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { Audio } from '../audio'
 import { t } from '../i18n'
+import { tt } from '../i18n/tomb'
 import { getSettings, updateSettings } from '../settings'
 import { reducedMotion } from './Fx'
 import type { Layout } from './layout'
@@ -16,8 +17,18 @@ import {
 
 export interface PauseCallbacks {
   onResume(): void
+  /** Restart — or, in a ranked run, give up (after a confirmation). */
   onRestart(): void
   onMenu(): void
+}
+
+export interface PauseOptions {
+  /**
+   * The tomb's one attempt or a duel: a restart would burn the server's
+   * single ticket, so the second button is "Give up" and both it and
+   * "Menu" ask first — either ends the run with the score so far.
+   */
+  ranked?: boolean
 }
 
 /**
@@ -61,12 +72,18 @@ export class PauseOverlay {
   private open = false
   private destroyed = false
   private settingsOpen = false
+  /** "Give up the ranked attempt?" panel, while it is up. */
+  private confirmRoot: Phaser.GameObjects.Container | null = null
+  private readonly l: Layout
 
   constructor(
     private readonly scene: Phaser.Scene,
     l: Layout,
     callbacks: PauseCallbacks,
+    opts: PauseOptions = {},
   ) {
+    this.l = l
+    const ranked = opts.ranked === true
     const ui = l.ui
     const btnH = Math.round(54 * ui)
     const gap = 14 * ui
@@ -117,10 +134,16 @@ export class PauseOverlay {
     const resume = makeButton(scene, cx, rowY(0), btnW, btnH, t('resume'), callbacks.onResume, {
       fontSize,
     })
-    const restart = makeButton(scene, cx, rowY(1), btnW, btnH, t('restart'), callbacks.onRestart, {
-      fontSize,
-      accent: 0x8b97ad,
-    })
+    const restart = makeButton(
+      scene,
+      cx,
+      rowY(1),
+      btnW,
+      btnH,
+      ranked ? tt('giveUp') : t('restart'),
+      ranked ? () => this.confirm(tt('giveUpRanked'), tt('giveUp'), callbacks.onRestart) : callbacks.onRestart,
+      { fontSize, accent: ranked ? 0xe5484d : 0x8b97ad },
+    )
     const settings = makeButton(
       scene,
       cx,
@@ -131,10 +154,16 @@ export class PauseOverlay {
       () => this.openSettings(),
       { fontSize, accent: 0x8b97ad },
     )
-    const menu = makeButton(scene, cx, rowY(3), btnW, btnH, t('menu'), callbacks.onMenu, {
-      fontSize,
-      accent: 0x8b97ad,
-    })
+    const menu = makeButton(
+      scene,
+      cx,
+      rowY(3),
+      btnW,
+      btnH,
+      t('menu'),
+      ranked ? () => this.confirm(tt('leaveRanked'), t('menu'), callbacks.onMenu) : callbacks.onMenu,
+      { fontSize, accent: 0x8b97ad },
+    )
 
     // Düğmeler MUTLAK koordinatlarla kuruluyor ve kök container 0,0'da:
     // makeButton'ın hover parıltısı container.x/y'yi dünya koordinatı
@@ -295,6 +324,63 @@ export class PauseOverlay {
     return scene.add.container(0, 0, items).setDepth(DEPTH + 1).setVisible(false)
   }
 
+  /**
+   * A small "are you sure" panel over the pause panel: `yes` ends the
+   * ranked run, "Keep playing" goes back to the pause panel.
+   */
+  private confirm(question: string, yesLabel: string, yes: () => void): void {
+    if (this.destroyed) return
+    this.confirmRoot?.destroy()
+    const { scene, l } = this
+    const ui = l.ui
+    const cx = l.w / 2
+    const cy = l.h / 2
+    const panelW = Math.min(l.w * 0.9, 520 * ui)
+    const btnH = Math.round(52 * ui)
+    const panelH = 250 * ui
+    const top = cy - panelH / 2
+    const key = `panel_confirm_${Math.round(panelW)}x${Math.round(panelH)}`
+    panelTexture(scene, key, panelW, panelH, 0xe5484d, { radius: 22 })
+    const dim = scene.add.rectangle(0, 0, l.w, l.h, 0x05070d, 0.85).setOrigin(0).setInteractive()
+    const panel = scene.add.image(cx, cy, key)
+    const text = (y: number, s: string, size: number, color: string): Phaser.GameObjects.Text =>
+      scene.add
+        .text(cx, y, s, {
+          fontFamily: FONT,
+          fontSize: `${Math.round(size * ui)}px`,
+          color,
+          fontStyle: 'bold',
+          align: 'center',
+          wordWrap: { width: panelW - 48 * ui },
+        })
+        .setOrigin(0.5)
+    const title = text(top + 52 * ui, question, 24, PALETTE.gold)
+    const note = text(top + 108 * ui, tt('giveUpNote'), 16, PALETTE.text)
+    const bw = Math.min(panelW * 0.44, 210 * ui)
+    const by = top + panelH - 26 * ui - btnH / 2
+    const close = (): void => {
+      this.confirmRoot?.destroy()
+      this.confirmRoot = null
+      this.root.setVisible(true).setAlpha(1)
+    }
+    const no = makeButton(scene, cx - bw / 2 - 8 * ui, by, bw, btnH, tt('keepPlaying'), close, { fontSize: Math.round(17 * ui) })
+    const ok = makeButton(
+      scene,
+      cx + bw / 2 + 8 * ui,
+      by,
+      bw,
+      btnH,
+      yesLabel,
+      () => {
+        close()
+        yes()
+      },
+      { fontSize: Math.round(17 * ui), accent: 0xe5484d },
+    )
+    this.root.setVisible(false)
+    this.confirmRoot = scene.add.container(0, 0, [dim, panel, title, note, no.container, ok.container]).setDepth(DEPTH + 2)
+  }
+
   private openSettings(): void {
     if (this.destroyed) return
     this.settingsOpen = true
@@ -357,6 +443,8 @@ export class PauseOverlay {
   hide(): void {
     if (!this.open || this.destroyed) return
     this.open = false
+    this.confirmRoot?.destroy()
+    this.confirmRoot = null
     this.settingsOpen = false
     this.scene.tweens.killTweensOf(this.settingsRoot)
     this.settingsRoot.setVisible(false)
@@ -381,5 +469,7 @@ export class PauseOverlay {
     this.scene.events.off('shutdown', this.handleShutdown)
     this.root.destroy()
     this.settingsRoot.destroy()
+    this.confirmRoot?.destroy()
+    this.confirmRoot = null
   }
 }
