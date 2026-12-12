@@ -1,3 +1,10 @@
+/**
+ * Account screen (scene key `account`, online builds only): shows the
+ * player id, issues a login code (shown once), logs in on another device
+ * with id + code, and handles a lost session (log in again or start fresh).
+ * Talks to the server through src/net/server.ts; form fields are real DOM
+ * inputs (domOverlay.ts).
+ */
 import Phaser from 'phaser'
 import { Audio } from '../audio'
 import { t } from '../i18n'

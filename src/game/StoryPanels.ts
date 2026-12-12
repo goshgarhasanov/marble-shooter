@@ -1,3 +1,4 @@
+/** Chapter story panels on papyrus (`showStory`), shown after a chapter's guardian and replayable from the world map. */
 import type Phaser from 'phaser'
 import { GREAT_TABLET } from '../core'
 import { chapterName, chapterSecret, chapterStory, tv } from '../i18n/variety'

@@ -1,3 +1,4 @@
+/** Achievements screen (scene key `achievements`): one row per family of src/core/achievements.ts, the next goal with its progress bar, unlocked tiers marked. */
 import Phaser from 'phaser'
 import { valueOf, type Achievement, type AchievementFamily } from '../core/achievements'
 import { ACHIEVEMENTS, currentStats, unlockedIds } from '../achievements'

@@ -1,3 +1,4 @@
+/** Daily missions screen (scene key `missions`): the day's three missions, the all-done bonus, the 7-day login reward and the countdown to the next day. */
 import * as net from '../net/server'
 import Phaser from 'phaser'
 import { ALL_DONE_BONUS, type MissionKind } from '../core/missions'
