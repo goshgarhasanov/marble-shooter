@@ -8,6 +8,7 @@
 
 import { getSettings, updateSettings, type Settings } from '../settings'
 import * as storage from '../storage'
+import { buildMasterChain, impulseBuffer } from './master'
 
 /**
  * Sessizliğin ESKİ yeri. Artık tek kaynak `Settings`: sessizlik ile ses
@@ -56,19 +57,38 @@ export class AudioEngine {
   private readonly noiseBuffer: AudioBuffer
   private muted: boolean
 
-  constructor() {
-    this.ctx = new AudioContext()
+  /** Between the music bus and the master: dipped under big SFX. */
+  private readonly musicDuck: GainNode
+
+  /** `ctx` is injectable so the whole mix can be rendered offline in tests. */
+  constructor(ctx?: BaseAudioContext) {
+    this.ctx = (ctx ?? new AudioContext()) as AudioContext
 
     this.master = this.ctx.createGain()
-    this.master.connect(this.ctx.destination)
+    // Mastering: rumble filter, air, glue compression and a limiter, so
+    // stacked combo voices never clip (src/audio/master.ts).
+    this.master.connect(buildMasterChain(this.ctx, this.ctx.destination))
 
+    this.musicDuck = this.ctx.createGain()
+    this.musicDuck.connect(this.master)
     this.musicBus = this.ctx.createGain()
     this.musicBus.gain.value = 0.34
-    this.musicBus.connect(this.master)
+    this.musicBus.connect(this.musicDuck)
 
     this.sfxBus = this.ctx.createGain()
     this.sfxBus.gain.value = 0.55
     this.sfxBus.connect(this.master)
+
+    // A short room for the effects, so pops sit in a space instead of
+    // in front of the speaker. High-passed send: no boomy low end.
+    const send = this.ctx.createBiquadFilter()
+    send.type = 'highpass'
+    send.frequency.value = 350
+    const room = this.ctx.createConvolver()
+    room.buffer = impulseBuffer(this.ctx, { seconds: 0.55, preDelay: 0.008, brightHz: 7000, darkHz: 1200, early: 6, seed: 3 })
+    const wet = this.ctx.createGain()
+    wet.gain.value = 0.22
+    this.sfxBus.connect(send).connect(room).connect(wet).connect(this.master)
 
     this.noiseBuffer = this.buildNoise()
 
@@ -138,6 +158,19 @@ export class AudioEngine {
    */
   suspend(): void {
     if (this.ctx.state === 'running') void this.ctx.suspend()
+  }
+
+  /**
+   * Sidechain-style duck: the music dips to `depth` under a big effect and
+   * swells back over `release` seconds.
+   */
+  duck(depth = 0.5, attack = 0.015, release = 0.4): void {
+    const g = this.musicDuck.gain
+    const t = this.ctx.currentTime
+    g.cancelScheduledValues(t)
+    g.setValueAtTime(g.value, t)
+    g.setTargetAtTime(depth, t, attack / 3)
+    g.setTargetAtTime(1, t + attack + 0.06, release / 3)
   }
 
   get now(): number {

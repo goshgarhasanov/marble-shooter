@@ -20,6 +20,7 @@
  * The pure arrangement (`SECTIONS`, `melodyFor`, `LOOP_SECONDS`) is
  * engine-free and unit-tested; `MenuMusic` only turns it into sound.
  */
+import { impulseBuffer } from './master'
 
 export const BPM = 76
 export const STEPS_PER_BAR = 16
@@ -644,22 +645,8 @@ export class MenuMusic {
     this.send(g, 1.4)
   }
 
-  /** Long dark hall: decaying stereo noise with a soft pre-delay. */
+  /** Long dark hall: shared generated impulse (pre-delay, early taps, darkening tail). */
   private hall(seconds: number): AudioBuffer {
-    const ctx = this.ctx
-    const len = Math.floor(ctx.sampleRate * seconds)
-    const buf = ctx.createBuffer(2, len, ctx.sampleRate)
-    const pre = Math.floor(ctx.sampleRate * 0.03)
-    for (let ch = 0; ch < 2; ch++) {
-      const d = buf.getChannelData(ch)
-      let lp = 0
-      for (let i = pre; i < len; i++) {
-        // One-pole low-pass darkens the tail as it decays.
-        const k = 0.25 + 0.7 * (1 - i / len)
-        lp += k * ((Math.random() * 2 - 1) - lp)
-        d[i] = lp * Math.pow(1 - i / len, 2.2)
-      }
-    }
-    return buf
+    return impulseBuffer(this.ctx, { seconds, preDelay: 0.03, brightHz: 6000, darkHz: 380, early: 4, seed: 23 })
   }
 }

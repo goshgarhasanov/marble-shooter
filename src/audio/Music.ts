@@ -1,4 +1,5 @@
 import { AudioEngine, envelope } from './AudioEngine'
+import { impulseBuffer } from './master'
 import { compose, levelMusicParams } from './levelMusic'
 import { LevelSynth } from './levelSynth'
 
@@ -102,16 +103,9 @@ export class Music {
    */
   private buildReverb(): ConvolverNode {
     const ctx = this.engine.ctx
-    const seconds = 3.2
-    const length = Math.floor(ctx.sampleRate * seconds)
-    const buffer = ctx.createBuffer(2, length, ctx.sampleRate)
-
-    for (let ch = 0; ch < 2; ch++) {
-      const data = buffer.getChannelData(ch)
-      for (let i = 0; i < length; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 2.8)
-      }
-    }
+    // Filtered, decorrelated tail with early reflections (src/audio/master.ts):
+    // the highs die first, like a real room.
+    const buffer = impulseBuffer(ctx, { seconds: 3.2, preDelay: 0.02, brightHz: 8000, darkHz: 600, seed: 11 })
 
     const convolver = ctx.createConvolver()
     convolver.buffer = buffer

@@ -54,18 +54,76 @@ export class Sfx {
     src.stop(t + dur + 0.05)
   }
 
+  /** ±`cents` random detune factor: no two hits sound identical. */
+  private jitter(cents = 50): number {
+    return Math.pow(2, ((Math.random() * 2 - 1) * cents) / 1200)
+  }
+
+  /** Output for one voice, panned in the stereo field. */
+  private out(pan: number): AudioNode {
+    if (!pan || typeof this.ctx.createStereoPanner !== 'function') return this.engine.sfxBus
+    const p = this.ctx.createStereoPanner()
+    p.pan.value = Math.max(-1, Math.min(1, pan))
+    p.connect(this.engine.sfxBus)
+    // Disconnect after the longest voice so panners don't pile up.
+    window.setTimeout(() => p.disconnect(), 2500)
+    return p
+  }
+
+  /**
+   * Struck glass: inharmonic sine partials (1, 2.76, 5.4, 8.93 — a free bar /
+   * glass mode series), each a few cents off and decaying faster the higher
+   * it is, spread a little in stereo.
+   */
+  private glass(f: number, t: number, peak: number, dur: number, pan = 0): void {
+    const partials: Array<[number, number, number]> = [
+      [1, 1, 1],
+      [2.76, 0.5, 0.6],
+      [5.4, 0.26, 0.38],
+      [8.93, 0.12, 0.24],
+    ]
+    partials.forEach(([ratio, amp, life], i) => {
+      const freq = f * ratio * this.jitter(6)
+      if (freq > 16000) return
+      this.tone('sine', freq, freq, t, dur * life, peak * amp, this.out(pan + (i % 2 ? 0.25 : -0.25) * (i / 3)))
+    })
+  }
+
+  /** FM bell: carrier `f`, modulator at 3.5×, index sweeping 6 → 0. */
+  private bell(f: number, t: number, peak: number, dur: number, pan = 0): void {
+    const car = this.ctx.createOscillator()
+    const mod = this.ctx.createOscillator()
+    const idx = this.ctx.createGain()
+    const amp = this.ctx.createGain()
+    car.frequency.value = f
+    mod.frequency.value = f * 3.5
+    idx.gain.setValueAtTime(f * 6, t)
+    idx.gain.exponentialRampToValueAtTime(Math.max(1, f * 0.05), t + Math.min(0.3, dur))
+    mod.connect(idx).connect(car.frequency)
+    envelope(amp, t, peak, 0.003, dur)
+    car.connect(amp).connect(this.out(pan))
+    mod.start(t)
+    car.start(t)
+    mod.stop(t + dur + 0.05)
+    car.stop(t + dur + 0.05)
+  }
+
   /** Atış: hava basıncı + düşen ıslık. */
   shoot(): void {
     const t = this.engine.now
-    this.tone('square', 660, 190, t, 0.09, 0.16)
+    const j = this.jitter(40)
+    this.tone('square', 660 * j, 190 * j, t, 0.09, 0.14)
+    this.tone('sine', 1320 * j, 520 * j, t, 0.06, 0.06)
     this.noise(t, 0.06, 0.12, { type: 'highpass', from: 1400 })
   }
 
   /** Topun zincire çarpması: sert cam "tok" sesi. */
   impact(): void {
     const t = this.engine.now
-    this.tone('sine', 420, 240, t, 0.075, 0.22)
-    this.tone('triangle', 1180, 900, t, 0.05, 0.09)
+    const j = this.jitter(60)
+    this.tone('sine', 420 * j, 240 * j, t, 0.075, 0.2)
+    // Glass "tick" on top of the thud.
+    this.glass(1900 * j, t, 0.05, 0.12, (Math.random() - 0.5) * 0.4)
     this.noise(t, 0.05, 0.16, { type: 'bandpass', from: 3200, to: 1600, q: 1.4 })
   }
 
@@ -76,12 +134,16 @@ export class Sfx {
   match(combo: number, ballCount: number): void {
     const t = this.engine.now
     const step = Math.min(combo - 1, 10) * 2 // her combo 2 yarım ses yukarı
-    const base = 523.25 * Math.pow(2, step / 12)
+    const base = 523.25 * Math.pow(2, step / 12) * this.jitter(30)
+    const pan = (Math.random() - 0.5) * 0.5
 
-    // Çan katmanları: temel + beşli + oktav.
-    this.tone('sine', base, base, t, 0.55, 0.20)
-    this.tone('sine', base * 1.5, base * 1.5, t + 0.012, 0.42, 0.12)
-    this.tone('triangle', base * 2, base * 2, t + 0.02, 0.34, 0.09)
+    // Glass pop: struck-glass partials on the root and the fifth, an FM
+    // bell for the bright attack, a detuned octave shimmer.
+    this.glass(base, t, 0.13, 0.6, pan)
+    this.glass(base * 1.5, t + 0.012, 0.07, 0.45, -pan)
+    this.bell(base * 2, t, 0.06 + Math.min(combo, 6) * 0.008, 0.4, pan * 0.5)
+    this.tone('triangle', base * 2 * this.jitter(8), base * 2, t + 0.02, 0.3, 0.05)
+    if (combo >= 2) this.engine.duck(0.55, 0.012, 0.45)
 
     // Alt vuruş: patlamaya ağırlık verir.
     this.tone('sine', 110, 46, t, 0.2, 0.34)
@@ -107,6 +169,7 @@ export class Sfx {
 
   lose(): void {
     const t = this.engine.now
+    this.engine.duck(0.3, 0.05, 1.6)
     this.tone('sawtooth', 320, 55, t, 1.3, 0.26)
     this.tone('sine', 160, 40, t + 0.05, 1.2, 0.2)
     this.noise(t, 0.9, 0.12, { type: 'lowpass', from: 1800, to: 180 })
@@ -114,11 +177,13 @@ export class Sfx {
 
   win(): void {
     const t = this.engine.now
+    this.engine.duck(0.4, 0.02, 1.2)
     // Yükselen majör arpej.
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5]
     notes.forEach((f, i) => {
-      this.tone('triangle', f, f, t + i * 0.09, 0.45, 0.18)
-      this.tone('sine', f * 2, f * 2, t + i * 0.09, 0.3, 0.07)
+      const pan = (i / (notes.length - 1) - 0.5) * 0.8
+      this.tone('triangle', f, f, t + i * 0.09, 0.45, 0.14, this.out(pan))
+      this.bell(f * 2, t + i * 0.09, 0.05, 0.5, pan)
     })
   }
 
@@ -134,8 +199,9 @@ export class Sfx {
   /** Menü/ayar düğmeleri. */
   uiClick(): void {
     const t = this.engine.now
-    this.tone('sine', 880, 880, t, 0.06, 0.14)
-    this.tone('sine', 1320, 1320, t + 0.02, 0.05, 0.07)
+    const j = this.jitter(50)
+    this.tone('sine', 880 * j, 880 * j, t, 0.06, 0.14)
+    this.tone('sine', 1320 * j, 1320 * j, t + 0.02, 0.05, 0.07)
   }
 
   uiHover(): void {
@@ -145,6 +211,7 @@ export class Sfx {
   /** Anons öncesi çalan kısa yükseliş — sesli callout'a güç katar. */
   stinger(combo: number): void {
     const t = this.engine.now
+    this.engine.duck(0.5, 0.015, 0.6)
     const base = 392 * Math.pow(2, Math.min(combo - 2, 6) / 12)
     this.tone('sawtooth', base * 0.5, base * 2, t, 0.22, 0.1)
     this.tone('triangle', base * 2, base * 3, t + 0.05, 0.28, 0.08)
