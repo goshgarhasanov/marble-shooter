@@ -7,15 +7,24 @@ for anyone extending the project — or for future me.
 - [Audio: everything is synthesised](#audio-everything-is-synthesised)
 - [Responsive layout](#responsive-layout)
 - [Genre mechanics and what is missing](#genre-mechanics-and-what-is-missing)
-- [Levels: four axes, one file](#levels-four-axes-one-file)
+- [Levels: one curve, many rules](#levels-one-curve-many-rules)
 - [Hero powers](#hero-powers)
+- [Deterministic simulation and server replay](#deterministic-simulation-and-server-replay)
 - [Balance and tuning](#balance-and-tuning)
+- [Startup and bundle](#startup-and-bundle)
+- [Testing and CI](#testing-and-ci)
 - [Release plan](#release-plan)
+- [Accounts, sessions and days (online)](#accounts-sessions-and-days-online)
 
 ## Rendering: everything is generated
 
-There is not a single image file in the repository. Every texture is drawn
-with the **Canvas 2D API** at startup in `src/game/textures.ts`.
+The game ships no image file. Every texture is drawn with the **Canvas 2D
+API** at runtime: `src/game/textures.ts` (texture keys, frog, coins, icons),
+`marble3d.ts`, `track3d.ts`, `scenery/`, `characters/`, `egyptMenu.ts` /
+`egyptPaint.ts` (the title screen) and the shop art. Painters are lazy: each
+checks whether its texture exists, so `textureBudget.ts` can drop textures
+keyed by level or screen size (a level's track, theme frogs, the menu
+backdrop per viewport size) and they are repainted when needed again.
 
 Canvas 2D is used rather than Phaser's `Graphics` because it supports
 gradients, real drop shadows (`shadowBlur`) and repeating patterns
@@ -24,41 +33,42 @@ coloured shapes and surfaces that read as glass and stone.
 
 ### Marbles
 
-Each marble is seven stacked layers, and each one corresponds to something
-real glass does:
+Glass marbles that really roll (`src/game/marble3d.ts`). A chain marble is
+three batched sprites plus a shadow:
 
-1. Sphere body gradient, light source upper-left
-2. Internal scattering — the soft colour density inside the glass
-3. Bounce light creeping in from the lower-right rim
-4. **Caustic** — the bright crescent light forms after passing through glass
-5. Inner edge darkening, which finishes the volume
-6. Soft primary specular highlight
-7. A small sharp secondary glint
+1. **Roll**: a grey albedo frame from a 32-frame, 128 px atlas (the veins
+   and bubbles inside the glass, sphere-mapped), tinted with the marble
+   colour and turned to the path tangent; the frame follows the distance
+   travelled, so the pattern turns over as the marble moves.
+2. **Symbol**: the colour-blind mark, carved in, never rotating.
+3. **Shade**: one shared lighting overlay that never rotates (limb
+   darkening, key light, subsurface glow, caustic, environment reflection,
+   Fresnel rim, specular and glints).
 
-Marbles are rendered at 160 px and scaled down, so they stay crisp on
-high-density displays.
+Grey plus tint means one atlas serves every colour and every colour-blind
+palette. Premium sets (`marbleStyles.ts`, `marbles/sets.ts`) paint their own
+material into a still texture instead. Textures are power-of-two, so WebGL
+builds mipmaps and scaled-down marbles stay clean.
 
 ### Track
 
-The path is stroked into one full-screen canvas texture, once:
-
-1. A drop shadow onto the floor — this is what makes the channel read as
-   carved rather than painted
-2. A stone border stroked with a noise pattern
-3. A lighter top edge, offset upward, for the lit rim
-4. The dark inner channel
-5. An inner shadow via `source-atop`, dark at the walls
-6. A thin gold guide line so the route stays readable
-
-### Background
-
-Dark base, then large-scale mottling from dozens of soft radial blobs, a fine
-grain pattern in `overlay` mode, and finally a vignette that pulls the eye to
-the play area.
+A carved stone groove lit on the CPU from a height map (`track3d.ts`): the
+path is stroked many times with shrinking widths to build the cross-section
+(floor, raised polished lip, concave groove); normals come from the height
+map's gradient, lit by the same upper-left key light as the marbles, with
+ambient occlusion from depth, a tight specular on the lip and a soft drop
+and contact shadow. Baked once per level into one texture; no per-frame
+cost. The palette (`src/game/theme.ts`: stone, channel, guide line, the air
+tint of the groove, the frog colour) is one of six measured themes; the
+scenery picks the theme (`sceneryTrack`), and `levelTheme` hue-shifts only
+the air tint per level.
 
 ### Frog and cursor
 
-The shooter is a top-down frog drawn facing up; aiming rotates it. A smaller
+The shooter is a top-down frog drawn facing up at 3× (660 px); aiming
+rotates it. `frogRig` splits it into a body and moving parts, so the eyes
+follow the aim, the lids blink and the tongue flicks; patterned and premium
+frogs painted elsewhere register their source so they get the same rig. A
 32 px version is exported as a `data:` URI and set as the CSS cursor.
 
 ### Level scenery: one hundred living backgrounds
@@ -92,9 +102,10 @@ the variant sets the key, tempo, motif seed and section order. A piece is
 a two-bar motif that repeats and varies over a chord progression, laid out
 in 8-bar A/B/C sections and looping in 62-90 s. `levelSynth.ts` plays the
 score with one or two oscillators per note (tone colour from PeriodicWaves
-built once, filters shared per part), on `Music`'s existing lookahead timer.
-`Music.setLevel(n)` crossfades from the ambient piece to the level piece;
-near the hole, a "hot" drum layer joins and the tempo rises up to 8 %.
+built once, filters shared per part), on `Music`'s lookahead timer.
+`Music.setLevel(n)` crossfades from the previous piece; leaving the level
+hands over to the title theme. Near the hole, a "hot" drum layer joins and
+the tempo rises up to 8 %.
 
 ## Audio: everything is synthesised
 
@@ -103,19 +114,29 @@ filtered noise through the **Web Audio API**.
 
 ### Music
 
-A procedural loop in **Phrygian dominant** on A — the scale that gives the
-genre its "ancient temple" colour. Four bars of sixteenth steps drive a kick,
-shaker, woodblock, bass, marimba lead and a pad.
+Two engines, no audio files:
+
+- **Title theme** (`menuMusic.ts`): an original "temple of the gods" piece
+  in the double harmonic scale on D, 24 bars at 76 BPM (~76 s): drone,
+  formant choir, ney, oud, low horns, frame drums and gongs, in six 4-bar
+  sections. Ornaments, octave lifts and fills come from a PRNG seeded by the
+  loop number, so no two passes are identical. The arrangement is pure and
+  unit-tested; `MenuMusic` only plays it.
+- **Level music** (`levelMusic.ts` + `levelSynth.ts`, see
+  [Level music](#level-music)): one piece per level or event world, hosted
+  by `Music.ts` (the lookahead timer, a shared convolution reverb and the
+  crossfade between pieces).
 
 Timing uses **lookahead scheduling** against the audio clock rather than
-`setInterval` alone, so timer jitter cannot smear the beat. Tempo rises from
-96 to 130 BPM as the chain approaches the skull, and an extra percussion
-layer enters — pressure you can hear without looking.
+`setInterval` alone, so timer jitter cannot smear the beat. Danger never
+changes the title theme; in a level it adds the hot drum layer and up to 8 %
+tempo.
 
 > One subtlety worth keeping: when a tab is backgrounded, `setInterval` is
 > throttled and the scheduler falls behind the audio clock. Without a resync
 > guard, returning to the tab schedules hundreds of past-dated notes that all
-> fire at once. `Music.schedule()` resyncs when it detects that gap.
+> fire at once. The schedulers resync when they detect that gap, and
+> `audio/lifecycle.ts` suspends all audio while the tab is hidden.
 
 ### Sound effects
 
@@ -133,28 +154,23 @@ not guaranteed.
 
 ## Responsive layout
 
-The canvas always fills the window (`Scale.RESIZE`) — no letterboxing. The
-layout is **derived from the real viewport** in `src/game/layout.ts` rather
-than being a fixed design that gets scaled.
+The canvas always fills the window, sized in device pixels and shown at CSS
+size (`game/dpr.ts`), so it stays sharp on HiDPI screens — no letterboxing.
+The layout (HUD, text scale, safe-area insets, the free play area) is
+**derived from the real viewport** in `src/game/layout.ts` rather than being
+a fixed design that gets scaled.
 
-```
-ui      = clamp(min(w / 900, h / 620), 0.62, 1.3)   // text and button scale
-squash  = clamp(availW / availH, 0.5, 1.9)          // spiral aspect ratio
-outer   = min(availW / 2 / squash, availH / 2) * 0.97
-scale   = outer / 244                                // world scale factor
-```
+The board itself is **canonical**: the simulation always plays the same
+board (outer radius 244, fixed aspect `CANON_SQUASH32`), so a run is the
+same on every screen and can be replayed and compared (Daily Tomb, duels,
+server verification). `src/game/simView.ts` only fits it into the play area
+with one uniform scale and an offset, and turns it by 90° when that fits
+noticeably better (a landscape board on a portrait phone). Uniform scaling
+keeps every relation the rules care about, so rendering never touches
+gameplay.
 
-That `scale` feeds `scaledConfig()`, which multiplies every distance-based
-constant: ball size, spacing, march speed, pullback speed, projectile speed
-and bomb radius. Because they all scale together, the time it takes the chain
-to cross the board is identical on every device.
-
-Verified at 390×844, 844×390, 820×1180 and 1600×900 — the canvas fills the
-window at all four, and the spiral reshapes from a tall ellipse in portrait
-to a wide one in landscape.
-
-Rotating mid-game does not restart the level: the camera refits to the new
-viewport and progress is preserved. The next level is built for the new size.
+Rotating mid-game does not restart the level: the views are rebuilt for the
+new fit and the run goes on.
 
 ## Genre mechanics and what is missing
 
@@ -183,26 +199,34 @@ Two subtleties that are easy to get wrong:
 ### Deliberately not implemented
 
 - Tunnels that hide sections of the chain
-- Levels with two simultaneous tracks
-- Temple/stage progression with rising speed
 - Ace-time bonus
 
-All four need authored levels and a path editor. They are a separate piece of
-work from the mechanics, which is why the current build uses one procedural
-spiral.
+Both need authored paths (a path editor); two simultaneous tracks (twin
+levels) and chapter progression with rising speed are in.
 
-## Levels: four axes, one file
+## Levels: one curve, many rules
 
-A level changes four things at once — track shape, colour count, march speed
-and visual theme. Changing one reads as the same level with a tweak; changing
-all four makes one mechanic feel like twelve places.
+`src/core/levels.ts` holds only numbers and has no engine dependency, so the
+difficulty curve is verified by reading it (`test/levels.test.ts`) and by
+playing it headless (`scripts/simBot.ts`), never by hand.
 
-The split is deliberate. `src/core/levels.ts` holds only numbers and has no
-engine dependency, so the difficulty curve is verified by reading it
-(`test/levels.test.ts`) rather than by playing. The pieces it names are built
-elsewhere: `src/game/levelPath.ts` turns a `PathKind` into a polyline,
-`src/game/theme.ts` turns a `ThemeId` into a palette, and `GameScene` is the
-only place that knows about both.
+- **Base curve** (`baseSpec`): speed, marble count, meter target, pre-fill
+  rise on every level; colour clustering falls; colours step 3 → 6.
+- **Track**: the first twelve levels keep the original hand-made order, then
+  six shapes cycle, so neighbours never share one. Shapes are built in
+  `src/core/sim/paths.ts` (shared with the server).
+- **Rules** (`mechanicsOf`): each mechanic has a teaching level
+  (`MECHANIC_INTRO`) that carries only it, slower; every tenth level is a
+  guardian with a fixed set of extras; a chapter's first level is a classic
+  breather; the rest draw one or two unlocked rules, deterministic per level,
+  never the same set twice in a row, never the clock and the shot limit
+  together.
+- **Spikes are tuned with the sim bot**: e.g. late serpentine levels (its
+  rows hide each other) get longer colour runs (`RULES.serpentineCluster`).
+  Level 86 had been won 4 of 12 by the HUMAN bot between neighbours at
+  12 of 12; now 7 of 12. A slower chain did not help there.
+- **Look and sound** come from the scenery (`src/core/scenes.ts`), not from
+  the level table: 20 archetypes × 5 variants, each with its own music.
 
 Two decisions worth keeping:
 
@@ -213,10 +237,9 @@ Two decisions worth keeping:
   the jungle floor, so that level's frog is pink; the amber frog belongs to the
   purple dusk level. Measured frog-to-floor contrast runs 3.8–8.4.
 
-Track textures are cached by a key that includes the theme *and* a cheap
-fingerprint of the path — the old key (size plus spacing) considered two
-different levels the same track and served the first one's stone channel for
-both.
+Changing a level's numbers changes its replays: golden levels must not move
+(`test/sim.golden.test.ts`), and a change that alters any replay needs a
+`SIM_VERSION` bump.
 
 ## Hero powers
 
@@ -297,8 +320,9 @@ only draws. The server runs the same file to check every run.
   one subsystem cannot shift another.
 - **Maths:** `dmath.ts` (polynomial `sin/cos/exp/log/tanh`, built from
   `+ − × ÷` only), so every engine gets bit-identical results. The board is
-  canonical (fixed size; the screen's aspect ratio is a quantised
-  `squash32` parameter), aim is an integer vector (`AIM_UNIT = 8` per px).
+  canonical (fixed size and aspect; `squash32` stays in the wire format but
+  the simulation ignores any value but `CANON_SQUASH32`), aim is an integer
+  vector (`AIM_UNIT = 8` per px).
 - **Inputs** (`SimInput`): `fire {ax, ay}`, `swap`, `power {ax, ay}`,
   `continue`, `adBomb`. Inputs recorded at tick *t* apply
   before step *t+1*. `Recorder` logs them and a state hash every 300 ticks.
@@ -427,7 +451,8 @@ ads (an `AdProvider` handed to `src/ads`), loading and gameplay events,
 language, server clock, cloud save, share and login. Back-ends: web,
 Yandex Games, CrazyGames v3, Poki, Telegram Mini App. `buildPlatform()`
 compares `import.meta.env.VITE_TARGET` against constants, so each build
-carries only its own portal's code (tested in `test/buildTargets.test.ts`).
+carries only its own portal's code (tested in `test/builds/buildTargets.test.ts`,
+`npm run test:builds`).
 Ad cadence is one pure class, `AdPolicy`: never after a loss, never two
 levels in a row, none in the first levels, a time gap and a session cap,
 rewarded only on the player's tap, no ads in ranked runs. Poki builds run
@@ -445,7 +470,54 @@ more than it sounds: getting difficulty right needs real player data, and
 waiting on review cycles to test a curve is how balancing stalls.
 
 Because `src/core/` has no engine dependency, a balance change can be
-validated by simulating thousands of frames in a test instead of playing.
+validated by simulating thousands of frames in a test instead of playing:
+`scripts/simBot.ts` plays levels with PERFECT / HUMAN / WEAK skill, and the
+same bot calibrates the server's plausibility bounds (`server/validate.ts`):
+honest bot runs must never be rejected.
+
+## Startup and bundle
+
+- Phaser is its own chunk (cached across game updates); the game chunk is
+  ~250 KB gzipped; the clip renderer (`src/game/clips/render.ts`, the hidden
+  game, composer and recorder) is a separate chunk imported on the first
+  clip request.
+- Fonts: Cinzel Decorative (two weights, ~15 kB each) and Noto Sans Egyptian
+  Hieroglyphs **subset to the glyphs the game draws** (`src/fonts/`, 8 kB
+  instead of ~400 kB). `npm run fonts` (`scripts/subset-hieroglyphs.ts`,
+  needs `pyftsubset` from fonttools + brotli) scans `src/` and regenerates
+  it; `test/fonts.test.ts` fails when a new glyph is missing. Fonts are
+  never inlined as `data:` URLs (the CSP has `font-src 'self'`).
+- Boot (`src/main.ts`) starts the font loads first, then waits for the
+  platform SDK and cloud save, then for the fonts (bounded at 2.5 s).
+  Throttled to 1.6 Mbps / 150 ms, the menu is up after ~5.3 s (it was
+  ~7.3 s with the full hieroglyph face).
+- Hot paths allocate nothing per frame: `ChainView` draws through one bound
+  callback and scratch vectors (`Polyline.pointAtInto` / `tangentAtInto`),
+  projectile views are kept per flying marble.
+
+## Testing and CI
+
+| Command | What |
+|---|---|
+| `npm test` | node:test: core, sim (golden replays), powers, client sync and API guards, server on PGlite |
+| `npm run test:engines` | the golden replays in headless Chromium and Firefox, hashes compared with Node |
+| `npm run test:builds` | the five portal builds compile and carry only their own SDK |
+| `npm run test:smoke` | `scripts/smoke.ts`: builds with `VITE_EXPOSE_GAME=1`, serves on loopback, drives headless Chromium over CDP (no Playwright dependency): boot, menu, level 1 with real clicks, shop, map, Daily Tomb; fails on any uncaught page error or a missing service worker |
+
+Browsers come from `scripts/browsers.ts` (env `CHROMIUM` / `FIREFOX`,
+Playwright's cache, then the system install). `.github/workflows/ci.yml`
+runs `tsc` and all four on every push and pull request; `deploy.yml` runs
+`npm test` before publishing to GitHub Pages.
+
+### The client's trust boundary
+
+Online, every API answer is `unknown` until a per-endpoint guard
+(`src/net/guards.ts`) accepts its shape; a malformed body counts as a failed
+call, which every caller already treats as offline. Profile snapshots are
+applied only when well-formed. `isSimParams` (`src/core/sim/guard.ts`)
+checks run tickets and duel ghosts before they reach a `LevelSim`. Local
+storage goes only through `src/storage.ts` (tested), so the in-memory
+fallback and the cloud save cover every key.
 
 ## Release plan
 
@@ -508,11 +580,10 @@ continue is on offer — otherwise a revived level would be recorded twice.
 
 ## Next steps
 
-- Power-up expansion and a level editor (`phaser3-plugin-pathbuilder` can
-  author paths that feed `Polyline`)
-- A GameDistribution provider implementing the `AdProvider` interface
-- Multi-level progression, so the interstitial sits at a real level boundary
-  rather than at "play again"
+- A level editor (`phaser3-plugin-pathbuilder` can author paths that feed
+  `Polyline`), then tunnels and the ace-time bonus
+- A GameDistribution back-end implementing the `Platform` interface
+- Lazy-load more rarely used screens and the shop art
 
 ## Accounts, sessions and days (online)
 

@@ -39,7 +39,7 @@ What the code already handles on every portal (see `src/platform/`):
 
 ### Yandex Games (games.yandex.ru, console: yandex.ru/games/console)
 
-- [ ] `npm run build:yandex`, zip `dist-yandex/` (limit 100 MB; ours is ~3 MB).
+- [ ] `npm run build:yandex`, zip `dist-yandex/` (limit 100 MB; ours is ~2.3 MB).
 - [ ] Create the draft, upload the zip. Languages: **ru** (required), **tr**, **en**, **az** is not a Yandex UI language: the game still detects it from the browser.
 - [ ] SDK checks in the draft's debug panel: `LoadingAPI.ready()` fires once, `GameplayAPI.start/stop` pair correctly, ads come only from `ysdk.adv`.
 - [ ] Cloud save: player data (`player.setData`) works for guests and signed-in players; nothing else stores progress server-side on this build.
