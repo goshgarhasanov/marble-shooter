@@ -15,6 +15,7 @@ import { Worker } from 'node:worker_threads'
 import { availableParallelism } from 'node:os'
 import { runJob, type ReplayJob, type ReplayOutcome } from './job'
 
+/** Anything that can replay a job (the pool, or an in-process fake in tests). */
 export interface Replayer {
   run(job: ReplayJob): Promise<ReplayOutcome>
   close(): Promise<void>
@@ -48,6 +49,7 @@ function newWorker(): Worker {
   return new Worker(new URL('./replayWorker.mjs', self))
 }
 
+/** `size` worker threads running `replayWorker.mjs`; a timed-out worker is killed and replaced. */
 export class ReplayPool implements Replayer {
   private readonly slots: Slot[] = []
   private readonly queue: Pending[] = []

@@ -40,6 +40,7 @@ function expandIPv6(addr: string): string[] {
   return [...h, ...Array<string>(8 - h.length - t.length).fill('0'), ...t]
 }
 
+/** Thrown by the semaphore when its queue is full; the route answers 503 with Retry-After. */
 export class BusyError extends Error {
   constructor() {
     super('busy')

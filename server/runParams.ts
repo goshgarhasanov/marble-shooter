@@ -18,6 +18,7 @@ export const MAX_ASSIST_FAILS = 3
 /** Window that counts as "this session" for the win streak and the assist. */
 export const SESSION_WINDOW_MS = 2 * 3600_000
 
+/** What the client may say about its session (only cosmetic/ignored fields). */
 export interface ClientSession {
   squash32?: number
   lives?: number
@@ -25,6 +26,7 @@ export interface ClientSession {
   nextLifeAt?: number
 }
 
+/** A recent run of the account, used for the failure assist and the win streak. */
 export interface PastRun {
   level: number
   cleared: boolean
@@ -58,6 +60,7 @@ export function accountSalt(userId: string): number {
   return h >>> 0
 }
 
+/** Builds a campaign run's `SimParams` from the server's own records (tests: test/replay.test.ts, test/server.test.ts). */
 export function campaignParams(input: {
   level: number
   seed: number

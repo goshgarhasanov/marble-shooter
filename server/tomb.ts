@@ -26,6 +26,7 @@ export function tombSeed(secret: string, day: string): number {
   return createHmac('sha256', secret).update('tomb:' + day).digest().readUInt32LE(0) >>> 1
 }
 
+/** Why ranked tomb play is refused (403 `tomb_locked`). */
 export type TombLock = 'account_age' | 'progress'
 
 /**
@@ -48,6 +49,7 @@ export function tombEligibility(
 /** Leaderboard rows hide banned and flagged accounts and nameless guests. */
 const VISIBLE = `t.status = 'done' AND u.banned = false AND u.suspicion < 5`
 
+/** One leaderboard row (public name, id tag, score, hero badge). */
 export interface TombBoardRow {
   name: string
   /** End of the player id: two players never look the same. */
@@ -57,6 +59,7 @@ export interface TombBoardRow {
   badge: string | null
 }
 
+/** The day's top `limit` paid tomb runs and the player count. */
 export async function tombBoard(q: Queryable, day: string, limit = 20): Promise<{ top: TombBoardRow[]; players: number }> {
   const { rows } = await q.query<{ name: string; public_id: string; score: number; cleared: boolean; badge: string | null }>(
     `SELECT u.name, u.public_id, t.score, t.cleared, t.badge FROM tomb_entries t JOIN users u ON u.id = t.user_id

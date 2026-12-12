@@ -8,16 +8,19 @@
  */
 import pg from 'pg'
 
+/** Anything that can run a parameterised query (the pool or a transaction). */
 export interface Queryable {
   query<T = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<{ rows: T[] }>
 }
 
+/** The database handle the app uses: queries, transactions, close. */
 export interface Db extends Queryable {
   /** Runs `fn` in one transaction; rolls back if it throws. */
   tx<T>(fn: (q: Queryable) => Promise<T>): Promise<T>
   close(): Promise<void>
 }
 
+/** Production `Db` on a `pg` pool (10 connections, 5 s statement timeout). */
 export function pgDb(connectionString: string): Db {
   const pool = new pg.Pool({
     connectionString,
@@ -47,6 +50,13 @@ export function pgDb(connectionString: string): Db {
   }
 }
 
+/**
+ * The whole schema, idempotent (`IF NOT EXISTS`, additive `ALTER`s). To
+ * change it: append statements here (never edit or drop old ones in place,
+ * existing servers replay this text), add a test on PGlite, and on the
+ * server run `node index.mjs --migrate-only` with the OWNER role
+ * (deploy/deploy.sh does it). The app role has DML rights only.
+ */
 export const SCHEMA = /* sql */ `
 CREATE TABLE IF NOT EXISTS users (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -300,6 +310,7 @@ CREATE TABLE IF NOT EXISTS ad_rewards (
 );
 `
 
+/** Runs `SCHEMA` one statement at a time (PGlite's `query` is single-statement). */
 export async function migrate(db: Queryable): Promise<void> {
   // One statement per call: works on every driver (PGlite's `query` is single-statement).
   const statements = SCHEMA.split(/;\s*\n/)

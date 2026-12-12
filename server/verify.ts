@@ -13,11 +13,13 @@ import { heroPower } from '../src/core/powers'
 
 /** Simulated time may exceed the ticket's wall time by this much (clock skew, latency). */
 export const SIM_TIME_SLACK_S = 3
+/** Simulated time may exceed the ticket's wall-clock age by at most 3 % (clock jitter). */
 export const SIM_TIME_SLACK_RATIO = 1.03
 /** Unpaused wall time more than this × simulated time (+ slack) looks like slow motion. */
 export const SLOW_MOTION_RATIO = 3
 export const SLOW_MOTION_SLACK_S = 60
 
+/** What the server does with a replayed run. */
 export interface Verdict {
   /** paid: the replayed result counts. rejected: nothing is paid. */
   status: 'paid' | 'rejected'
@@ -45,6 +47,11 @@ export function submissionOf(s: SimSummary): RunSubmission {
   }
 }
 
+/**
+ * Turns a replay outcome into paid / rejected plus flags: early logs,
+ * slow motion, implausible counters (server/validate.ts). Tests:
+ * test/replay.test.ts, test/validate.test.ts.
+ */
 export function judge(level: number, outcome: ReplayOutcome, wallMs: number, pausedMs = 0, hero: string | null = null): Verdict {
   if (!outcome.ok && outcome.error === 'early') {
     // More ticks than the ticket's age allows: refused before simulating.
