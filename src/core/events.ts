@@ -135,8 +135,6 @@ function localWeekday(ms: number): number {
   return new Date(ms + EVENT_TZ_OFFSET_MIN * 60_000).getUTCDay()
 }
 
-
-
 // ------------------------------------------------------------ tracks
 
 /** Stage levels: easy-to-medium campaign rules, a different slice per festival. */
@@ -331,9 +329,3 @@ export function countdown(fromMs: number, toMs: number): { days: number; hours: 
   }
 }
 
-/** `yyyy-mm-dd` of the event's first and last day (for the copy). */
-export function eventDates(ev: GameEvent): { first: string; last: string } {
-  return { first: localDate(ev.start), last: localDate(ev.end - 1) }
-}
-
-export const _internal = { saturdayOf, weekend }

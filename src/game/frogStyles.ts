@@ -46,53 +46,6 @@ function rng(seed: number): () => number {
   }
 }
 
-/** Clip to body + head (the frog's "skin" area). */
-/** Leg ellipses as drawFrog paints them: [x offset, y, rx, ry, rotation per side]. */
-export const FROG_LEGS: ReadonlyArray<[number, number, number, number, number]> = [
-  [52, 148, 26, 38, 0.62],
-  [44, 92, 16, 26, -0.35],
-]
-
-function skinPath(ctx: CanvasRenderingContext2D, cx: number, shrink: number): void {
-  ctx.beginPath()
-  for (const [dx, y, rx, ry, rot] of FROG_LEGS) {
-    for (const side of [-1, 1]) {
-      ctx.moveTo(cx + side * dx + rx - shrink, y)
-      ctx.ellipse(cx + side * dx, y, rx - shrink, ry - shrink, side * rot, 0, TAU)
-    }
-  }
-  ctx.moveTo(cx + 58 - shrink, 112)
-  ctx.ellipse(cx, 112, 58 - shrink, 66 - shrink, 0, 0, TAU)
-  ctx.moveTo(cx + 48 - shrink, 68)
-  ctx.ellipse(cx, 68, 48 - shrink, 46 - shrink, 0, 0, TAU)
-}
-
-/** Clip to legs + body + head (the frog's "skin" area). */
-export function clipSkin(ctx: CanvasRenderingContext2D, cx: number): void {
-  skinPath(ctx, cx, 1)
-  ctx.clip('nonzero')
-}
-
-/** Re-ink every skin outline after a surface was painted over it. */
-export function inkSkin(ctx: CanvasRenderingContext2D, cx: number): void {
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)'
-  ctx.lineWidth = 4
-  for (const [dx, y, rx, ry, rot] of FROG_LEGS) {
-    for (const side of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(cx + side * dx, y, rx, ry, side * rot, 0, TAU)
-      ctx.stroke()
-    }
-  }
-  ctx.lineWidth = 4.5
-  ctx.beginPath()
-  ctx.ellipse(cx, 112, 58, 66, 0, 0, TAU)
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.ellipse(cx, 68, 48, 46, 0, 0, TAU)
-  ctx.stroke()
-}
-
 /** Polished-metal reflections: bright bands across the curvature. */
 function metalSheen(ctx: CanvasRenderingContext2D, cx: number, strength: number): void {
   ctx.save()

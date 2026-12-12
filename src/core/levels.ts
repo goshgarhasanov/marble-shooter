@@ -6,15 +6,15 @@
  * dahil). Dördü birden değişince aynı mekanik on iki kez taze hissettiriyor —
  * portalda oyuncuyu kaybettiren şey "hep aynı" hissidir.
  *
- * Bu dosya Phaser'a dokunmaz: eğri üretimi `src/game/levelPath.ts`, renk ve
- * doku `src/game/theme.ts` tarafında. Burada sadece SAYILAR var, böylece
+ * Bu dosya Phaser'a dokunmaz: eğri üretimi `src/core/sim/paths.ts`, görünüm
+ * sahne tablosunda (`src/core/scenes.ts`). Burada sadece SAYILAR var, böylece
  * zorluk eğrisi tarayıcı açmadan test edilebiliyor.
  */
 
 import { BALANCE } from './balance'
 import { mulberry32, pick } from './rng'
 
-/** Yolun şekli — üretimi `src/game/levelPath.ts` yapar. */
+/** Yolun şekli — üretimi `src/core/sim/paths.ts` yapar. */
 export type PathKind =
   | 'spiral'
   | 'doubleSpiral'
@@ -23,7 +23,7 @@ export type PathKind =
   | 'labyrinth'
   | 'loop'
 
-/** Görsel tema kimliği — paleti `src/game/theme.ts` çözer. */
+/** Track palette id: the scenery picks it (src/core/scenes.ts), `src/game/theme.ts` resolves it. */
 export type ThemeId = 'temple' | 'jungle' | 'ice' | 'volcano' | 'dusk' | 'abyss'
 
 export interface LevelSpec {
@@ -45,7 +45,6 @@ export interface LevelSpec {
    * göremediği kadar değiştirebiliyor.
    */
   parShots: number
-  theme: ThemeId
   /** Marbles already on the track when the level starts. */
   preFill: number
   /**
@@ -179,25 +178,24 @@ const PATHS: readonly PathKind[] = [
   'figureEight',
   'labyrinth',
 ]
-const THEMES: readonly ThemeId[] = ['temple', 'jungle', 'ice', 'dusk', 'volcano', 'abyss']
 
 /**
- * Track and theme of the first twelve levels, kept from the original
- * hand-made set so the opening plays the same as before.
+ * Track of the first twelve levels, kept from the original hand-made set so
+ * the opening plays the same as before.
  */
-const OPENING: ReadonlyArray<{ path: PathKind; theme: ThemeId }> = [
-  { path: 'spiral', theme: 'temple' },
-  { path: 'serpentine', theme: 'jungle' },
-  { path: 'spiral', theme: 'temple' },
-  { path: 'loop', theme: 'ice' },
-  { path: 'doubleSpiral', theme: 'dusk' },
-  { path: 'figureEight', theme: 'jungle' },
-  { path: 'labyrinth', theme: 'volcano' },
-  { path: 'serpentine', theme: 'ice' },
-  { path: 'doubleSpiral', theme: 'abyss' },
-  { path: 'figureEight', theme: 'volcano' },
-  { path: 'labyrinth', theme: 'dusk' },
-  { path: 'doubleSpiral', theme: 'abyss' },
+const OPENING: readonly PathKind[] = [
+  'spiral',
+  'serpentine',
+  'spiral',
+  'loop',
+  'doubleSpiral',
+  'figureEight',
+  'labyrinth',
+  'serpentine',
+  'doubleSpiral',
+  'figureEight',
+  'labyrinth',
+  'doubleSpiral',
 ]
 
 /** Difficulty endpoints: level 1 → level 100. */
@@ -225,17 +223,12 @@ function lerp([a, b]: readonly [number, number], t: number): number {
 }
 
 /**
- * Track and theme. After the opening, the track cycles every six levels and
- * the theme shifts by one extra step each cycle, so the same track/theme pair
- * does not come back in lock-step; neighbouring levels never share either.
+ * Track shape. After the opening the track cycles every six levels, so
+ * neighbouring levels never share one. (The look comes from the scenery,
+ * src/core/scenes.ts.)
  */
-function layoutFor(n: number): { path: PathKind; theme: ThemeId } {
-  if (n <= OPENING.length) return OPENING[n - 1]
-  const i = n - 1
-  return {
-    path: PATHS[i % PATHS.length],
-    theme: THEMES[(i + Math.floor(i / PATHS.length)) % THEMES.length],
-  }
+function pathFor(n: number): PathKind {
+  return n <= OPENING.length ? OPENING[n - 1] : PATHS[(n - 1) % PATHS.length]
 }
 
 const NO_RULES: LevelRules = {
@@ -410,7 +403,7 @@ export function baseSpec(n: number): Omit<LevelSpec, 'rules' | 'mechanics' | 'in
   return {
     number,
     chapter: chapterOf(number),
-    ...layoutFor(number),
+    path: pathFor(number),
     colors,
     speed,
     balls,

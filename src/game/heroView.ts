@@ -6,7 +6,7 @@
  */
 import type Phaser from 'phaser'
 import type { Audio } from '../audio'
-import type { ShopItem, Vec2 } from '../core'
+import type { Vec2 } from '../core'
 import { TICK_HZ, armedShots, canCast, isCharged, meterFraction, timedLeft, type PowerCast, type PowerEffect, type PowerId, type ShotMod } from '../core/powers'
 import type { LevelSim, SimEvent } from '../core/sim'
 import { shopT } from '../i18n/shop'
@@ -283,10 +283,3 @@ export class HeroView {
     return 0
   }
 }
-
-/** The hero's shop item for a sim hero id (portrait, look). */
-export function heroItemId(hero: string | null): string | undefined {
-  return hero ? `char_${hero}` : undefined
-}
-
-export type { ShopItem }

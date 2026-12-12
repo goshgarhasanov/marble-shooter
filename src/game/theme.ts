@@ -25,23 +25,12 @@ import type { MarbleSymbol } from './paint'
  */
 export interface Theme {
   id: ThemeId
-  /** Arka plan radyal gradyanı. */
-  background: { inner: number; outer: number }
-  /** Arka plandaki yumuşak renk lekeleri. */
-  nebula: readonly number[]
   /** Taş kanal: kenar taşı, iç oluk, altın kılavuz çizgisi. */
   track: { stone: number; channel: number; guide: number }
+  /** Air tint the groove's inner shadow is pushed towards (track3d.ts). */
+  air: number
   /** Bu bölümün kurbağa rengi. */
   frog: number
-  /** Vurgu rengi (parıltı, kıvılcım). */
-  accent: number
-  /**
-   * Per-level background variant: part of the background texture key, and
-   * it picks the faint motif drawn over the floor. Empty for menu screens.
-   */
-  variant?: string
-  /** Background motif index (see `drawBackground`). */
-  motif?: number
 }
 
 /**
@@ -51,11 +40,9 @@ export interface Theme {
  */
 const TEMPLE: Theme = {
   id: 'temple',
-  background: { inner: 0x243149, outer: 0x0a0d15 },
-  nebula: [0x7896c8, 0x6b8fd0, 0xc8a45a],
+  air: 0x7896c8,
   track: { stone: 0x3a4256, channel: 0x0e1420, guide: 0xe2be60 },
   frog: 0x53c14f,
-  accent: 0xe2be60,
 }
 
 const THEMES: Record<ThemeId, Theme> = {
@@ -65,11 +52,9 @@ const THEMES: Record<ThemeId, Theme> = {
   // kaybolurdu — zehirli ok kurbağasının pembesi hem doğru hem de en okunaklı.
   jungle: {
     id: 'jungle',
-    background: { inner: 0x1b3126, outer: 0x050b08 },
-    nebula: [0x4f9b5e, 0x2f7d6a, 0xb0c06a],
+    air: 0x4f9b5e,
     track: { stone: 0x33401f, channel: 0x0b1610, guide: 0xc8e07a },
     frog: 0xe0569b,
-    accent: 0x8fd94a,
   },
 
   // Buzul: soğuk çelik mavisi. Kurbağa kırağı tonunda — ayrımı renkten değil
@@ -81,50 +66,42 @@ const THEMES: Record<ThemeId, Theme> = {
   // yeniden kuruldu: nominal kanalda en düşük kontrast 3,50:1 (diğer
   // temalar 3,54-3,78), zeminde 2,68:1 (diğerleri 2,50-2,80).
   //
-  // `nebula[0]` da koyulaştı, çünkü kanalın iç gölgesi (textures.ts, 5.
-  // katman) onu %50 saydamlıkla oluğun ortasına sürüyor: buzul teması
+  // `air` da koyulaştı, çünkü kanalın iç gölgesi (track3d.ts) onu %50
+  // saydamlıkla oluğun ortasına sürüyor: buzul teması
   // GERÇEKTE görünen kanal renginde 1,01:1 ile açık ara sondaydı, şimdi
   // 2,55:1 ile diğerlerinin (1,98-2,65) arasında.
   ice: {
     id: 'ice',
-    background: { inner: 0x1b2f36, outer: 0x0b1a22 },
-    nebula: [0x3a586e, 0x6fa8d0, 0xa8e6f0],
+    air: 0x3a586e,
     track: { stone: 0x344248, channel: 0x0a161c, guide: 0xdff4ff },
     frog: 0x86e0dc,
-    accent: 0x9fe3ff,
   },
 
   // Volkan: bazalt ve köz. Zemin sıcak olduğu için kurbağa soğuk yeşim —
   // sıcak zeminde sıcak kurbağa erirdi.
   volcano: {
     id: 'volcano',
-    background: { inner: 0x3d231b, outer: 0x0b0504 },
-    nebula: [0xd93b2b, 0xff7a33, 0xffb648],
+    air: 0xd93b2b,
     track: { stone: 0x3a322f, channel: 0x140a08, guide: 0xff9a45 },
     frog: 0x18b8a0,
-    accent: 0xff7a2b,
   },
 
   // Alacakaranlık: tozlu mor gökyüzü. Kehribar kurbağa morun karşıtı; sarı
   // mermerden ayrılsın diye bilerek yanık/donuk tutuldu.
   dusk: {
     id: 'dusk',
-    background: { inner: 0x342b46, outer: 0x0c0812 },
-    nebula: [0xc86fa0, 0x6f5fc0, 0xe0a05a],
+    air: 0xc86fa0,
     track: { stone: 0x4a4055, channel: 0x140f1c, guide: 0xf0c07a },
     frog: 0xd9902e,
-    accent: 0xe08a5a,
   },
 
   // Uçurum: neredeyse siyah derin su. Tek ışık kaynağı biyolüminesans, o
   // yüzden kurbağa da parlıyor.
   abyss: {
     id: 'abyss',
-    background: { inner: 0x0e2c3a, outer: 0x02060a },
-    nebula: [0x2fd0c0, 0x2f7fd0, 0x7f5fd0],
+    air: 0x2fd0c0,
     track: { stone: 0x27404a, channel: 0x050c12, guide: 0x66e8d8 },
     frog: 0xaadb45,
-    accent: 0x4fe0d0,
   },
 }
 
@@ -132,9 +109,6 @@ const THEMES: Record<ThemeId, Theme> = {
 export function themeOf(id: ThemeId): Theme {
   return THEMES[id] ?? TEMPLE
 }
-
-/** Number of background motifs `drawBackground` knows how to draw. */
-export const MOTIF_COUNT = 6
 
 function hueRotate(color: number, degrees: number): number {
   const r = ((color >> 16) & 0xff) / 255
@@ -160,13 +134,12 @@ function hueRotate(color: number, degrees: number): number {
 }
 
 /**
- * The level's theme with its own background.
+ * The level's theme.
  *
- * Only the floor and its colour blobs change: the base theme sets the mood,
- * and a level-specific hue shift (kept within ±40° so jungle still reads as
- * jungle) plus a motif makes each of the hundred levels look different. The
- * track, frog and accent are left alone — their contrast against the marbles
- * was measured and must not drift.
+ * The scenery decides the base theme; a level-specific hue shift of the air
+ * tint (kept within ±40° so jungle still reads as jungle) keeps neighbouring
+ * levels' grooves apart. Track stone, frog and guide are left alone: their
+ * contrast against the marbles was measured and must not drift.
  */
 export function levelTheme(id: ThemeId, level: number): Theme {
   const base = themeOf(id)
@@ -174,14 +147,7 @@ export function levelTheme(id: ThemeId, level: number): Theme {
   // Golden-ratio steps spread the shifts evenly without neighbours matching.
   const phase = (n * 0.618034) % 1
   const shift = Math.round((phase - 0.5) * 80)
-  const rotate = (c: number) => hueRotate(c, shift)
-  return {
-    ...base,
-    background: { inner: rotate(base.background.inner), outer: rotate(base.background.outer) },
-    nebula: base.nebula.map(rotate),
-    variant: `L${n}`,
-    motif: n % MOTIF_COUNT,
-  }
+  return { ...base, air: hueRotate(base.air, shift) }
 }
 
 /** Tema verilmeyen çağrılar için varsayılan palet (eski görüntü). */

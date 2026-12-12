@@ -189,5 +189,3 @@ export function shopT(key: string, n?: number | string): string {
   return n === undefined ? text : text.replace('{n}', String(n))
 }
 
-/** Every key, for the completeness test. */
-export const SHOP_TEXT_KEYS: readonly string[] = Object.keys(ROWS)

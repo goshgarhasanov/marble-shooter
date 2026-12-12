@@ -51,12 +51,6 @@ type Dict = {
   /** "BÖLÜM 3" başlığındaki sözcük. */
   level: string
   /** Bölüm temalarının adı — bölüm girişinde alt başlık olarak çıkar. */
-  themeTemple: string
-  themeJungle: string
-  themeIce: string
-  themeVolcano: string
-  themeDusk: string
-  themeAbyss: string
   /** Bölüm kazanıldığında "tekrar oyna" düğmesinin etiketi. */
   nextLevel: string
   // Menü
@@ -94,7 +88,6 @@ type Dict = {
   lifeLost: string
   lastBalls: string
   levelBonus: string
-  lives: string
   powerBomb: string
   powerSlow: string
   powerBackwards: string
@@ -141,17 +134,12 @@ type Dict = {
   shop: string
   coins: string
   boosters: string
-  frogSkins: string
   buy: string
   equip: string
   equipped: string
   owned: string
-  notEnoughCoins: string
-  shopAllOwned: string
   frogsTab: string
   marblesTab: string
-  premium: string
-  notEnoughGems: string
   classicMarbles: string
   frog_crystal: string
   frog_magma: string
@@ -165,7 +153,6 @@ type Dict = {
   marbles_neon: string
   marbles_gem: string
   marbles_galaxy: string
-  gemsEarned: string
   playerId: string
   copy: string
   claimAll: string
@@ -191,7 +178,6 @@ type Dict = {
   keepLocal: string
   /** Missions / daily reward roll over in {t}. */
   newDayIn: string
-  loggedIn: string
   // Daily missions and login calendar ({n} = target)
   missions: string
   missionDone: string
@@ -211,7 +197,6 @@ type Dict = {
   tutShoot: string
   tutSwap: string
   powerLightning: string
-  allLevelsDone: string
   newColor: string
   achievements: string
   achievementUnlocked: string
@@ -241,12 +226,6 @@ const STRINGS: Record<Locale, Dict> = {
     resume: 'DEVAM ET',
     restart: 'YENİDEN BAŞLAT',
     level: 'BÖLÜM',
-    themeTemple: 'TAPINAK',
-    themeJungle: 'ORMAN',
-    themeIce: 'BUZ SARAYI',
-    themeVolcano: 'YANARDAĞ',
-    themeDusk: 'ALACAKARANLIK',
-    themeAbyss: 'DERİNLİK',
     nextLevel: 'SONRAKİ BÖLÜM',
     play: 'OYNA',
     settings: 'AYARLAR',
@@ -276,7 +255,6 @@ const STRINGS: Record<Locale, Dict> = {
     lifeLost: 'CAN KAYBEDİLDİ',
     lastBalls: 'SON TOPLAR!',
     levelBonus: 'BÖLÜM BONUSU',
-    lives: 'CAN',
     powerBomb: 'BOMBA!',
     powerSlow: 'YAVAŞLAMA!',
     powerBackwards: 'GERİ!',
@@ -320,17 +298,12 @@ const STRINGS: Record<Locale, Dict> = {
     shop: 'MAĞAZA',
     coins: 'PARA',
     boosters: 'GÜÇLENDİRMELER',
-    frogSkins: 'KURBAĞA DERİLERİ',
     buy: 'SATIN AL',
     equip: 'KUŞAN',
     equipped: 'KUŞANILDI',
     owned: 'Elinde',
-    notEnoughCoins: 'Yetersiz para',
-    shopAllOwned: 'Hepsi senin!',
     frogsTab: 'KURBAĞALAR',
     marblesTab: 'TOPLAR',
-    premium: 'PREMIUM',
-    notEnoughGems: 'Yetersiz elmas',
     classicMarbles: 'Klasik Cam',
     frog_crystal: 'Kristal',
     frog_magma: 'Magma',
@@ -344,7 +317,6 @@ const STRINGS: Record<Locale, Dict> = {
     marbles_neon: 'Neon',
     marbles_gem: 'Mücevher',
     marbles_galaxy: 'Galaksi',
-    gemsEarned: '+{n} elmas!',
     playerId: 'Oyuncu kimliği',
     copy: 'Kopyala',
     copied: 'Kopyalandı!',
@@ -366,7 +338,6 @@ const STRINGS: Record<Locale, Dict> = {
     sessionLost: '{id} hesabından çıkış yapıldı. Her şeyi geri almak için oyuncu kimliği ve giriş koduyla gir ya da bu cihazdaki ilerlemeyle yeni bir hesapla devam et (bölümler 20\'ye kadar, yıldızlar ve biraz altın).',
     keepLocal: 'Bu cihazdaki ilerlemeyle devam et',
     newDayIn: 'Yeni gün: {t}',
-    loggedIn: 'Giriş yapıldı: {id}',
     claimAll: 'HEPSİNİ AL',
     missions: 'GÖREVLER',
     missionDone: 'GÖREV TAMAM',
@@ -386,7 +357,6 @@ const STRINGS: Record<Locale, Dict> = {
     tutShoot: 'Dokun ve ateş et — aynı renkten 3 top patlar',
     tutSwap: 'Kurbağaya dokun: sıradaki topla değiştir',
     powerLightning: 'ŞİMŞEK!',
-    allLevelsDone: 'TÜM BÖLÜMLER BİTTİ!',
     newColor: 'YENİ RENK!',
     achievements: 'BAŞARIMLAR',
     achievementUnlocked: 'BAŞARIM AÇILDI',
@@ -414,12 +384,6 @@ const STRINGS: Record<Locale, Dict> = {
     resume: 'DAVAM ET',
     restart: 'YENİDƏN BAŞLA',
     level: 'MƏRHƏLƏ',
-    themeTemple: 'MƏBƏD',
-    themeJungle: 'CƏNGƏLLİK',
-    themeIce: 'BUZ SARAYI',
-    themeVolcano: 'VULKAN',
-    themeDusk: 'ALATORANLIQ',
-    themeAbyss: 'DƏRİNLİK',
     nextLevel: 'NÖVBƏTİ MƏRHƏLƏ',
     play: 'OYNA',
     settings: 'TƏNZİMLƏMƏLƏR',
@@ -449,7 +413,6 @@ const STRINGS: Record<Locale, Dict> = {
     lifeLost: 'CAN İTİRİLDİ',
     lastBalls: 'SON TOPLAR!',
     levelBonus: 'MƏRHƏLƏ BONUSU',
-    lives: 'CAN',
     powerBomb: 'BOMBA!',
     powerSlow: 'YAVAŞLAMA!',
     powerBackwards: 'GERİ!',
@@ -493,17 +456,12 @@ const STRINGS: Record<Locale, Dict> = {
     shop: 'MAĞAZA',
     coins: 'PUL',
     boosters: 'GÜCLƏNDİRMƏLƏR',
-    frogSkins: 'QURBAĞA DƏRİLƏRİ',
     buy: 'AL',
     equip: 'GEYİN',
     equipped: 'GEYİLİB',
     owned: 'Əlində',
-    notEnoughCoins: 'Pul çatmır',
-    shopAllOwned: 'Hamısı sənindir!',
     frogsTab: 'QURBAĞALAR',
     marblesTab: 'TOPLAR',
-    premium: 'PREMİUM',
-    notEnoughGems: 'Almaz çatmır',
     classicMarbles: 'Klassik Şüşə',
     frog_crystal: 'Kristal',
     frog_magma: 'Maqma',
@@ -517,7 +475,6 @@ const STRINGS: Record<Locale, Dict> = {
     marbles_neon: 'Neon',
     marbles_gem: 'Cəvahir',
     marbles_galaxy: 'Qalaktika',
-    gemsEarned: '+{n} almaz!',
     playerId: 'Oyunçu ID',
     copy: 'Kopyala',
     copied: 'Kopyalandı!',
@@ -539,7 +496,6 @@ const STRINGS: Record<Locale, Dict> = {
     sessionLost: '{id} hesabından çıxış edildi. Hər şeyi qaytarmaq üçün oyunçu ID-si və giriş kodu ilə daxil ol, ya da bu cihazdakı irəliləyişlə yeni hesabla davam et (20-ci səviyyəyədək, ulduzlar və bir az qızıl).',
     keepLocal: 'Bu cihazdakı irəliləyişlə davam et',
     newDayIn: 'Yeni gün: {t}',
-    loggedIn: 'Daxil olundu: {id}',
     claimAll: 'HAMISINI AL',
     missions: 'TAPŞIRIQLAR',
     missionDone: 'TAPŞIRIQ TAMAM',
@@ -559,7 +515,6 @@ const STRINGS: Record<Locale, Dict> = {
     tutShoot: 'Toxun və at — eyni rəngdən 3 top partlayır',
     tutSwap: 'Qurbağaya toxun: növbəti topla dəyiş',
     powerLightning: 'İLDIRIM!',
-    allLevelsDone: 'BÜTÜN MƏRHƏLƏLƏR BİTDİ!',
     newColor: 'YENİ RƏNG!',
     achievements: 'NAİLİYYƏTLƏR',
     achievementUnlocked: 'NAİLİYYƏT AÇILDI',
@@ -587,12 +542,6 @@ const STRINGS: Record<Locale, Dict> = {
     resume: 'ПРОДОЛЖИТЬ',
     restart: 'НАЧАТЬ ЗАНОВО',
     level: 'УРОВЕНЬ',
-    themeTemple: 'ХРАМ',
-    themeJungle: 'ДЖУНГЛИ',
-    themeIce: 'ЛЕДЯНОЙ ЗАЛ',
-    themeVolcano: 'ВУЛКАН',
-    themeDusk: 'СУМЕРКИ',
-    themeAbyss: 'БЕЗДНА',
     nextLevel: 'СЛЕДУЮЩИЙ УРОВЕНЬ',
     play: 'ИГРАТЬ',
     settings: 'НАСТРОЙКИ',
@@ -622,7 +571,6 @@ const STRINGS: Record<Locale, Dict> = {
     lifeLost: 'ЖИЗНЬ ПОТЕРЯНА',
     lastBalls: 'ПОСЛЕДНИЕ ШАРЫ!',
     levelBonus: 'БОНУС УРОВНЯ',
-    lives: 'ЖИЗНИ',
     powerBomb: 'БОМБА!',
     powerSlow: 'ЗАМЕДЛЕНИЕ!',
     powerBackwards: 'НАЗАД!',
@@ -666,17 +614,12 @@ const STRINGS: Record<Locale, Dict> = {
     shop: 'МАГАЗИН',
     coins: 'МОНЕТЫ',
     boosters: 'УСИЛЕНИЯ',
-    frogSkins: 'СКИНЫ ЛЯГУШКИ',
     buy: 'КУПИТЬ',
     equip: 'НАДЕТЬ',
     equipped: 'НАДЕТО',
     owned: 'В наличии',
-    notEnoughCoins: 'Не хватает монет',
-    shopAllOwned: 'Всё уже твоё!',
     frogsTab: 'ЛЯГУШКИ',
     marblesTab: 'ШАРИКИ',
-    premium: 'ПРЕМИУМ',
-    notEnoughGems: 'Не хватает кристаллов',
     classicMarbles: 'Классика',
     frog_crystal: 'Кристалл',
     frog_magma: 'Магма',
@@ -690,7 +633,6 @@ const STRINGS: Record<Locale, Dict> = {
     marbles_neon: 'Неон',
     marbles_gem: 'Самоцвет',
     marbles_galaxy: 'Галактика',
-    gemsEarned: '+{n} кристаллов!',
     playerId: 'ID игрока',
     copy: 'Копировать',
     copied: 'Скопировано!',
@@ -712,7 +654,6 @@ const STRINGS: Record<Locale, Dict> = {
     sessionLost: 'Вы вышли из аккаунта {id}. Войдите по ID игрока и коду, чтобы вернуть всё, или продолжите с прогрессом этого устройства в новом аккаунте (уровни до 20, звёзды и немного монет).',
     keepLocal: 'Продолжить с прогрессом устройства',
     newDayIn: 'Новый день через {t}',
-    loggedIn: 'Вход выполнен: {id}',
     claimAll: 'ЗАБРАТЬ ВСЁ',
     missions: 'ЗАДАНИЯ',
     missionDone: 'ЗАДАНИЕ ВЫПОЛНЕНО',
@@ -732,7 +673,6 @@ const STRINGS: Record<Locale, Dict> = {
     tutShoot: 'Нажми, чтобы стрелять — 3 шара одного цвета лопаются',
     tutSwap: 'Нажми на лягушку: смена шара',
     powerLightning: 'МОЛНИЯ!',
-    allLevelsDone: 'ВСЕ УРОВНИ ПРОЙДЕНЫ!',
     newColor: 'НОВЫЙ ЦВЕТ!',
     achievements: 'ДОСТИЖЕНИЯ',
     achievementUnlocked: 'ДОСТИЖЕНИЕ ОТКРЫТО',
@@ -760,12 +700,6 @@ const STRINGS: Record<Locale, Dict> = {
     resume: 'RESUME',
     restart: 'RESTART',
     level: 'LEVEL',
-    themeTemple: 'TEMPLE',
-    themeJungle: 'JUNGLE',
-    themeIce: 'ICE HALL',
-    themeVolcano: 'VOLCANO',
-    themeDusk: 'DUSK',
-    themeAbyss: 'ABYSS',
     nextLevel: 'NEXT LEVEL',
     play: 'PLAY',
     settings: 'SETTINGS',
@@ -795,7 +729,6 @@ const STRINGS: Record<Locale, Dict> = {
     lifeLost: 'LIFE LOST',
     lastBalls: 'LAST BALLS!',
     levelBonus: 'LEVEL BONUS',
-    lives: 'LIVES',
     powerBomb: 'BOMB!',
     powerSlow: 'SLOW!',
     powerBackwards: 'BACKWARDS!',
@@ -839,17 +772,12 @@ const STRINGS: Record<Locale, Dict> = {
     shop: 'SHOP',
     coins: 'COINS',
     boosters: 'BOOSTERS',
-    frogSkins: 'FROG SKINS',
     buy: 'BUY',
     equip: 'EQUIP',
     equipped: 'EQUIPPED',
     owned: 'Owned',
-    notEnoughCoins: 'Not enough coins',
-    shopAllOwned: 'Everything is yours!',
     frogsTab: 'FROGS',
     marblesTab: 'MARBLES',
-    premium: 'PREMIUM',
-    notEnoughGems: 'Not enough gems',
     classicMarbles: 'Classic Glass',
     frog_crystal: 'Crystal',
     frog_magma: 'Magma',
@@ -863,7 +791,6 @@ const STRINGS: Record<Locale, Dict> = {
     marbles_neon: 'Neon',
     marbles_gem: 'Jewel',
     marbles_galaxy: 'Galaxy',
-    gemsEarned: '+{n} gems!',
     playerId: 'Player ID',
     copy: 'Copy',
     copied: 'Copied!',
@@ -885,7 +812,6 @@ const STRINGS: Record<Locale, Dict> = {
     sessionLost: 'Signed out of {id}. Log in with its player id and login code to get everything back, or carry on with this device\'s progress in a new account (levels up to 20, stars and some coins).',
     keepLocal: 'Keep this device\'s progress',
     newDayIn: 'New day in {t}',
-    loggedIn: 'Logged in: {id}',
     claimAll: 'CLAIM ALL',
     missions: 'MISSIONS',
     missionDone: 'MISSION DONE',
@@ -905,7 +831,6 @@ const STRINGS: Record<Locale, Dict> = {
     tutShoot: 'Tap to shoot — 3 of a colour pop',
     tutSwap: 'Tap the frog to swap marbles',
     powerLightning: 'LIGHTNING!',
-    allLevelsDone: 'ALL LEVELS CLEARED!',
     newColor: 'NEW COLOUR!',
     achievements: 'ACHIEVEMENTS',
     achievementUnlocked: 'ACHIEVEMENT UNLOCKED',

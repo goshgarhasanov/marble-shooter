@@ -1,11 +1,9 @@
 import { BALANCE } from '../core/balance'
-import { NullAdProvider, PLACEMENT, type AdProvider, type Placement } from './AdProvider'
-import { InterstitialGate } from './gate'
+import { NullAdProvider, type AdProvider } from './AdProvider'
 import { AdPolicy } from '../platform/adPolicy'
 import { GameplaySession } from './session'
 
-export type { AdProvider, Placement }
-export { NullAdProvider, GameplaySession, InterstitialGate, PLACEMENT }
+export type { AdProvider }
 
 /**
  * Geçiş reklamı sıklığı oturum boyunca hatırlanmalı: sahne her bölümde
@@ -41,34 +39,4 @@ export function ads(): AdProvider {
 
 export function gameplay(): GameplaySession {
   return session
-}
-
-/**
- * Hedef platformu build zamanında seç:
- *   VITE_TARGET=poki | crazygames | none
- *
- * SDK'lar dinamik import ile yükleniyor: kendi barındırdığımız sürümün
- * paketine portal kodu girmesin.
- *
- * Henüz yazılmadı: GameDistribution (npm run build:gd) — hesap açıldığında
- * aynı arayüzü uygulayan bir sağlayıcı eklenecek.
- */
-export async function createAdProvider(): Promise<AdProvider> {
-  const target = import.meta.env.VITE_TARGET ?? 'none'
-
-  switch (target) {
-    case 'crazygames': {
-      const { CrazyGamesAdProvider } = await import('./CrazyGamesAdProvider')
-      return new CrazyGamesAdProvider()
-    }
-    case 'poki': {
-      const { PokiAdProvider } = await import('./PokiAdProvider')
-      return new PokiAdProvider()
-    }
-    case 'gd':
-      console.warn('[ads] GameDistribution sağlayıcısı henüz yazılmadı, reklamsız devam ediliyor')
-      return new NullAdProvider()
-    default:
-      return new NullAdProvider()
-  }
 }

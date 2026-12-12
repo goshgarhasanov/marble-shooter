@@ -62,11 +62,4 @@ export class AdPolicy {
     this.lastAdAt = nowMs
   }
 
-  // Back-compat with the old InterstitialGate call sites.
-  shouldShow(nowMs: number): boolean {
-    return this.interstitialAllowed(nowMs, { won: true, ranked: false })
-  }
-  markShown(nowMs: number): void {
-    this.interstitialShown(nowMs)
-  }
 }

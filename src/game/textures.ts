@@ -1,10 +1,9 @@
 import Phaser from 'phaser'
-import { FROG_STYLES, paintAura, type FrogStyle, type FrogStyleId } from './frogStyles'
+import { paintAura, type FrogStyle } from './frogStyles'
 import { BALANCE, type Vec2 } from '../core'
-import { mix, shade } from './paint'
+import { shade } from './paint'
 import { paintStyledMarble, type MarbleStyleId } from './marbleStyles'
 import { DEFAULT_THEME, equippedMarbleStyle, marbleColorOf, marbleSymbolOf, marbleVariantKey, type Theme } from './theme'
-import { RS } from './dpr'
 import { createMarble3D, paintStaticMarble3D } from './marble3d'
 import { paintHole3D, paintTrack3D } from './track3d'
 
@@ -320,7 +319,7 @@ export function frogRig(scene: Phaser.Scene, frogKey: string): FrogRig | null {
 }
 
 /** One bulging frog eye at (ex, ey) in frog canvas units. */
-export function paintEye(
+function paintEye(
   ctx: CanvasRenderingContext2D,
   ex: number,
   ey: number,
@@ -722,208 +721,6 @@ export function frogCursorCss(scene: Phaser.Scene, color: number = DEFAULT_THEME
   return `url(${tex.getCanvas().toDataURL()}) 20 20, crosshair`
 }
 
-// ------------------------------------------------------------------ zeminler
-
-/** Küçük, tekrarlanabilir taş grenli desen — büyük yüzeylerde doku verir. */
-function stonePattern(ctx: CanvasRenderingContext2D, stone: number): CanvasPattern | null {
-  const tile = document.createElement('canvas')
-  tile.width = 64
-  tile.height = 64
-  const t = tile.getContext('2d')
-  if (!t) return null
-
-  t.fillStyle = shade(stone, 0)
-  t.fillRect(0, 0, 64, 64)
-  for (let i = 0; i < 900; i++) {
-    const v = Math.random()
-    t.fillStyle = v > 0.5 ? `rgba(255,255,255,${v * 0.09})` : `rgba(0,0,0,${(1 - v) * 0.14})`
-    t.fillRect(Math.random() * 64, Math.random() * 64, 1.6, 1.6)
-  }
-  return ctx.createPattern(tile, 'repeat')
-}
-
-/**
- * Faint per-level pattern over the floor, so levels sharing a theme still
- * look like different places. Kept at very low alpha: it must never compete
- * with the marbles or the track for contrast.
- */
-function drawMotif(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  motif: number,
-  tint: number,
-): void {
-  ctx.save()
-  // Draw in CSS pixels so the pattern keeps its size on HiDPI canvases.
-  ctx.scale(RS, RS)
-  w /= RS
-  h /= RS
-  const cx = w / 2
-  const cy = h * 0.46
-  const big = Math.hypot(w, h)
-  ctx.strokeStyle = shade(tint, 0.35, 0.07)
-  ctx.fillStyle = shade(tint, 0.35, 0.07)
-  ctx.lineWidth = 2
-
-  switch (motif) {
-    case 0: // concentric rings
-      for (let r = 60; r < big; r += 70) {
-        ctx.beginPath()
-        ctx.arc(cx, cy, r, 0, Math.PI * 2)
-        ctx.stroke()
-      }
-      break
-    case 1: // diagonal stripes
-      ctx.lineWidth = 14
-      for (let x = -h; x < w + h; x += 64) {
-        ctx.beginPath()
-        ctx.moveTo(x, 0)
-        ctx.lineTo(x + h, h)
-        ctx.stroke()
-      }
-      break
-    case 2: // dot grid
-      for (let y = 20; y < h; y += 44) {
-        for (let x = 20 + ((y / 44) % 2) * 22; x < w; x += 44) {
-          ctx.beginPath()
-          ctx.arc(x, y, 3.2, 0, Math.PI * 2)
-          ctx.fill()
-        }
-      }
-      break
-    case 3: {
-      // hexagon lattice
-      const r = 34
-      const dx = r * Math.sqrt(3)
-      for (let row = 0, y = 0; y < h + r; row++, y += r * 1.5) {
-        for (let x = (row % 2) * (dx / 2); x < w + dx; x += dx) {
-          ctx.beginPath()
-          for (let k = 0; k < 6; k++) {
-            const a = Math.PI / 6 + (k * Math.PI) / 3
-            const px = x + Math.cos(a) * r
-            const py = y + Math.sin(a) * r
-            if (k === 0) ctx.moveTo(px, py)
-            else ctx.lineTo(px, py)
-          }
-          ctx.closePath()
-          ctx.stroke()
-        }
-      }
-      break
-    }
-    case 4: // waves
-      ctx.lineWidth = 3
-      for (let y = 0; y < h + 40; y += 38) {
-        ctx.beginPath()
-        for (let x = 0; x <= w; x += 8) {
-          const py = y + Math.sin(x / 46 + y / 90) * 12
-          if (x === 0) ctx.moveTo(x, py)
-          else ctx.lineTo(x, py)
-        }
-        ctx.stroke()
-      }
-      break
-    default: // sun rays
-      for (let k = 0; k < 36; k += 2) {
-        const a0 = (k * Math.PI) / 18
-        const a1 = ((k + 1) * Math.PI) / 18
-        ctx.beginPath()
-        ctx.moveTo(cx, cy)
-        ctx.lineTo(cx + Math.cos(a0) * big, cy + Math.sin(a0) * big)
-        ctx.lineTo(cx + Math.cos(a1) * big, cy + Math.sin(a1) * big)
-        ctx.closePath()
-        ctx.fill()
-      }
-  }
-  ctx.restore()
-}
-
-/**
- * Taş zemin: koyu taban + büyük ölçekli lekelenme + kenarlara doğru koyulaşan
- * vinyet + ince gren. Düz radyal gradyan plastik görünüyordu.
- */
-export function drawBackground(
-  scene: Phaser.Scene,
-  w: number,
-  h: number,
-  theme: Theme = DEFAULT_THEME,
-): void {
-  // Anahtarda tema var: bölüm değişince aynı ölçüdeki eski zemin dönmesin.
-  const key = `bg_${theme.id}${theme.variant ?? ''}_${Math.round(w)}x${Math.round(h)}`
-
-  if (!scene.textures.exists(key)) {
-    const ctx = canvas(scene, key, w, h)
-    if (ctx) {
-      // Taban. Ara durak iki uçtan türetiliyor — tema başına üçüncü bir renk
-      // tanımlamak gerekmesin diye.
-      // Per-level themes get a brighter, more colourful floor: the inner glow
-      // is pulled towards the theme's light colour. Safe for contrast — the
-      // marbles sit in the dark track channel, not on the floor.
-      const lift = theme.variant ? 0.3 : 0
-      const inner = mix(theme.background.inner, theme.nebula[0] ?? theme.background.inner, lift)
-      const outer = mix(
-        theme.background.outer,
-        theme.nebula[1] ?? theme.background.outer,
-        lift * 0.4,
-      )
-      const base = ctx.createRadialGradient(w / 2, h * 0.44, 40, w / 2, h / 2, Math.max(w, h) * 0.7)
-      base.addColorStop(0, shade(inner, 0))
-      base.addColorStop(0.45, shade(mix(inner, outer, 0.5), 0))
-      base.addColorStop(1, shade(outer, 0))
-      ctx.fillStyle = base
-      ctx.fillRect(0, 0, w, h)
-
-      // Büyük ölçekli lekelenme: taşın düzensizliği. Açık lekeler temanın
-      // nebula renklerinden geliyor, ortamın rengi zemine de sinsin.
-      for (let i = 0; i < 46; i++) {
-        const bx = Math.random() * w
-        const by = Math.random() * h
-        const br = (90 + Math.random() * 240) * RS
-        const dark = Math.random() > 0.5
-        const tint = theme.nebula[i % theme.nebula.length]
-        const blob = ctx.createRadialGradient(bx, by, 0, bx, by, br)
-        blob.addColorStop(0, dark ? 'rgba(0,0,0,0.14)' : shade(tint, 0, 0.07))
-        blob.addColorStop(1, 'rgba(0,0,0,0)')
-        ctx.fillStyle = blob
-        ctx.fillRect(bx - br, by - br, br * 2, br * 2)
-      }
-
-      // İnce gren.
-      const pattern = stonePattern(ctx, theme.track.stone)
-      if (pattern) {
-        ctx.save()
-        ctx.globalAlpha = 0.14
-        ctx.globalCompositeOperation = 'overlay'
-        ctx.fillStyle = pattern
-        ctx.fillRect(0, 0, w, h)
-        ctx.restore()
-      }
-
-      if (theme.motif !== undefined)
-        drawMotif(ctx, w, h, theme.motif, theme.nebula[1] ?? theme.accent)
-
-      // Vinyet: gözü ortadaki oyun alanına toplar.
-      const vig = ctx.createRadialGradient(
-        w / 2,
-        h / 2,
-        Math.min(w, h) * 0.32,
-        w / 2,
-        h / 2,
-        Math.max(w, h) * 0.72,
-      )
-      vig.addColorStop(0, 'rgba(0,0,0,0)')
-      vig.addColorStop(1, theme.variant ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.72)')
-      ctx.fillStyle = vig
-      ctx.fillRect(0, 0, w, h)
-
-      commit(scene, key)
-    }
-  }
-
-  scene.add.image(0, 0, key).setOrigin(0).setDepth(0)
-}
-
 /** Yolun parmak izi — doku önbelleğinde iki farklı yolu ayırt etmeye yeter. */
 function pathHash(points: Vec2[]): string {
   let acc = points.length
@@ -955,7 +752,7 @@ export function drawTrackTexture(
   if (!ctx) return key
 
   // Height-map lit stone groove (see track3d.ts).
-  paintTrack3D(ctx, points, channelWidth, w, h, { ...theme.track, air: theme.nebula[0] ?? theme.track.stone })
+  paintTrack3D(ctx, points, channelWidth, w, h, { ...theme.track, air: theme.air })
   commit(scene, key)
   return key
 }
@@ -1078,17 +875,6 @@ function drawCoin(scene: Phaser.Scene): void {
   commit(scene, TEX.coin)
 }
 
-/**
- * Varsayılan kurbağa (`TEX.frog`) tema ne olursa olsun üretiliyor: HUD'daki
- * can simgeleri ve isim/profil ekranları onu bekliyor. Temanın kurbağası
- * varsa ek olarak çiziliyor; renk aynıysa `canvas()` zaten ikinci kez üretmez.
- */
-/** Premium frog texture (idempotent). */
-export function createPremiumFrog(scene: Phaser.Scene, id: FrogStyleId): string {
-  drawFrog(scene, FROG_STYLES[id].base, FROG_STYLES[id])
-  return TEX.premiumFrog(id)
-}
-
 /** 💎 Gem icon: a brilliant-cut diamond, top view tilted, cyan→violet. */
 function drawGemIcon(scene: Phaser.Scene): void {
   const S = 128
@@ -1155,24 +941,11 @@ function drawGemIcon(scene: Phaser.Scene): void {
   commit(scene, TEX.gem)
 }
 
-/** Shop preview: three marbles of one premium set in a row. */
-export function createMarbleSetPreview(scene: Phaser.Scene, style: string): string {
-  const key = `shop_marbles_${style}`
-  const size = 96
-  const ctx = canvas(scene, key, size * 3, size)
-  if (!ctx) return key
-  const colors = [BALANCE.colors[0], BALANCE.colors[1], BALANCE.colors[3]]
-  colors.forEach((color, i) => {
-    ctx.save()
-    ctx.translate(i * size, 0)
-    if (style === 'classic') paintStaticMarble3D(ctx, size, color, 'none')
-    else paintStyledMarble(ctx, size, color, 'none', style as Exclude<MarbleStyleId, 'classic'>)
-    ctx.restore()
-  })
-  commit(scene, key)
-  return key
-}
-
+/**
+ * Varsayılan kurbağa (`TEX.frog`) tema ne olursa olsun üretiliyor: HUD'daki
+ * can simgeleri ve isim/profil ekranları onu bekliyor. Temanın kurbağası
+ * varsa ek olarak çiziliyor; renk aynıysa `canvas()` zaten ikinci kez üretmez.
+ */
 export function createAllTextures(scene: Phaser.Scene, theme?: Theme): void {
   createMarble3D(scene)
   for (const color of BALANCE.colors) drawMarble(scene, color)

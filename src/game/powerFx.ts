@@ -211,7 +211,7 @@ export interface HeroRef {
 }
 
 /**
- * Plays power visuals in a scene. Shared by the game (HeroPowers) and the
+ * Plays power visuals in a scene. Shared by the game (heroView.ts) and the
  * shop's TRY ON stage.
  */
 export class PowerFx {

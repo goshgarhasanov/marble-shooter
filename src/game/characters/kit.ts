@@ -549,19 +549,6 @@ export function jewel(ctx: Ctx, x: number, y: number, r: number, color: number):
 
 /** Gold material colours. */
 export const GOLD = 0xf2b52a
-export const GOLD_DARK = 0x8a5a00
-
-/** Ink stroke of an arbitrary path. */
-export function inkPath(ctx: Ctx, path: PathFn, alpha = 0.55, width = 3): void {
-  ctx.save()
-  ctx.beginPath()
-  path(ctx)
-  ctx.strokeStyle = `rgba(10,6,14,${alpha})`
-  ctx.lineWidth = width
-  ctx.lineJoin = 'round'
-  ctx.stroke()
-  ctx.restore()
-}
 
 /** Sample a smooth curve (Catmull-Rom) through [x, y, radius] knots. */
 export function sampleCurve(

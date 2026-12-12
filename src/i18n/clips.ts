@@ -43,7 +43,6 @@ const en = {
   kindPower: 'Hero power',
   kindWin: 'Level clear',
   share: 'Share',
-  keepOpen: 'Keep this screen open',
 } as const
 
 type Keys = keyof typeof en
@@ -88,7 +87,6 @@ const STRINGS: Record<Locale, Record<Keys, string>> = {
     kindPower: 'Kahraman gücü',
     kindWin: 'Bölüm sonu',
     share: 'Paylaş',
-    keepOpen: 'Bu ekranı açık tut',
   },
   az: {
     shareClip: 'Klipi paylaş',
@@ -128,7 +126,6 @@ const STRINGS: Record<Locale, Record<Keys, string>> = {
     kindPower: 'Qəhrəman gücü',
     kindWin: 'Səviyyə sonu',
     share: 'Paylaş',
-    keepOpen: 'Bu ekranı açıq saxla',
   },
   ru: {
     shareClip: 'Поделиться клипом',
@@ -168,7 +165,6 @@ const STRINGS: Record<Locale, Record<Keys, string>> = {
     kindPower: 'Сила героя',
     kindWin: 'Уровень пройден',
     share: 'Поделиться',
-    keepOpen: 'Не закрывай этот экран',
   },
 }
 

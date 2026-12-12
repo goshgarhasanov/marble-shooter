@@ -23,7 +23,7 @@ export class Audio {
     this.sfx = new Sfx(this.engine)
     this.music = new Music(this.engine)
     this.menuMusic = new MenuMusic(this.engine.ctx, this.engine.musicBus)
-    // Out of a level, the title theme takes over (not the ambient piece).
+    // Out of a level, the title theme takes over.
     this.music.onLeaveLevel = () => {
       this.music.stop()
       if (this.musicOn) this.menuMusic.start()

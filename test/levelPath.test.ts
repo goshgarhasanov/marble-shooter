@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PathKind, Vec2 } from '../src/core'
-import { buildLevelPath, spiralPath, type PathOptions } from '../src/game/levelPath'
+import { buildLevelPath, spiralPath, type PathOptions } from '../src/core/sim/paths'
 
 /**
  * Yol üretimi Phaser'a dokunmadığı için burada, tarayıcı açmadan

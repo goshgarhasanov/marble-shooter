@@ -9,7 +9,6 @@
     "build": "npm run assets && tsc --noEmit && vite build",
     "build:crazygames": "VITE_TARGET=crazygames npm run build -- --outDir dist-crazygames",
     "build:poki": "VITE_TARGET=poki npm run build -- --outDir dist-poki",
-    "build:gd": "VITE_TARGET=gd npm run build",
     "build:yandex": "VITE_TARGET=yandex npm run build -- --outDir dist-yandex",
     "build:telegram": "VITE_TARGET=telegram npm run build -- --outDir dist-telegram",
     "preview": "vite preview",
@@ -38,6 +37,7 @@
     "@napi-rs/canvas": "^1.0.8",
     "@types/node": "^26.2.0",
     "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.2",
     "tsx": "^4.20.0",
     "typescript": "^5.7.0",
     "vite": "^6.3.0"

@@ -41,10 +41,9 @@ test('the base curve: every level is harder than the one before', () => {
   }
 })
 
-test('neighbouring levels never share a track or a theme after the opening', () => {
+test('neighbouring levels never share a track after the opening', () => {
   for (let n = 13; n <= LEVEL_COUNT; n++) {
     assert.notEqual(levelSpec(n).path, levelSpec(n - 1).path, `level ${n}: same track`)
-    assert.notEqual(levelSpec(n).theme, levelSpec(n - 1).theme, `level ${n}: same theme`)
   }
 })
 
