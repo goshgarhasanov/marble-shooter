@@ -3,9 +3,9 @@ import { test } from 'node:test'
 import { BALANCE, Chain, Polyline, type MatchEvent } from '../src/core'
 
 /**
- * Çekirdek katman Phaser'a bağlı olmadığı için tüm oyun mantığı tarayıcı
- * açmadan, saniyeler içinde test edilebiliyor. Zincir davranışını elle
- * denemek yerine burada doğrula — denge ayarı yaparken hayat kurtarır.
+ * The core layer does not depend on Phaser, so all game logic can be
+ * tested without a browser, in seconds. Verify chain behaviour here instead
+ * of trying it by hand; it is a life saver when tuning balance.
  */
 
 const [RED, BLUE, GREEN] = BALANCE.colors
@@ -17,7 +17,7 @@ function straight(length = 2000): Polyline {
   ])
 }
 
-/** Yer açılana kadar tik atarak istenen renk dizisini zincire besler. */
+/** Feeds the wanted colour sequence into the chain, ticking until there is room. */
 function feed(chain: Chain, colors: number[]): void {
   for (const color of colors) {
     let guard = 0
@@ -45,7 +45,7 @@ test('Polyline yay uzunluğunu ve konumu doğru hesaplar', () => {
   assert.deepEqual(path.pointAt(300), { x: 300, y: 0 })
   assert.deepEqual(path.pointAt(500), { x: 300, y: 200 })
 
-  // Aralık dışı değerler kırpılır.
+  // Out-of-range values are clamped.
   assert.deepEqual(path.pointAt(-50), { x: 0, y: 0 })
   assert.deepEqual(path.pointAt(9999), { x: 300, y: 400 })
 })
@@ -58,7 +58,7 @@ test('toplar zincire sabit aralıkla dizilir', () => {
   assert.equal(chain.segments.length, 1)
   assert.equal(balls.length, 3)
 
-  // balls[0] en önde: d azalarak gider.
+  // balls[0] is the front one: d decreases along the array.
   assert.ok(Math.abs(balls[0].d - balls[1].d - BALANCE.spacing) < 0.001)
   assert.ok(Math.abs(balls[1].d - balls[2].d - BALANCE.spacing) < 0.001)
 })
@@ -82,7 +82,7 @@ test('üç aynı renk eşleşince patlar', () => {
   feed(chain, [RED, RED, BLUE])
   assert.equal(chain.ballCount, 3)
 
-  // En öndeki kırmızının önüne bir kırmızı daha sok → 3'lü olur.
+  // Insert another red in front of the front-most red -> it becomes a triple.
   chain.insert({ segIndex: 0, ballIndex: 0, side: 'front' }, RED)
 
   assert.equal(matches.length, 1)
@@ -99,7 +99,7 @@ test('eşleşme olmayan atış zinciri ileri iter', () => {
   chain.insert({ segIndex: 0, ballIndex: 1, side: 'front' }, GREEN)
 
   assert.equal(chain.ballCount, 3)
-  // Ekleme noktasının önündeki top bir top boyu ileri gitmiş olmalı.
+  // The marble in front of the insertion point must have moved one marble length forward.
   assert.ok(Math.abs(chain.segments[0].balls[0].d - frontBefore - BALANCE.spacing) < 0.001)
 })
 
@@ -110,23 +110,23 @@ test('patlamadan sonra ÖNDEKİ parça geri çekilir, arkadaki yerinde kalır', 
   const frontBefore = chain.segments[0].balls[0].d
   const backBefore = chain.segments[0].balls[3].d
 
-  // balls = [RED, BLUE, BLUE, GREEN]; öndeki BLUE'nun önüne BLUE ekle.
+  // balls = [RED, BLUE, BLUE, GREEN]; insert BLUE in front of the front BLUE.
   chain.insert({ segIndex: 0, ballIndex: 1, side: 'front' }, BLUE)
 
-  // Üç BLUE gitti; RED önde, GREEN arkada iki ayrı segment kaldı.
+  // The three BLUEs are gone; RED in front, GREEN behind, two separate segments remain.
   assert.equal(chain.ballCount, 2)
   assert.equal(chain.segments.length, 2)
 
-  // Boşluk 3 top boyu; pullbackSpeed ile ~0.23 sn'de kapanır.
+  // The gap is 3 marble lengths; with pullbackSpeed it closes in ~0.23 s.
   run(chain, 0.3)
   assert.equal(chain.segments.length, 1, 'boşluk kapanıp tek segment olmalı')
 
   const [front, back] = chain.segments[0].balls
-  // Arkadaki GREEN boşluğu kapatmak için ÖNE KOŞMAMALI. (Geri savrulma tüm
-  // zinciri geriye ittiği için negatif yönde kaymış olabilir; sorun değil.)
+  // The rear GREEN must NOT RUN FORWARD to close the gap. (The recoil pushes
+  // the whole chain back, so it may have shifted in the negative direction; that is fine.)
   const backMoved = back.d - backBefore
   assert.ok(backMoved < BALANCE.spacing * 0.3, `arkadaki top öne koşmamalı (${backMoved})`)
-  // Öndeki RED net olarak geriye kaymış olmalı: deliğe DAHA UZAK.
+  // The front RED must have clearly slid back: FURTHER from the hole.
   assert.ok(front.d < frontBefore, 'öndeki parça geri çekilmeli')
   assert.ok(Math.abs(front.d - back.d - BALANCE.spacing) < 0.001, 'temas etmeli')
 })
@@ -148,8 +148,8 @@ test('birleşme yeni eşleşme doğurursa combo sayılır', () => {
   const matches: MatchEvent[] = []
   const chain = new Chain(straight(), { onMatch: (e) => matches.push(e) })
 
-  // [RED, RED, BLUE, BLUE, RED] — ortadaki iki BLUE patlayınca
-  // RED,RED ile RED birleşir ve ikinci patlama tetiklenir.
+  // [RED, RED, BLUE, BLUE, RED]: when the two BLUEs in the middle pop,
+  // RED,RED joins RED and a second pop is triggered.
   feed(chain, [RED, RED, BLUE, BLUE, RED])
   chain.insert({ segIndex: 0, ballIndex: 2, side: 'front' }, BLUE)
 
@@ -163,12 +163,12 @@ test('birleşme yeni eşleşme doğurursa combo sayılır', () => {
 
 test('activeColors sadece görünen topların renklerini verir', () => {
   const chain = new Chain(straight())
-  // İlk top d=0 (görünür), kalanlar negatif d ile kuyrukta bekler.
+  // The first marble at d=0 (visible), the rest wait in the queue with negative d.
   feed(chain, [RED, BLUE, GREEN])
 
   assert.deepEqual(chain.activeColors(), [RED])
 
-  // Zincir yürüdükçe kuyruktakiler ortaya çıkar.
+  // As the chain marches, the queued ones come out.
   run(chain, 1.5)
   const visible = chain.activeColors()
   assert.ok(visible.includes(RED))
@@ -208,7 +208,7 @@ test('progress zincirin deliğe yakınlığını 0..1 aralığında verir', () =
   assert.ok(chain.progress > 0.4)
 })
 
-// ---------------------------------------------------------------- güç topları
+// ---------------------------------------------------------------- power-up marbles
 
 test('güç topu iliştirilir ve süresi dolunca kaybolur', () => {
   const chain = new Chain(straight())
@@ -219,7 +219,7 @@ test('güç topu iliştirilir ve süresi dolunca kaybolur', () => {
   const powered = chain.segments[0].balls.filter((b) => b.power === 'slow')
   assert.equal(powered.length, 1)
 
-  // TTL 9 sn; 10 sn sonra normale dönmeli.
+  // TTL 9 s; after 10 s it must be back to normal.
   run(chain, 10)
   assert.equal(
     chain.segments[0].balls.filter((b) => b.power).length,
@@ -237,7 +237,7 @@ test('bomba yarıçapındaki her rengi yok eder', () => {
   chain.preFill(10)
 
   const before = chain.ballCount
-  // Bombayı öndeki RED'lerden birine ilistir, sonra üçlü yaparak patlat.
+  // Attach the bomb to one of the front REDs, then pop it by making a triple.
   chain.segments[0].balls[1].power = 'bomb'
   chain.segments[0].balls[1].powerExpiresAt = 1e9
   chain.insert({ segIndex: 0, ballIndex: 0, side: 'front' }, RED)
@@ -264,9 +264,9 @@ test('"geri" gücü zinciri delikten uzaklaştırır', () => {
 
 test('combo büyüdükçe geri savrulma artar', () => {
   /**
-   * Savrulmanın DERİNLİĞİNİ ölçüyoruz: zincir geri savrulduktan sonra
-   * duraklayıp yeniden yürümeye başlıyor, dolayısıyla sabit bir an sonra
-   * bakmak farkı siliyor. En geriye gittiği noktayı örnekliyoruz.
+   * We measure the DEPTH of the recoil: after recoiling the chain pauses and
+   * starts marching again, so looking at a fixed moment wipes out the
+   * difference. We sample the furthest point it went back to.
    */
   const deepestRetreat = (colors: number[], insertAt: number, color: number) => {
     const combos: number[] = []
@@ -320,13 +320,13 @@ test('distanceToEnd kafatasına kalan mesafeyi verir', () => {
   assert.ok(chain.distanceToEnd < 1000)
 })
 
-// --------------------------------------------------------- ödüllü "devam et"
+// --------------------------------------------------------- rewarded "continue"
 
 test('revive kaybedilmiş zinciri geri iter ve oyunu sürdürülebilir kılar', () => {
   const path = straight(600)
   const chain = new Chain(path, {})
 
-  // Zincirin sona ulaşıp kaybetmesini bekle.
+  // Wait for the chain to reach the end and lose.
   feed(chain, [RED, BLUE, GREEN, RED, BLUE])
   let guard = 0
   while (!chain.isLost) {
@@ -340,8 +340,8 @@ test('revive kaybedilmiş zinciri geri iter ve oyunu sürdürülebilir kılar', 
   assert.equal(chain.isLost, false, 'devam ettikten sonra kayıp durumu kalkmalı')
   assert.ok(chain.progress < lostProgress, 'zincir geriye itilmeli')
 
-  // Duraklama süresi boyunca zincir ilerlemiyor: oyuncu toparlanacak zaman
-  // bulmalı, aksi halde reklamı izleyip anında yeniden kaybederdi.
+  // The chain does not advance during the pause: the player must get time to
+  // recover, otherwise they would watch the ad and lose again at once.
   const afterRevive = chain.progress
   run(chain, 1)
   assert.equal(chain.progress, afterRevive, 'duraklama sırasında zincir durmalı')

@@ -4,9 +4,9 @@ import { interstitials } from '../src/ads'
 import { GameplaySession } from '../src/ads/session'
 
 /**
- * Reklam kuralları oyun kodundan bağımsız test edilebilmeli: portal QA'sinin
- * reddettiği şeyler (art arda iki gameplayStart, çok sık geçiş reklamı) tam
- * olarak burada yakalanır.
+ * Ad rules must be testable apart from the game code: what portal QA rejects
+ * (two gameplayStart calls in a row, too-frequent interstitials) is caught
+ * exactly here.
  */
 
 test('GameplaySession art arda aynı olayı iki kez göndermez', () => {

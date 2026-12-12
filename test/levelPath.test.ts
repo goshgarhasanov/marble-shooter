@@ -4,11 +4,10 @@ import type { PathKind, Vec2 } from '../src/core'
 import { buildLevelPath, spiralPath, type PathOptions } from '../src/core/sim/paths'
 
 /**
- * Yol üretimi Phaser'a dokunmadığı için burada, tarayıcı açmadan
- * doğrulanabiliyor. Ölçülen şeyler bölüm başına elle kontrol edilemeyecek
- * kadar sinsi: kutudan taşan bir eğri ekran dışında top biriktiriyor, kısa
- * bir eğri bölümü saniyeler içinde bitiriyor, seyrek örneklenen bir eğri de
- * çokgen gibi görünüyor.
+ * Track generation does not touch Phaser, so it can be checked here without
+ * a browser. What is measured is too sneaky to check by hand per level: a
+ * curve that leaves the box piles marbles up off screen, a short curve ends
+ * the level in seconds, and a sparsely sampled curve looks like a polygon.
  */
 
 const KINDS: PathKind[] = [
@@ -20,7 +19,7 @@ const KINDS: PathKind[] = [
   'loop',
 ]
 
-/** Ekran oranına göre yerleşimler: uzun telefondan geniş masaüstüne. */
+/** Layouts by screen aspect: from a tall phone to a wide desktop. */
 const SQUASHES = [0.5, 1, 1.34, 1.9]
 
 const OUTER = 244
@@ -71,8 +70,8 @@ test('noktalar eğriyi köşeli göstermeyecek sıklıkta', () => {
       const where = `${kind} (squash ${squash})`
       const { min, max } = steps(buildLevelPath(kind, options(squash)).points)
       assert.ok(min > 0.05, `${where}: üst üste binen nokta var`)
-      // Referans sarmalın en seyrek adımı ~outer/25; onun ötesi gözle
-      // görülür kırık çizgi demek.
+      // The reference spiral's sparsest step is ~outer/25; beyond that it is a
+      // visibly broken line.
       assert.ok(max < OUTER * 0.06, `${where}: adım çok büyük (${max})`)
     }
   }
@@ -95,7 +94,7 @@ test('yol uzunlukları sarmalın ±%40 bandında kalır', () => {
 test('yollar atıcının durduğu yeri boş bırakır', () => {
   for (const squash of SQUASHES) {
     const o = options(squash)
-    // Kurbağa layout.shooter ile aynı yerde duruyor.
+    // The frog sits at the same place as layout.shooter.
     const shooter = { x: o.cx, y: o.cy - o.outer * 0.2 }
     for (const kind of KINDS) {
       let nearest = Number.POSITIVE_INFINITY
@@ -116,8 +115,8 @@ test('her yol tipi gerçekten farklı bir masa çiziyor', () => {
 
   for (const kind of KINDS.filter((k) => k !== 'spiral')) {
     const points = buildLevelPath(kind, o).points
-    // Aynı yay oranındaki noktaların ne kadar ayrıştığına bakıyoruz: iki
-    // farklı isim altında aynı sarmalı üretmek bölümleri tekdüze bırakırdı.
+    // We check how far points at the same arc fraction differ: producing the
+    // same spiral under two names would leave the levels monotonous.
     let biggest = 0
     for (let i = 0; i < points.length; i++) {
       const twin = spiral[Math.round((i / (points.length - 1)) * (spiral.length - 1))]

@@ -1,42 +1,42 @@
 /*
- * Service worker — çevrimdışı oynanabilirlik ve ana ekrana kurulum için.
+ * Service worker for offline play and install to the home screen.
  *
- * Oyun hiçbir dış istek yapmıyor, tüm görsel ve sesler kodla üretiliyor;
- * dolayısıyla ilk yüklemeden sonra oyunun uçakta da çalışmaması için hiçbir
- * sebep yok. Kütüphane kullanmıyoruz, kural sayısı bunu gerektirmeyecek
- * kadar az.
+ * The game makes no external requests, every image and sound is generated
+ * by code, so there is no reason for it not to work on a plane after the
+ * first load. No library: there are too few rules to need one.
  *
- * NOT: bu dosya yalnızca kendi barındırdığımız sürümde kaydediliyor.
- * Portal iframe'inde SW istenmez (bkz. src/main.ts).
+ * NOTE: this file is registered only on the build we host ourselves.
+ * A portal iframe does not want a SW (see src/main.ts).
  *
- * ÖNBELLEK KUŞAĞI — buradaki asıl incelik:
- * Bu dosyanın İÇERİĞİ derlemeden derlemeye değişmiyor. Tarayıcı da yalnızca
- * baytları değişen bir service worker'ı "yeni" sayıyor. Yani sabit bir
- * `CACHE = 'marble-shooter-v1'` adıyla `activate` bir daha HİÇ çalışmıyor:
- * eski hash'li `/assets/` dosyaları sonsuza kadar birikiyor ve `skipWaiting`
- * de boşa yazılmış oluyor.
+ * CACHE GENERATION, the real subtlety here:
+ * The CONTENT of this file does not change between builds, and the browser
+ * only treats a service worker whose bytes changed as "new". So with a
+ * fixed name like `CACHE = 'marble-shooter-v1'`, `activate` NEVER runs
+ * again: old hashed `/assets/` files pile up forever and `skipWaiting` is
+ * written for nothing.
  *
- * Çözüm, kasa adını service worker'dan değil YAYINDAKİ İÇERİKTEN türetmek:
- * `index.html` içindeki hash'li dosya adlarının özeti kasa adı oluyor. Yeni
- * derleme yayına çıkınca ad kendiliğinden değişiyor, eski kuşak toptan
- * siliniyor ve bunun için service worker'ın güncellenmesi gerekmiyor.
+ * The fix is to derive the cache name not from the service worker but
+ * FROM THE PUBLISHED CONTENT: a digest of the hashed file names in
+ * `index.html` becomes the cache name. When a new build goes live the name
+ * changes by itself, the old generation is deleted wholesale, and the
+ * service worker itself never needs updating.
  */
 
 const CACHE_PREFIX = 'marble-shooter-'
-/** Henüz hiç `index.html` görülmediği andaki geçici kasa. */
+/** Temporary cache for the moment no `index.html` has been seen yet. */
 const BOOT_CACHE = `${CACHE_PREFIX}boot`
 
 self.addEventListener('install', () => {
-  // Yeni sürüm beklemeden devralsın: oyun tek sayfa, yarım kalmış durum yok.
+  // Take over without waiting for the new version: a single-page game, no half-done state.
   self.skipWaiting()
 })
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      // Bize ait olmayan (eski deneme) kasaları temizle. Kuşak temizliği
-      // burada YAPILMIYOR: hangi kuşağın güncel olduğunu ancak taze bir
-      // index.html söyleyebilir, o da ağ gerektirir.
+      // Clean up caches that are not ours (old experiments). Generation
+      // cleanup is NOT done here: only a fresh index.html can tell which
+      // generation is current, and that needs the network.
       const keys = await caches.keys()
       await Promise.all(
         keys.filter((k) => !k.startsWith(CACHE_PREFIX)).map((k) => caches.delete(k)),
@@ -46,26 +46,26 @@ self.addEventListener('activate', (event) => {
   )
 })
 
-// Sayfa "hemen devral" derse bekleme aşamasını atla. main.ts'teki güncelleme
-// akışı bunu kullanıyor.
+// If the page says "take over now", skip the waiting phase. The update flow
+// in main.ts uses this.
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting()
 })
 
-/** Yayındaki hash'li dosya adlarından kısa bir kuşak imzası. */
+/** A short generation signature from the published hashed file names. */
 function generationOf(html) {
   const names = html.match(/assets\/[A-Za-z0-9._-]+/g)
   if (!names || names.length === 0) return null
 
   const key = [...new Set(names)].sort().join('|')
-  // djb2: kriptografik olması gerekmiyor, sadece derlemeden derlemeye
-  // değişmesi yeterli.
+  // djb2: it does not need to be cryptographic, it only has to change from
+  // build to build.
   let hash = 5381
   for (let i = 0; i < key.length; i++) hash = ((hash * 33) ^ key.charCodeAt(i)) >>> 0
   return `${CACHE_PREFIX}${hash.toString(36)}`
 }
 
-/** Şu an geçerli olan kasa. Kuşak bilinmiyorsa geçici kasaya yazılır. */
+/** The cache currently in effect. If the generation is unknown, writes go to the temporary cache. */
 async function openCache() {
   const keys = await caches.keys()
   const mine = keys.filter((k) => k.startsWith(CACHE_PREFIX))
@@ -73,11 +73,11 @@ async function openCache() {
 }
 
 /**
- * Taze bir index.html geldi: kuşak değiştiyse eski kasayı (içindeki tüm eski
- * `/assets/` dosyalarıyla birlikte) sil.
+ * A fresh index.html arrived: if the generation changed, delete the old
+ * cache (with all the old `/assets/` files in it).
  *
- * Silme yalnızca ağdan BAŞARIYLA yeni bir sayfa alındığında yapılıyor;
- * çevrimdışı oyuncunun önbelleği hiçbir koşulda boşaltılmıyor.
+ * Deletion happens only when a new page was fetched SUCCESSFULLY from the
+ * network; an offline player's cache is never emptied under any condition.
  */
 async function reconcile(html) {
   const want = generationOf(html)
@@ -86,7 +86,7 @@ async function reconcile(html) {
   const keys = await caches.keys()
   if (keys.length === 1 && keys[0] === want) return
 
-  // Önce yeni kasa açılıyor: silme sırasında hiçbir an kasasız kalmayalım.
+  // Open the new cache first, so there is never a moment without one during deletion.
   await caches.open(want)
   await Promise.all(
     keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== want).map((k) => caches.delete(k)),
@@ -113,8 +113,8 @@ async function networkFirst(request, url) {
   try {
     const response = await fetch(request)
     if (response.ok) {
-      // Kuşak uzlaştırması yazmadan ÖNCE: taze sayfa yeni kasaya düşsün,
-      // az sonra silinecek eski kasaya değil.
+      // Reconcile the generation BEFORE writing: the fresh page must land in
+      // the new cache, not in the old one about to be deleted.
       if (isDocument(request, url)) await reconcile(await response.clone().text())
       const cache = await openCache()
       cache.put(request, response.clone())
@@ -123,7 +123,7 @@ async function networkFirst(request, url) {
   } catch (err) {
     const hit = await caches.match(request)
     if (hit) return hit
-    // Gezinme isteği ve önbellekte yoksa: kayıtlı giriş sayfasına düş.
+    // A navigation request not in the cache: fall back to the stored entry page.
     if (request.mode === 'navigate') {
       const index = await caches.match('./index.html')
       if (index) return index
@@ -142,9 +142,9 @@ self.addEventListener('fetch', (event) => {
   // profiles, personal data left in CacheStorage). Let the network handle it.
   if (url.pathname.includes('/api/')) return
 
-  // Vite hash'li dosya adı üretiyor: içerik değişirse ad da değişir, yani
-  // bu dosyalar sonsuza kadar önbellekten servis edilebilir. Eskiyenler
-  // dosya dosya değil, kuşak değişince kasa olarak siliniyor.
+  // Vite produces hashed file names: if the content changes the name changes,
+  // so these files can be served from the cache forever. Stale ones are not
+  // deleted file by file but as a whole cache when the generation changes.
   const immutable = url.pathname.includes('/assets/')
   event.respondWith(immutable ? cacheFirst(request) : networkFirst(request, url))
 })
