@@ -1,3 +1,14 @@
+/**
+ * The in-level HUD (render-only): score, level badge, marbles left, lives,
+ * coins, the meter, the danger strip/vignette, combo callouts, the
+ * level-start booster offer and the end-of-level panel with its buttons.
+ *
+ * GameScene owns one `Hud` and pushes values into it (`setScore`,
+ * `setDanger`, `showOverlay`, ...); the HUD never reads the simulation and
+ * reports player intent back through the `HudCallbacks` it was given. Many
+ * setters run every frame, so they must not allocate or create tweens.
+ * All text goes through i18n `t()`.
+ */
 import Phaser from 'phaser'
 import { ads } from '../ads'
 import { Audio } from '../audio'
@@ -10,13 +21,12 @@ import { TEX } from './textures'
 import type { Layout } from './layout'
 import { FONT, makeButton, panelTexture, PALETTE, type ButtonHandle } from './ui'
 
-/** Ekranda gösterilecek en fazla kurbağa simgesi; fazlası "+N" olur. */
+/** Maximum frog icons shown on screen; the rest becomes "+N". */
 const LIFE_ICON_SLOTS = 5
 
 /**
- * Kombo basamakları. Renk TEK başına yeterli değil (renk körlüğü), o yüzden
- * her basamakta ölçek ve titreşim de artıyor — kombo seviyesi hareketten de
- * okunuyor.
+ * Combo tiers. Colour ALONE is not enough (colour blindness), so scale and
+ * shake grow at every tier too: the combo level also reads from motion.
  */
 const COMBO_TIERS = [
   { color: '#ffffff', scale: 1.0, shake: 3 },
@@ -26,15 +36,15 @@ const COMBO_TIERS = [
   { color: '#ff3355', scale: 1.56, shake: 12 },
 ] as const
 
-/** Kutlama konfetisi renkleri — oyunun altın/mücevher paletiyle uyumlu. */
+/** Celebration confetti colours, matching the game's gold/jewel palette. */
 const CONFETTI = [0xf5d90a, 0xff6a2a, 0x30a46c, 0x7ad6ff, 0xe5484d, 0xffffff]
 
-/** Kenar vinyeti dokusu: beyaz üretilir, kullanan taraf tint'ler. */
+/** Edge vignette texture: generated white, the user tints it. */
 const VIGNETTE_KEY = 'hud_vignette'
 
 /**
- * Ekranın kenarlarından içeri sızan yumuşak halka. Ortası tamamen saydam
- * kalıyor — tehlike uyarısı oynanışın ÜSTÜNÜ kapatmamalı, çerçevelemeli.
+ * A soft ring seeping in from the screen edges. Its centre stays fully
+ * transparent: the danger warning must FRAME the gameplay, not cover it.
  */
 function vignetteTexture(scene: Phaser.Scene): void {
   if (scene.textures.exists(VIGNETTE_KEY)) return
@@ -50,7 +60,7 @@ function vignetteTexture(scene: Phaser.Scene): void {
   g.addColorStop(0.86, 'rgba(255,255,255,0.28)')
   g.addColorStop(1.0, 'rgba(255,255,255,1)')
   ctx.fillStyle = g
-  // Yarıçapın dışı son durağın rengiyle dolar; köşeler böylece boş kalmaz.
+  // Beyond the radius it fills with the last stop's colour, so the corners are not empty.
   ctx.fillRect(0, 0, size, size)
 
   tex.refresh()
@@ -61,37 +71,38 @@ export interface HudCallbacks {
   rewardedAllowed?: () => boolean
   onRetry(): void
   onMenu(): void
-  /** Ödüllü reklamı izleyip bölüme devam etme isteği. */
+  /** Request to watch the rewarded ad and continue the level. */
   onContinue(): void
   /**
-   * Elde tutulan topla sıradakini takas et.
+   * Swap the held marble with the next one.
    *
-   * Sağ tık ve SPACE masaüstünde çalışıyor ama mobilde ikisi de yok: takas
-   * dokunmatikte TAMAMEN erişilemezdi. HUD'daki düğme bunun tek yolu.
+   * Right-click and SPACE work on desktop but neither exists on mobile: swap
+   * was COMPLETELY unreachable on touch. The HUD button is its only way there.
    */
   onSwap(): void
   /**
-   * Bölüm kazanıldıktan sonra: reklam izleyip toplanan coin'i ikiye katlama
-   * isteği. Tamamen isteğe bağlı — basılmazsa oyuncu coin'ini normal alır.
+   * After a level is won: request to watch an ad and double the coins
+   * collected. Fully optional; if not pressed the player gets the coins as usual.
    */
   onDoubleCoins(): void
-  /** Bölüm başı: reklam izleyip bombayla başlama isteği. İsteğe bağlı. */
+  /** Level start: request to watch an ad and start with a bomb. Optional. */
   onAdBomb(): void
 }
 
 /**
- * Oyun içi arayüz. Tüm konumlar `Layout`'tan türetilir — sabit koordinat yok,
- * böylece dikey telefonda da geniş masaüstünde de kenarlara doğru oturur.
+ * The in-game UI. Every position is derived from `Layout`, no fixed
+ * coordinates, so it sits at the edges on a portrait phone and on a wide
+ * desktop alike.
  *
- * Yerleşim üç bölgeye ayrılmış durumda ve bölgeler ASLA çakışmıyor:
+ * The layout is split into three zones that NEVER overlap:
  *
- *   ─ ekranın en üst kenarı: tehlike şeridi (tam genişlik, ince)
- *   ─ üst sıra: puan (sol) · bölüm rozeti (orta) · kalan top (sağ)
- *   ─ alt sıra: ses/menü (sol) · Zuma çubuğu (orta)
+ *   - the very top edge: the danger strip (full width, thin)
+ *   - top row: score (left) . level badge (centre) . marbles left (right)
+ *   - bottom row: sound/menu (left) . the meter (centre)
  *
- * Tehlike çubuğunu panellerin ARASINA sıkıştırmak 390 px genişlikte onu
- * okunamaz hale getiriyordu; tam genişlikte üst kenara alınca hem her ekranda
- * sığıyor hem de "zincir soldan sağa ilerliyor" okuması bedavaya geliyor.
+ * Squeezing the danger bar BETWEEN the panels made it unreadable at 390 px
+ * width; moved full-width to the top edge it fits on every screen and the
+ * "the chain advances left to right" reading comes for free.
  */
 export class Hud {
   private readonly scoreValue: Phaser.GameObjects.Text
@@ -107,7 +118,7 @@ export class Hud {
   /** Red slash drawn over the 🎵 button while music is off. */
   private readonly musicSlash: Phaser.GameObjects.Graphics
 
-  /** Coin bakiyesi (sağ üst) — cüzdan değişince `setCoins` ile tazelenir. */
+  /** Coin balance (top right); refreshed via `setCoins` when the wallet changes. */
   private readonly coinValue: Phaser.GameObjects.Text
   private coins = 0
 
@@ -124,29 +135,29 @@ export class Hud {
   private readonly overlayScore: Phaser.GameObjects.Text
   private readonly overlayRecord: Phaser.GameObjects.Text
 
-  /** Ödüllü reklam düğmesi ve altındaki düğme sırası — bkz. showOverlay. */
+  /** Rewarded ad button and the button row under it; see showOverlay. */
   private readonly continueButton: ButtonHandle
-  /** Etiketi bölüm kazanıldığında "SONRAKİ BÖLÜM"e döner. */
+  /** Its label turns into "NEXT LEVEL" when the level is won. */
   private readonly retryButton: ButtonHandle
   private readonly actionRow: Phaser.GameObjects.Container[]
-  /** Reklam düğmesi yokken düğme sırasının yeri (paneli ortalar). */
+  /** Button row position without an ad button (centres the panel). */
   private readonly actionRowY: number
-  /** Reklam düğmesi varken: sıra aşağı iner ama panelin içinde kalır. */
+  /** With an ad button: the row moves down but stays inside the panel. */
   private readonly actionRowOfferY: number
 
-  /** Bölüm kazanınca çıkan "coin'i ikiye katla" ödüllü reklam düğmesi. */
+  /** The "double the coins" rewarded ad button shown after a win. */
   private readonly doubleButton: ButtonHandle
-  /** Bölüm sonu panelindeki yıldızlar (0-3). Kazanılmayanlar sönük kalır. */
+  /** Stars on the end-of-level panel (0-3). Unearned ones stay dim. */
   private readonly starGlyphs: Phaser.GameObjects.Text[]
-  /** Bölüm başı "reklam izle, bombayla başla" teklifi. */
+  /** Level-start offer "watch an ad, start with a bomb". */
   private readonly boosterButton: ButtonHandle
   /** Ranked modes pin `adBomb: false`: no rewarded-bomb offer there. */
   adBombAllowed = true
 
-  /** Puan satırının sonundaki coin simgesi — metin genişliğine göre kayar. */
+  /** Coin icon at the end of the score line; moves with the text width. */
   private readonly overlayCoinIcon: Phaser.GameObjects.Image
 
-  /** Panel metnini yeniden kurabilmek için son gösterilen değerler. */
+  /** Last shown values, so the panel text can be rebuilt. */
   private overlayScoreValue = 0
   private overlayCoinsValue = 0
 
@@ -163,7 +174,7 @@ export class Hud {
   private readonly meterWidth: number
   private readonly banner: Phaser.GameObjects.Text
 
-  /** İlk setLives çağrısı "can kaybettin" sayılmasın diye -1'den başlıyor. */
+  /** Starts at -1 so the first setLives call does not count as "you lost a life". */
   private lives = -1
   private lastBalls = -1
   private meterFull = false
@@ -185,11 +196,11 @@ export class Hud {
     this.reduced = reducedMotion()
     vignetteTexture(scene)
 
-    // Çentik / sistem çubuğu payları (Layout, env(safe-area-inset-*)'ten
-    // okuyor). Alt köşe düğmeleri ve Zuma çubuğu bunlar kadar içeri çekilir:
-    // çentikli telefonlarda ikisi de sistem çubuğunun altında kalıyordu.
+    // Notch / system bar insets (Layout reads them from env(safe-area-inset-*)).
+    // The bottom corner buttons and the meter are pulled in by these: on
+    // notched phones both ended up under the system bar.
     const { safeTop, safeBottom, safeLeft, safeRight } = l
-    /** Alt kenara oturan her şeyin ortak tabanı. */
+    /** Common baseline of everything sitting on the bottom edge. */
     const floor = l.h - safeBottom
 
     const statW = Math.min(210 * ui, l.w * 0.3)
@@ -197,9 +208,9 @@ export class Hud {
     const statKey = `panel_stat_${Math.round(statW)}x${Math.round(statH)}`
     panelTexture(scene, statKey, statW, statH, PALETTE.goldInt)
 
-    // --- Tehlike şeridi (ekranın en üst kenarı, tam genişlik) ---
-    // Zincirin kafatasına yolculuğu soldan sağa dolar. Panellerin üstünde
-    // değil, onların ÜZERİNDEKİ boş kenarda duruyor: hiçbir şeyi kapatmıyor.
+    // --- Danger strip (very top edge of the screen, full width) ---
+    // Fills left to right with the chain's journey to the skull. It sits not
+    // on the panels but on the empty edge ABOVE them: it covers nothing.
     const stripH = Math.max(6, Math.round(7 * ui))
     this.barWidth = l.w
     scene.add.rectangle(0, safeTop, l.w, stripH, 0x05070d, 0.72).setOrigin(0, 0).setDepth(50)
@@ -207,7 +218,7 @@ export class Hud {
       .rectangle(0, safeTop, 0, stripH, 0x30a46c)
       .setOrigin(0, 0)
       .setDepth(51)
-    // Şeridin son diliminde kırmızı bölge: "buraya varırsan kaybediyorsun".
+    // Red zone in the strip's last slice: "reach here and you lose".
     scene.add
       .rectangle(l.w * 0.88, safeTop, l.w * 0.12, stripH, 0xe5484d, 0.3)
       .setOrigin(0, 0)
@@ -218,13 +229,13 @@ export class Hud {
       .setOrigin(0.5, 0)
       .setDepth(52)
 
-    // Dikey pay şeridin altından başlar; yatay paylar çentiğin yan
-    // kulaklarını (yatay telefon) hesaba katar.
+    // The vertical inset starts below the strip; horizontal insets account
+    // for the notch's side ears (phone in landscape).
     const pad = safeTop + stripH + 10 * ui
     const padL = 10 * ui + safeLeft
     const padR = 10 * ui + safeRight
 
-    // --- Puan paneli (sol üst) ---
+    // --- Score panel (top left) ---
     scene.add.image(padL, pad, statKey).setOrigin(0, 0).setDepth(50)
     scene.add
       .text(padL + 18 * ui, pad + 10 * ui, t('score'), {
@@ -245,7 +256,7 @@ export class Hud {
       })
       .setDepth(51)
 
-    // --- Kalan top paneli (sağ üst) ---
+    // --- Marbles-left panel (top right) ---
     scene.add.image(l.w - padR, pad, statKey).setOrigin(1, 0).setDepth(50)
     scene.add
       .text(l.w - padR - 18 * ui, pad + 10 * ui, t('balls'), {
@@ -268,9 +279,9 @@ export class Hud {
       .setOrigin(1, 0)
       .setDepth(51)
 
-    // --- Bölüm rozeti (üst orta) ---
-    // Genişlik metinden ölçülüyor: "СЛЕДУЮЩИЙ"in uzun olduğu dilde rozet
-    // panellere girmesin, kısa dilde de kocaman boş kutu durmasın.
+    // --- Level badge (top centre) ---
+    // The width is measured from the text: in a language where "СЛЕДУЮЩИЙ" is
+    // long the badge must not run into the panels, nor be a huge empty box in a short one.
     const levelStyle = {
       fontFamily: FONT,
       fontSize: `${Math.round(17 * ui)}px`,
@@ -291,7 +302,7 @@ export class Hud {
       .setOrigin(0.5)
       .setDepth(51)
 
-    // Tehlike uyarısı rozetin ALTINDA: üst sıradaki hiçbir şeyi örtmüyor.
+    // The danger warning sits UNDER the badge: it covers nothing in the top row.
     this.dangerLabel = scene.add
       .text(l.w / 2, pad + chipH + 5 * ui, `⚠ ${t('danger')}`, {
         fontFamily: FONT,
@@ -305,10 +316,10 @@ export class Hud {
       .setDepth(52)
       .setVisible(false)
 
-    // --- Tehlike vinyeti (ekran kenarı) ---
-    // Oyun alanının ÜSTÜNDE ama HUD'ın ALTINDA; ortası saydam olduğu için
-    // sarmalı kapatmıyor. Nabzı `setDanger` içinde elle sürülüyor: her karede
-    // yeni tween kurmak pahalıya patlardı.
+    // --- Danger vignette (screen edge) ---
+    // ABOVE the play area but BELOW the HUD; its centre is transparent so it
+    // does not cover the spiral. Its pulse is driven by hand in `setDanger`:
+    // creating a new tween every frame would be expensive.
     this.vignette = scene.add
       .image(l.w / 2, l.h / 2, VIGNETTE_KEY)
       .setDisplaySize(l.w, l.h)
@@ -317,7 +328,7 @@ export class Hud {
       .setAlpha(0)
       .setDepth(45)
 
-    // Can kaybı / kazanımı için ayrı bir vinyet: tehlike nabzıyla çakışmasın.
+    // A separate vignette for life lost / gained, so it does not clash with the danger pulse.
     this.pulseVignette = scene.add
       .image(l.w / 2, l.h / 2, VIGNETTE_KEY)
       .setDisplaySize(l.w, l.h)
@@ -325,7 +336,7 @@ export class Hud {
       .setAlpha(0)
       .setDepth(46)
 
-    // --- Kombo göstergesi ---
+    // --- Combo display ---
     this.comboHomeY = l.hudTop + 40 * ui
     this.comboRing = scene.add
       .image(l.w / 2, this.comboHomeY, TEX.ring)
@@ -345,7 +356,7 @@ export class Hud {
       .setDepth(55)
       .setAlpha(0)
 
-    // --- Ses ve menü düğmeleri (sol alt) ---
+    // --- Sound and menu buttons (bottom left) ---
     const iconY = floor - 42 * ui
     // Sound effects and music have separate switches. The pause menu's
     // master mute still silences everything; pressing either button while
@@ -369,12 +380,13 @@ export class Hud {
       callbacks.onMenu()
     })
 
-    // Takas düğmesi: sağ tık ve SPACE mobilde YOK, dolayısıyla tür için
-    // temel olan bu hamle dokunmatikte hiç erişilemiyordu.
+    // Swap button: right-click and SPACE do NOT exist on mobile, so this move,
+    // basic to the genre, was not reachable on touch at all.
     //
-    // Sol köşedeki sıranın devamı DEĞİL, karşı köşe: 390 px genişlikte üçüncü
-    // simge Zuma çubuğunun sol ucuna biniyordu. Sağ alt köşe hem boş hem de
-    // başparmağın doğal yeri — takas bir sistem düğmesi değil, oynanış hamlesi.
+    // NOT a continuation of the left corner row but the opposite corner: at
+    // 390 px width a third icon ran into the meter's left end. The bottom
+    // right corner is free and the thumb's natural place; swap is a gameplay
+    // move, not a system button.
     const swap = this.iconButton(0, iconY, '⇄', ui, () => {
       Audio.get().unlock()
       callbacks.onSwap()
@@ -400,9 +412,9 @@ export class Hud {
     this.musicSlash = scene.add.graphics().setDepth(56)
     this.refreshMusicButton()
 
-    // --- Can göstergesi (puan panelinin altında, kurbağa kafaları) ---
-    // Her 12.000 puanda ekstra can veriliyor; simge sayısını sabitleyip
-    // fazlasını "+N" ile göstermek gerekiyor, yoksa HUD sessizce yanlış olur.
+    // --- Lives display (under the score panel, frog heads) ---
+    // An extra life comes every 12,000 points; the icon count must be capped
+    // with the rest shown as "+N", or the HUD silently goes wrong.
     const lifeY = pad + statH + 16 * ui
     const lifeKey = equippedShooterKey(scene)
     for (let i = 0; i < LIFE_ICON_SLOTS; i++) {
@@ -425,9 +437,9 @@ export class Hud {
       .setOrigin(0, 0.5)
       .setDepth(52)
 
-    // --- Coin bakiyesi (sağ üst, can göstergesinin aynası) ---
-    // Ekonominin görünür olması gerekiyor: coin'i harcanabilir bir şey olarak
-    // görmeyen oyuncu onu ikiye katlamak için reklam da izlemez.
+    // --- Coin balance (top right, mirroring the lives display) ---
+    // The economy needs to be visible: a player who does not see coins as
+    // something spendable will not watch an ad to double them either.
     scene.add
       .image(l.w - padR - 16 * ui, lifeY, TEX.coin)
       .setDisplaySize(23 * ui, 23 * ui)
@@ -444,13 +456,13 @@ export class Hud {
       .setOrigin(1, 0.5)
       .setDepth(52)
 
-    // --- Zuma çubuğu (alt orta): dolunca top beslemesi kesilir ---
-    // Zuma çubuğu ortada durur ama alt köşelerdeki düğmelerin üstüne binmemeli:
-    // metin ölçeği %150'ye çekilince (erişilebilirlik ayarı) simgeler büyüyor
-    // ve 390 px genişlikte çubuğun uçlarıyla çakışıyorlardı. Çubuk, iki
-    // taraftaki dar olan boşluğa göre SİMETRİK daralıyor — ortada kalsın.
+    // --- The meter (bottom centre): when full the marble feed is cut ---
+    // The meter sits in the middle but must not run over the bottom corner
+    // buttons: at 150 % text scale (accessibility setting) the icons grow and
+    // collided with the bar's ends at 390 px width. The bar shrinks
+    // SYMMETRICALLY by the narrower of the two side gaps, so it stays centred.
     const menuRight = 78 * ui + safeLeft + 46 * ui
-    const swapLeftEdge = swap.x - 16 * ui // ★ işaretine de pay bırak
+    const swapLeftEdge = swap.x - 16 * ui // leave room for the star mark too
     const halfRoom = Math.min(l.w / 2 - menuRight, swapLeftEdge - l.w / 2)
     this.meterWidth = Math.max(110 * ui, Math.min(360 * ui, l.w * 0.5, halfRoom * 2))
     const meterY = floor - 26 * ui
@@ -464,7 +476,7 @@ export class Hud {
       .rectangle(meterLeft, meterY, 0, 13 * ui, 0xf5d90a)
       .setOrigin(0, 0.5)
       .setDepth(52)
-    // Hedef işareti: çubuğun neyi ölçtüğü sözsüz anlaşılsın.
+    // Target mark: what the bar measures is understood without words.
     this.meterStar = scene.add
       .text(meterLeft + this.meterWidth + 7 * ui, meterY, '★', {
         fontFamily: FONT,
@@ -474,7 +486,7 @@ export class Hud {
       .setOrigin(0, 0.5)
       .setDepth(52)
 
-    // --- Bildirim şeridi (bonus / güç / can) ---
+    // --- Notice strip (bonus / power / life) ---
     this.banner = scene.add
       .text(l.w / 2, l.h * 0.72, '', {
         fontFamily: FONT,
@@ -488,12 +500,12 @@ export class Hud {
       .setDepth(56)
       .setAlpha(0)
 
-    // --- Bölüm duyurusu (bölüm başında, kısa) ---
+    // --- Level announcement (at level start, short) ---
     const bannerY = l.h * 0.34
     this.levelRules = [-1, 1].map((side) =>
       scene.add
-        // Genişlik `scaleX` ile açılıyor: Shape'in `width` alanını değiştirmek
-        // çizim orijinini güncellemediği için çizgi ortadan kayıyordu.
+        // The width opens through `scaleX`: changing the Shape's `width`
+        // does not update the drawing origin, so the line drifted off centre.
         .rectangle(l.w / 2, bannerY + side * 34 * ui, 1, 3 * ui, PALETTE.goldInt)
         .setDepth(57)
         .setAlpha(0),
@@ -511,7 +523,7 @@ export class Hud {
       .setDepth(57)
       .setAlpha(0)
 
-    // --- Oyun sonu katmanı ---
+    // --- Game-over layer ---
     const panelW = Math.min(l.w * 0.9, 560 * ui)
     const panelH = Math.min(l.h * 0.62, 330 * ui)
     const resultKey = `panel_result_${Math.round(panelW)}x${Math.round(panelH)}`
@@ -521,9 +533,9 @@ export class Hud {
     const dim = scene.add.rectangle(0, 0, l.w, l.h, 0x05070d, 0.78).setOrigin(0)
     const panel = scene.add.image(l.w / 2, oy, resultKey)
 
-    // Yıldızlar başlığın ÜSTÜNDE: panelin üst kenarı ile başlık arasındaki
-    // bant zaten boştu, dolayısıyla puan/rekor satırlarının yerini
-    // değiştirmeden sığıyorlar (dar ekranda da panelin içinde kalıyorlar).
+    // Stars sit ABOVE the title: the band between the panel's top edge and
+    // the title was empty anyway, so they fit without moving the score/record
+    // lines (and stay inside the panel on narrow screens).
     const starSize = Math.round(24 * ui)
     this.starGlyphs = [-1, 0, 1].map((slot) =>
       scene.add
@@ -558,9 +570,9 @@ export class Hud {
       })
       .setOrigin(0.5)
 
-    // Coin simgesi metnin SONUNA yerleşiyor (konumu `renderScoreLine`
-    // hesaplıyor): sağ üstteki bakiye simgesiyle aynı görsel dil, "+12" nin
-    // neyin sayısı olduğu tarif gerektirmeden anlaşılıyor.
+    // The coin icon sits at the END of the text (`renderScoreLine` computes
+    // its position): the same visual language as the balance icon top right,
+    // so what "+12" counts is clear without explanation.
     this.overlayCoinIcon = scene.add
       .image(l.w / 2, oy - panelH * 0.08, TEX.coin)
       .setDisplaySize(26 * ui, 26 * ui)
@@ -578,12 +590,12 @@ export class Hud {
     const btnW = Math.min(panelW * 0.44, 200 * ui)
     const btnY = oy + panelH * 0.3
 
-    // Ödüllü reklam düğmesi. Diğer ikisinin ÜSTÜNDE ve daha geniş: en değerli
-    // seçenek o, ama tamamen isteğe bağlı — basılmazsa hiç reklam görünmez.
-    // Reklam gösterilemiyorsa (envanter yok, sağlayıcı yok) hiç çizilmez.
+    // Rewarded ad button. ABOVE the other two and wider: it is the most
+    // valuable option, but fully optional; if not pressed no ad shows at all.
+    // If an ad cannot be shown (no inventory, no provider) it is not drawn.
     //
-    // İki sıra da panelin İÇİNDE kalmalı: düğmelerin panel kenarından taşması
-    // ucuz durur ve dar ekranda tıklama alanını kırpar.
+    // Both rows must stay INSIDE the panel: buttons spilling over the panel
+    // edge look cheap and clip the tap area on narrow screens.
     const continueY = oy + panelH * 0.2
     this.continueButton = makeButton(
       scene,
@@ -597,9 +609,9 @@ export class Hud {
     )
     this.continueButton.container.setVisible(false)
 
-    // Bölüm KAZANILDIKTAN sonraki ödüllü reklam: ekonominin musluğu buradan
-    // geçiyor. Kaybetme ekranındaki "devam et" ile aynı yuvayı kullanıyor —
-    // ikisi asla aynı anda görünmüyor, panel de büyümek zorunda kalmıyor.
+    // The rewarded ad AFTER a level is won: the economy's faucet runs
+    // through here. It shares the slot of the loss screen's "continue"; the
+    // two never show together, so the panel does not have to grow.
     this.doubleButton = makeButton(
       scene,
       l.w / 2,
@@ -608,8 +620,8 @@ export class Hud {
       54 * ui,
       t('doubleCoins'),
       () => {
-        // Düğme basılır basılmaz kilitleniyor: reklam açılırken ikinci kez
-        // basmak iki ödül talebi demek olurdu.
+        // The button locks as soon as it is pressed: pressing again while the
+        // ad opens would mean two reward requests.
         this.doubleButton.setEnabled(false)
         callbacks.onDoubleCoins()
       },
@@ -642,18 +654,18 @@ export class Hud {
     this.actionRowY = btnY
     this.actionRowOfferY = continueY + 56 * ui
 
-    // --- Bölüm başı booster teklifi ---
-    // Bölüm ENGELLENMİYOR: teklif birkaç saniye durur, basılmazsa kaybolur
-    // ve oyun hiç değişmemiş gibi sürer. Ödüllü reklamı ilerleme kapısı
-    // yapmak portal kurallarında doğrudan ret sebebi.
+    // --- Level-start booster offer ---
+    // The level is NOT blocked: the offer stays a few seconds, disappears if
+    // not pressed, and the game goes on as if nothing happened. Making a
+    // rewarded ad a progress gate is a direct rejection reason under portal rules.
     //
-    // KONUM ekranın oranına göre seçiliyor, sabit değil. Sarmalın dış sınırı
-    // `play.outer` (dikey) ve `play.outer * play.squash` (yatay); teklif bu
-    // sınırın dışında kalmak ZORUNDA. Yatay telefonda (844x390) sarmal
-    // neredeyse Zuma çubuğuna kadar iniyor ve alt ortadaki düğme doğrudan
-    // bitiş deliğinin üstüne biniyordu — orada oyunun en kritik pikselleri
-    // duruyor. O ekranlarda sarmalın YANINDAKİ boş sütun kullanılıyor;
-    // yatay oranda orası zaten bomboş.
+    // The POSITION is chosen by screen aspect, not fixed. The spiral's outer
+    // bound is `play.outer` (vertical) and `play.outer * play.squash`
+    // (horizontal); the offer MUST stay outside it. On a landscape phone
+    // (844x390) the spiral reaches almost down to the meter, and a bottom-
+    // centre button landed right on the finish hole, where the game's most
+    // critical pixels are. On those screens the empty column BESIDE the
+    // spiral is used; in landscape it is empty anyway.
     const boosterH = 36 * ui
     const playBottom = l.play.cy + l.play.outer
     const meterTop = meterY - 8 * ui
@@ -665,8 +677,8 @@ export class Hud {
     if (meterTop - playBottom < boosterH + 8 * ui) {
       const sideRoom = l.play.cx - l.play.outer * l.play.squash - safeLeft
       const sideW = Math.min(sideRoom - 16 * ui, 240 * ui)
-      // Yan sütun da darsa (ne altta ne yanda yer var) alt ortada kalıyor:
-      // eksi genişlikli bir düğme üretmektense bindirmeyi kabul etmek yeğdir.
+      // If the side column is narrow too (no room below or beside) it stays
+      // bottom centre: accepting an overlap beats a negative-width button.
       if (sideW >= 90 * ui) {
         boosterW = sideW
         boosterX = safeLeft + 8 * ui + sideW / 2
@@ -706,22 +718,22 @@ export class Hud {
       .setDepth(60)
       .setVisible(false)
 
-    // Bakiyeyi HUD kendisi dinliyor: sahnenin araya girip her değişimi
-    // iletmesi gerekseydi bir yerde unutulur ve HUD sessizce eskirdi.
+    // The HUD listens to the balance itself: if the scene had to relay every
+    // change, it would be forgotten somewhere and the HUD would silently go stale.
     this.setCoins(coins())
     const unsubscribe = onCoinsChanged((balance) => this.setCoins(balance))
     scene.events.once('shutdown', unsubscribe)
 
-    // Teklif bölüm duyurusu geçtikten sonra çıkar ve kendiliğinden kaybolur;
-    // oyuncu bir şey yapmak zorunda kalmıyor.
+    // The offer appears after the level announcement and disappears by
+    // itself; the player does not have to do anything.
     if (ads().rewardedAvailable() && callbacks.rewardedAllowed?.() !== false) {
       scene.time.delayedCall(1500, () => this.showBoosterOffer())
     }
   }
 
   /**
-   * Bölüm başı ödüllü reklam teklifi. Kendiliğinden açılır; ilk atışta
-   * GameScene `hideBoosterOffer` ile kapatabilir.
+   * Level-start rewarded ad offer. Opens by itself; GameScene may close it
+   * with `hideBoosterOffer` on the first shot.
    */
   showBoosterOffer(): void {
     if (this.overlay.visible || !this.adBombAllowed) return
@@ -730,8 +742,8 @@ export class Hud {
 
     c.setVisible(true).setAlpha(0)
     this.scene.tweens.add({ targets: c, alpha: 1, duration: 220 })
-    // Süre dolunca sessizce çekilir: ekranda kalıcı bir reklam düğmesi
-    // oynanışın parçası gibi görünürdü.
+    // When time is up it quietly withdraws: a permanent ad button on screen
+    // would look like part of the gameplay.
     this.scene.time.delayedCall(9000, () => this.hideBoosterOffer())
   }
 
@@ -747,7 +759,7 @@ export class Hud {
     })
   }
 
-  /** Cüzdan bakiyesi. Kaynağı `wallet` — HUD aboneliği kendi kuruyor. */
+  /** Wallet balance. Its source is `wallet`; the HUD sets up its own subscription. */
   setCoins(value: number): void {
     const gain = value - this.coins
     this.coins = value
@@ -806,7 +818,7 @@ export class Hud {
     return btn
   }
 
-  /** Kenarlardan kısa bir renk dalgası — can kaybı/kazancı gibi anlar için. */
+  /** A short colour wave from the edges, for moments like losing or gaining a life. */
   private flashVignette(color: number, peak: number, duration: number): void {
     this.scene.tweens.killTweensOf(this.pulseVignette)
     this.pulseVignette.setTint(color).setAlpha(0)
@@ -821,15 +833,15 @@ export class Hud {
   }
 
   /**
-   * Puanı doğrudan yazmak yerine sayarak yükseltir. Küçük ayrıntı ama
-   * kazancın büyüklüğünü hissettiren şey bu. Büyük artışta sayı daha sert
-   * "pop" yapar: kaç puan geldiği rakamı okumadan önce hissedilir.
+   * Counts the score up instead of writing it directly. A small detail, but
+   * it is what makes the size of a gain felt. On a big gain the number
+   * "pops" harder: how much came in is felt before the digits are read.
    */
   setScore(value: number, instant = false): void {
     const gain = value - this.targetScore
     this.targetScore = value
 
-    // Üst üste gelen artışlarda eski sayaç tween'i yeniyle yarışıyordu.
+    // With overlapping gains the old counter tween raced the new one.
     this.scoreTween?.remove()
     this.scoreTween = null
 
@@ -856,7 +868,7 @@ export class Hud {
 
     if (gain <= 0) return
 
-    // Ölçek kazançla büyür ama tavanı var: HUD zıplayıp okunmaz olmasın.
+    // Scale grows with the gain but is capped, so the HUD does not jump around unreadably.
     const pop = 1 + Phaser.Math.Clamp(gain / 2400, 0.06, 0.42)
     this.scene.tweens.killTweensOf(this.scoreValue)
     this.scoreValue.setScale(1)
@@ -869,15 +881,15 @@ export class Hud {
       onComplete: () => this.scoreValue.setScale(1),
     })
 
-    // Büyük kazançta rakam bir an altına döner — renk körü için de parlaklık
-    // farkı olduğundan sinyal renge bağlı kalmıyor.
+    // On a big gain the digits turn gold for a moment; there is a brightness
+    // difference too, so the signal does not rely on colour for colour-blind players.
     if (gain >= 900) {
       this.scoreValue.setColor(PALETTE.gold)
       this.scene.time.delayedCall(260, () => this.scoreValue.setColor('#ffffff'))
     }
   }
 
-  /** HUD'daki bölüm numarası. */
+  /** Level number in the HUD. */
   setLevel(n: number): void {
     this.levelValue.setText(`${t('level')} ${n}`)
     if (this.reduced) return
@@ -895,9 +907,9 @@ export class Hud {
   }
 
   /**
-   * Bölüm başındaki büyük duyuru. Kısa: 1,6 saniye sonra tamamen kaybolur,
-   * çünkü zincir bu sırada zaten yürümeye başlıyor — ekranı uzun süre kapatan
-   * bir duyuru oyuncudan tur çalar.
+   * The big announcement at level start. Short: it is gone completely after
+   * 1.6 s because the chain already starts marching meanwhile; an
+   * announcement that covers the screen for long steals a turn from the player.
    */
   showLevelBanner(text: string): void {
     const rules = this.levelRules
@@ -948,7 +960,7 @@ export class Hud {
 
     if (value < previous) {
       this.flashVignette(0xe5484d, 0.85, 520)
-      // Kaybolan canın hayaleti: nereden eksildiği görünsün.
+      // Ghost of the lost life: shows where it was taken from.
       const ghost = this.scene.add
         .image(anchor.x, anchor.y, anchor.texture.key)
         .setDisplaySize(anchor.displayWidth, anchor.displayHeight)
@@ -977,7 +989,7 @@ export class Hud {
     })
   }
 
-  /** Zuma çubuğu: 0..1. Dolunca yeni top gelmez. */
+  /** The meter: 0..1. When full no new marbles come. */
   setMeter(fraction: number): void {
     this.meterTween?.remove()
     this.meterTween = this.scene.tweens.add({
@@ -1007,7 +1019,7 @@ export class Hud {
     this.ring(this.meterStar.x, this.meterStar.y, 0xf5d90a, 0.8)
   }
 
-  /** Kısa bildirim: bonus, güç adı, can kaybı. */
+  /** Short notice: bonus, power name, life lost. */
   showBanner(text: string): void {
     this.banner.setText(text).setAlpha(1).setScale(this.reduced ? 1 : 0.6)
     this.scene.tweens.killTweensOf(this.banner)
@@ -1018,14 +1030,14 @@ export class Hud {
   }
 
   setBallsLeft(value: number): void {
-    // Her karede çağrılıyor: değişmediyse tek bir iş bile yapma.
+    // Called every frame: do no work at all if nothing changed.
     if (value === this.lastBalls) return
     const previous = this.lastBalls
     this.lastBalls = value
 
     this.ballsValue.setText(String(value))
 
-    // Son toplar kırmızıya döner; sayı hem RENK hem de bir "pop" ile uyarır.
+    // The last marbles turn red; the number warns with both COLOUR and a "pop".
     const low = value > 0 && value <= 10
     this.ballsValue.setColor(low ? '#ff8a6a' : '#ffffff')
     if (previous < 0 || value >= previous || this.reduced) return
@@ -1043,11 +1055,11 @@ export class Hud {
   }
 
   /**
-   * `progress` 0..1 — zincirin yolu ne kadar tamamladığı.
+   * `progress` 0..1: how much of the track the chain has covered.
    *
-   * Her karede çağrılıyor, o yüzden burada TEK BİR tween bile kurulmuyor:
-   * nabız `scene.time.now` üzerinden elle hesaplanıyor. Tween kurmak kare
-   * başına çöp üretirdi.
+   * Called every frame, so not a single tween is created here: the pulse is
+   * computed by hand from `scene.time.now`. Creating tweens would produce
+   * garbage every frame.
    */
   setDanger(progress: number): void {
     this.barFill.width = this.barWidth * progress
@@ -1064,8 +1076,8 @@ export class Hud {
     )
     this.barFill.fillColor = Phaser.Display.Color.GetColor(blend.r, blend.g, blend.b)
 
-    // Vinyet 0.72'den itibaren sızmaya başlar ve giderek güçlenir. Tavanı
-    // 0.34: kenarları boyar, oyun alanını boyamaz.
+    // The vignette starts seeping in from 0.72 and grows stronger. Capped at
+    // 0.34: it paints the edges, not the play area.
     const heat = Phaser.Math.Clamp((progress - 0.72) / 0.28, 0, 1)
     const pulse = this.reduced ? 0.75 : 0.58 + 0.42 * Math.sin(this.scene.time.now / 160)
     this.vignette.setAlpha(heat * 0.34 * pulse)
@@ -1080,8 +1092,8 @@ export class Hud {
   }
 
   /**
-   * Kombo anonsu. Basamak yükseldikçe renk ISINIR, yazı BÜYÜR ve daha çok
-   * TİTRER — üç kanal birden, biri kaybolsa da mesaj geçiyor.
+   * Combo callout. As the tier rises the colour HEATS UP, the text GROWS and
+   * SHAKES more: three channels at once, so the message gets through if one is lost.
    */
   showCombo(combo: number): void {
     if (combo < 2) return
@@ -1107,7 +1119,7 @@ export class Hud {
       ease: 'Back.easeOut',
     })
 
-    // Yazının arkasından geçen halka: kombonun "vurduğu" an gözden kaçmasın.
+    // A ring passing behind the text, so the moment the combo "hits" is not missed.
     this.comboRing
       .setPosition(this.comboText.x, this.comboHomeY)
       .setTint(Phaser.Display.Color.HexStringToColor(tier.color).color)
@@ -1131,13 +1143,13 @@ export class Hud {
   }
 
   /**
-   * @param offerContinue Ödüllü reklamla devam etme seçeneği sunulsun mu?
-   *   true ise düğme sırası aşağı kayar ve üstte reklam düğmesi belirir;
-   *   yerleşim başka hiçbir şeyin üstünü kapatmaz.
-   * @param stars Bölümden kazanılan yıldız (0-3). Yalnızca kazanılan bölümde
-   *   gösterilir; parametreler varsayılanlı, eski çağrılar aynen çalışır.
-   * @param coinsEarned Bu turda toplanan coin. 0'dan büyükse hem panelde
-   *   yazılır hem de "ikiye katla" ödüllü reklam düğmesini açar.
+   * @param offerContinue Offer to continue with a rewarded ad? If true the
+   *   button row moves down and an ad button appears above it; the layout
+   *   covers nothing else.
+   * @param stars Stars earned in the level (0-3). Shown only for a won level;
+   *   the parameters have defaults, so old calls work unchanged.
+   * @param coinsEarned Coins collected this run. Above 0 it is written on the
+   *   panel and enables the "double" rewarded ad button.
    */
   showOverlay(
     kind: 'lose' | 'win',
@@ -1153,9 +1165,9 @@ export class Hud {
     this.overlayCoinsValue = coinsEarned
     const campaign = opts.campaign !== false
 
-    // "Coin'i ikiye katla" yalnızca KAZANILAN bölümde ve gerçekten coin
-    // varken anlamlı. Kaybetme ekranındaki "devam et" ile aynı yuvayı
-    // paylaşıyorlar; ikisi asla birlikte çıkmıyor.
+    // "Double the coins" only makes sense for a WON level with actual coins.
+    // It shares the slot with the loss screen's "continue"; the two never
+    // show together.
     // Online the offer waits for the server's payout (`offerDouble`).
     const offerDouble = kind === 'win' && coinsEarned > 0 && !opts.noDouble && ads().rewardedAvailable()
     this.continueButton.container.setVisible(offerContinue)
@@ -1166,14 +1178,13 @@ export class Hud {
     const rowY = offerContinue || offerDouble ? this.actionRowOfferY : this.actionRowY
     for (const c of this.actionRow) c.setY(rowY)
 
-    // Ödüllü "devam et" teklifi varken kayıt ERTELENİYOR ve yıldız/coin 0
-    // geliyor. Sıfır yıldızı üç sönük yıldız olarak çizmek "hiçbirini
-    // kazanamadın" derdi — oysa bölüm daha bitmedi. O yüzden satır hiç
-    // gösterilmiyor.
+    // While a rewarded "continue" is on offer the record is DEFERRED and
+    // stars/coins arrive as 0. Drawing zero stars as three dim stars would say
+    // "you earned none", but the level is not over yet. So the row is not shown at all.
     this.showStars(stars, kind === 'win' && stars > 0)
 
-    // Bölüm kazanıldıysa aynı düğme "sonraki bölüm" olur: geri çağrı aynı,
-    // değişen sadece oyuncuya vaat edilen şey.
+    // If the level was won the same button becomes "next level": the
+    // callback is the same, only what is promised to the player changes.
     this.retryButton.setLabel(kind === 'win' ? t('nextLevel') : t('retry'))
     // After a win "Next" is the default move: bigger, with a slow pulse.
     const next = this.retryButton.container
@@ -1220,8 +1231,9 @@ export class Hud {
   }
 
   /**
-   * Puan satırı. Toplanan coin ayrı bir satır değil, aynı satırın devamı:
-   * panel zaten dolu ve yeni bir satır dar ekranda düğmelere biniyordu.
+   * Score line. Collected coins are not a separate line but a continuation
+   * of the same line: the panel is full already and a new line ran into the
+   * buttons on narrow screens.
    */
   private renderScoreLine(): void {
     const score = `${t('score')}: ${this.overlayScoreValue.toLocaleString(getLocale())}`
@@ -1231,12 +1243,12 @@ export class Hud {
     this.overlayCoinIcon.setVisible(coins > 0)
     if (coins <= 0) return
 
-    // Metin ortalanmış: simge ancak yazıldıktan SONRA ölçülen genişlikle
-    // doğru yere konabilir.
+    // The text is centred: the icon can only be placed correctly with the
+    // width measured AFTER it is written.
     this.overlayCoinIcon.setX(this.overlayScore.x + this.overlayScore.width / 2 + 18 * this.ui)
   }
 
-  /** Kazanılan yıldızlar dolu ve altın, kazanılmayanlar sönük çizilir. */
+  /** Earned stars are drawn full and golden, unearned ones dim. */
   private showStars(stars: number, visible: boolean): void {
     this.starGlyphs.forEach((glyph, i) => {
       const earned = i < stars
@@ -1247,8 +1259,8 @@ export class Hud {
         .setScale(1)
       if (!visible || !earned || this.reduced) return
 
-      // Yıldızlar sırayla "damgalanır": kaç tane kazanıldığı sayıyı okumadan
-      // önce hareketten anlaşılır.
+      // Stars are "stamped" one after another: how many were earned is
+      // understood from the motion before reading the number.
       this.scene.tweens.killTweensOf(glyph)
       glyph.setScale(0.2)
       this.scene.tweens.add({
@@ -1262,13 +1274,13 @@ export class Hud {
   }
 
   /**
-   * "Coin'i ikiye katla" reklamının sonucu.
+   * Result of the "double the coins" ad.
    *
-   * @param total Ödül verildiyse oyuncunun bu turdan aldığı YENİ toplam.
-   *   Reklam izlenmediyse `null` geç: düğme geri açılır, oyuncu tekrar
-   *   deneyebilir (hiçbir şey kaybetmez).
+   * @param total If rewarded, the player's NEW total from this run. Pass
+   *   `null` if the ad was not watched: the button reopens and the player may
+   *   try again (losing nothing).
    */
-  /** Online: the server verified the run and paid `coins` for it — now "×2" is offered. */
+  /** Online: the server verified the run and paid `coins` for it; now "x2" is offered. */
   offerDouble(coins: number): void {
     if (!this.overlay.visible || coins <= 0 || !ads().rewardedAvailable()) return
     this.overlayCoinsValue = coins
@@ -1288,24 +1300,24 @@ export class Hud {
     this.overlayCoinsValue = total
     this.renderScoreLine()
     this.doubleButton.container.setVisible(false)
-    // Reklam düğmesi kaybolunca sıra tekrar ortaya dönmeli, yoksa panelin
-    // altında boşluk kalır.
+    // When the ad button goes, the row must move back to the middle, or a gap
+    // is left at the bottom of the panel.
     if (!this.continueButton.container.visible) {
       for (const c of this.actionRow) c.setY(this.actionRowY)
     }
     this.showBanner(t('coinsDoubled'))
   }
 
-  /** Ödüllü reklamdan sonra oyuna dönerken paneli kaldırır. */
+  /** Removes the panel when going back to the game after a rewarded ad. */
   hideOverlay(): void {
     this.scene.tweens.killTweensOf(this.overlayRecord)
     this.overlayRecord.setScale(1)
     this.overlay.setVisible(false)
   }
 
-  // ------------------------------------------------------------ küçük efektler
+  // ------------------------------------------------------------ small effects
 
-  /** Tek kullanımlık genişleyen halka — HUD içi kutlamalar için. */
+  /** One-off expanding ring, for in-HUD celebrations. */
   private ring(x: number, y: number, color: number, scale: number): void {
     const ring = this.scene.add
       .image(x, y, TEX.ring)
@@ -1325,8 +1337,8 @@ export class Hud {
   }
 
   /**
-   * Bölüm kutlaması. Doku değil `Rectangle` kullanılıyor: konfeti için ayrı
-   * bir doku üretmek gereksiz, dikdörtgen zaten motorun ucuz ilkel biçimi.
+   * Level celebration. Uses `Rectangle`, not a texture: generating a separate
+   * texture for confetti is unnecessary, a rectangle is the engine's cheap primitive.
    */
   private confetti(count: number): void {
     const ui = this.ui
