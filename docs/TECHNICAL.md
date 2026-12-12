@@ -308,7 +308,9 @@ only draws. The server runs the same file to check every run.
   Telemetry (`MTRC`): aim samples every 6 ticks while the pointer moves,
   pause time.
 - **Server** (`server/replay/`): `ReplayPool` runs `replay()` in
-  `worker_threads` (bundled as `replayWorker.mjs`), 2 s timeout;
+  `worker_threads` (bundled as `replayWorker.mjs`), 2 s timeout (a job
+  may set `timeoutMs`: deferred runs get 30 s in the once-a-minute
+  background pass `app.verifyDeferred()`, see docs/SECURITY.md §2);
   `verify.ts → judge()` turns the outcome into paid / rejected and flags;
   `heuristics.ts` scores automation; `runParams.ts` builds a campaign
   run's `SimParams` from the account (lives, carried score, assist from
@@ -512,3 +514,24 @@ continue is on offer — otherwise a revived level would be recorded twice.
 - A GameDistribution provider implementing the `AdProvider` interface
 - Multi-level progression, so the interstitial sits at a real level boundary
   rather than at "play again"
+
+## Accounts, sessions and days (online)
+
+- Sessions slide: 180 days after the LAST use (`lookupSession` renews at most
+  once a day and re-sends the cookie; `POST /api/session` renews a valid one).
+- Client (`src/net/server.ts`, `ensureSession`): a 401 on a device that holds
+  an account's progress marks it lost (`sessionLost()`, `onSessionLost`);
+  `main.ts` opens the Account screen (outside a level), which offers log in
+  again or `startFresh(true)`. Without progress a new guest is made silently;
+  a device that never had an account sends its offline progress for adoption
+  (`adoptionOf`, bounded; docs/SECURITY.md §3c). A refused creation is not
+  retried before its `Retry-After`.
+- Account creation budget: `TokenBuckets` per address and per /24 (/48).
+- Days: the profile carries `serverNow`; online, `src/missions.ts` counts days
+  in UTC by the server clock (`followServerDay`, `msUntilNextDay`), and the
+  Missions screen shows the countdown to the next day. Offline builds keep
+  local midnight.
+- Ad double: `net.doubleLastRun()` only sends for the run just finished and
+  accepted (cleared on `openRun`); the server only doubles the latest run.
+- Purchases send a `requestId`; `net.openChest` shares one request between
+  double taps.
