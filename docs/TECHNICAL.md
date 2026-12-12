@@ -387,6 +387,49 @@ very run.
 - **Privacy**: nothing personal in a clip or a moment beyond the display
   name the player chose (guests: none); file names are `marble-l12-combo.mp4`.
 
+### Live-ops events and regional worlds
+
+- `src/core/events.ts` is the calendar, pure and shared with the server:
+  festivals (Ramadan evenings, Novruz, Kurban Bayram, 8 November Victory
+  Day, New Year) plus a weekend fair on every Saturday and Sunday that is
+  not inside a festival. Days turn at midnight UTC+3 (Istanbul, Baku,
+  Moscow). Lunar dates are a table (2027–2030), not a computation. An id
+  (`novruz-2027`, `weekend-2026-12-12`) rebuilds the whole event, so the
+  server keeps no event table.
+- Each event plays in a regional world (`src/game/scenery/regional.ts`:
+  Istanbul, Baku, a Russian winter city; three moods each, living effects
+  `ferry`, `troika`, `flame`, `seagulls`, `fireworks`) with its own music
+  (`levelMusic.ts` world styles: makam on ney/oud over doum-tek, mugham on
+  tar/kamancha over nagara, folk on balalaika/bells; quarter tones are
+  fractional MIDI). Landmarks are background only: no religious symbol is
+  ever a target, a marble or a reward.
+- Stages are campaign levels with campaign rules (`eventParams`), opened in
+  order. A cleared stage pays stars + 1 tokens (doubled on festival
+  weekends); tokens fill a tier track of coins and, for festivals, an
+  event-only marble set (`EVENT_ITEMS`, never sold). Nothing is random.
+- Server: `POST /api/runs {mode: 'event', eventId, stage}` (only while the
+  event runs by the server's clock, only unlocked stages), the replay pays
+  the tokens, `GET /api/events` (server time + progress), `POST
+  /api/events/:id/claim/:tier` (idempotent: a repeat answers what was paid;
+  claims stay open three days after the end). Offline builds keep the same
+  progress on the device (`src/liveEvents.ts`, `ms.events`).
+- Client: `EventScene` (`event`) is the lobby, `eventBanner.ts` the menu
+  banner with the countdown and a dot when a tier waits.
+
+### Platforms
+
+`src/platform/` puts every portal behind one interface (`Platform`):
+ads (an `AdProvider` handed to `src/ads`), loading and gameplay events,
+language, server clock, cloud save, share and login. Back-ends: web,
+Yandex Games, CrazyGames v3, Poki, Telegram Mini App. `buildPlatform()`
+compares `import.meta.env.VITE_TARGET` against constants, so each build
+carries only its own portal's code (tested in `test/buildTargets.test.ts`).
+Ad cadence is one pure class, `AdPolicy`: never after a loss, never two
+levels in a row, none in the first levels, a time gap and a session cap,
+rewarded only on the player's tap, no ads in ranked runs. Poki builds run
+on one currency: gem prices become coin prices and gem payouts arrive as
+coins. Submission details: `docs/PUBLISHING.md`.
+
 ## Balance and tuning
 
 Every tunable number lives in `src/core/balance.ts` — ball spacing, speeds,
@@ -453,7 +496,8 @@ our iframe rather than inside our canvas.
 - **Interstitial** — only after a level is *cleared*, on the way to the next
   one. Never after a loss: a forced ad on top of losing is what makes people
   close the tab. Not in the first two levels, at least three minutes apart, at
-  most four per session (`src/ads/gate.ts`).
+  most four per session, never two levels in a row, never in a ranked run
+  (`src/platform/adPolicy.ts`).
 
 Statistics are written once per level, and the write is deferred while a
 continue is on offer — otherwise a revived level would be recorded twice.
