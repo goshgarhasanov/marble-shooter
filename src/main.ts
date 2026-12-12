@@ -1,3 +1,17 @@
+/**
+ * Browser entry point (index.html loads this).
+ *
+ * Boot order matters: fonts start loading -> the platform SDK is built for
+ * the build target (src/platform, VITE_TARGET) -> the cloud save is pulled
+ * BEFORE anything reads the profile -> settings, ads, locale, server clock,
+ * single-currency mode -> `net.boot()` (online builds only) -> fonts
+ * (bounded at 2.5 s) -> the Phaser game with every scene registered here.
+ *
+ * Architecture: src/core (pure rules + deterministic sim) -> src/game
+ * (Phaser scenes that draw it) -> src/net (online API client) -> server/
+ * (replays runs and pays rewards). To add a scene, import it here and add
+ * it to the `scene` list (and to SYNCED_SCENES if it shows server data).
+ */
 import Phaser from 'phaser'
 import '@fontsource/cinzel-decorative/latin-700.css'
 import '@fontsource/cinzel-decorative/latin-900.css'
@@ -62,9 +76,9 @@ async function boot(): Promise<void> {
     parent: 'game',
     backgroundColor: '#070a12',
     scale: {
-      // RESIZE: tuval her zaman pencereyi doldurur. Sabit tasarımı ortalayan
-      // FIT modu telefonda oyunu kenarları siyah bantlı, küçücük bırakıyordu.
-      // Sahneler yerleşimi gerçek ekran boyutundan türetiyor (game/layout.ts).
+      // RESIZE: the canvas always fills the window. The FIT mode, which centres
+      // a fixed design, left the game tiny and letterboxed on phones.
+      // Scenes derive their layout from the real screen size (game/layout.ts).
       //
       // The canvas is sized in device pixels and shown at CSS size via
       // `zoom`, so it stays sharp on HiDPI/4K screens (see game/dpr.ts).
@@ -79,11 +93,11 @@ async function boot(): Promise<void> {
     // Mipmaps only apply to power-of-two textures (marble atlases, glow), so
     // scaled-down marbles stay smooth instead of shimmering.
     render: { antialias: true, pixelArt: false, roundPixels: false, mipmapFilter: 'LINEAR_MIPMAP_LINEAR' },
-    // Kullanıcı adı ekranı gerçek bir <input> kullanıyor: mobilde sistem
-    // klavyesi, kopyala-yapıştır ve dil desteği ancak böyle çalışır.
+    // The name screen uses a real <input>: only then do the mobile system
+    // keyboard, copy-paste and IME input work.
     dom: { createContainer: true },
-    // Tüm ses WebAudio ile kendimiz sentezleniyor (src/audio/).
-    // Phaser'ın kendi ses sistemi ikinci bir AudioContext açmasın.
+    // All audio is synthesised by us with WebAudio (src/audio/).
+    // Keep Phaser's own sound system from opening a second AudioContext.
     audio: { noAudio: true },
     input: { activePointers: 2 },
     scene: [
@@ -147,21 +161,21 @@ async function boot(): Promise<void> {
   window.addEventListener('resize', fit)
   window.addEventListener('orientationchange', fit)
 
-  // Portal SDK'ları için: yükleme bitti, ama oynanış HENÜZ başlamadı.
-  // Oynanış olayı oyuncunun ilk atışında GameScene'den gidiyor — açılışta
-  // göndermek Poki'nin olay sözleşmesini ihlal ediyordu.
+  // For portal SDKs: loading is done, but gameplay has NOT started yet.
+  // The gameplay event is sent from GameScene on the player's first shot;
+  // sending it at boot violated Poki's event contract.
   plat.loadingFinished()
 
-  // Açılış göstergesi ancak motor ilk kareyi çizdikten sonra kalkmalı; hemen
-  // kaldırmak bir anlık siyah ekran gösteriyordu.
+  // The boot indicator may only go once the engine has drawn its first
+  // frame; removing it right away flashed a black screen.
   game.events.once(Phaser.Core.Events.READY, () => {
     requestAnimationFrame(() => requestAnimationFrame(hideBootScreen))
   })
 
   registerServiceWorker(game)
 
-  // Sadece geliştirmede: konsoldan ve otomatik testlerden sahneye erişim.
-  // Üretim derlemesinde bu blok tamamen silinir.
+  // Development only: scene access from the console and automated tests
+  // (scripts/smoke.ts). This block is removed entirely from production builds.
   if (import.meta.env.DEV || import.meta.env.VITE_EXPOSE_GAME === '1') {
     ;(window as unknown as { __game: Phaser.Game }).__game = game
   }
@@ -178,10 +192,10 @@ function hideBootScreen(): void {
 }
 
 /**
- * Çevrimdışı oynanabilirlik ve "ana ekrana ekle" için service worker.
+ * Service worker for offline play and "add to home screen" (public/sw.js).
  *
- * Sadece KENDİ barındırdığımız üretim sürümünde kaydediliyor: portal
- * iframe'inde service worker istenmez, geliştirmede de önbellek yanıltır.
+ * Registered ONLY in the production build we host ourselves: a portal
+ * iframe does not want a service worker, and in development the cache misleads.
  */
 function registerServiceWorker(game: Phaser.Game): void {
   const target = import.meta.env.VITE_TARGET ?? 'none'
@@ -189,9 +203,9 @@ function registerServiceWorker(game: Phaser.Game): void {
 
   afterLoad(() => {
     try {
-      // Sandbox'lı iframe'de (itch.io oyunları böyle çalışır) bu özelliğe
-      // ERİŞMEK bile SecurityError fırlatıyor — `in` kontrolü yetmiyor,
-      // okuma denemesinin kendisi try içinde olmalı.
+      // In a sandboxed iframe (that is how itch.io runs games) even
+      // ACCESSING this property throws SecurityError. An `in` check is not
+      // enough; the read itself has to sit inside the try.
       const sw = navigator.serviceWorker
       if (!sw) return
 
@@ -201,20 +215,20 @@ function registerServiceWorker(game: Phaser.Game): void {
         .register(new URL('sw.js', window.location.href))
         .then((reg) => watchForUpdate(reg))
         .catch(() => {
-          // Kayıt başarısızsa oyun aynen çalışır, sadece çevrimdışı desteği olmaz.
+          // If registration fails the game works as before, just without offline support.
         })
     } catch {
-      // Service worker bu bağlamda yasak. Oyun için bir kaybı yok.
+      // Service workers are forbidden in this context. Nothing lost for the game.
     }
   })
 }
 
 /**
- * Yeni sürüm hazır olduğunda devralmasını söyler.
+ * Tells a new version to take over once it is ready.
  *
- * `controller` kontrolü ŞART: ilk kurulumda da 'installed' durumu geliyor ama
- * orada devralacak eski bir sürüm yok — kontrol olmadan oyun ilk açılışta
- * kendini yeniliyordu.
+ * The `controller` check is REQUIRED: 'installed' also fires on the first
+ * install, where there is no old version to replace. Without the check the
+ * game reloaded itself on its first launch.
  */
 function watchForUpdate(reg: ServiceWorkerRegistration): void {
   reg.addEventListener('updatefound', () => {
@@ -230,12 +244,12 @@ function watchForUpdate(reg: ServiceWorkerRegistration): void {
 }
 
 /**
- * Güncellemeyi oyunun ORTASINDA uygulamaz.
+ * Does not apply an update in the MIDDLE of a game.
  *
- * `controllerchange` anında `location.reload()` çağırmak, oyuncunun o anki
- * turunu çalar — üstelik güncelleme çoğu zaman oyuncunun umursamadığı küçük
- * bir değişikliktir. Oyun sahnesi kapanana kadar bekliyoruz; menüye dönen
- * oyuncu için yenileme görünmez.
+ * Calling `location.reload()` on `controllerchange` steals the player's
+ * current run, and the update is usually a small change they do not care
+ * about. We wait until the game scene closes; for a player going back to
+ * the menu the reload is invisible.
  */
 function reloadWhenSafe(game: Phaser.Game): void {
   const inGame = (): boolean => game.scene.isActive('game') || game.scene.isPaused('game')

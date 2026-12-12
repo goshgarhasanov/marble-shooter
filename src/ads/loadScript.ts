@@ -1,9 +1,9 @@
 /**
- * Portal SDK'sını sayfaya ekler.
+ * Adds a portal SDK script to the page.
  *
- * SDK'lar paketin içine gömülmüyor, portalın kendi alan adından çekiliyor —
- * her ikisi de bunu şart koşuyor (sürüm güncellemelerini kendileri yapıyor).
- * "Dış istek yok" kuralının istisnası da tam olarak bu: portalın kendi SDK'sı.
+ * SDKs are not bundled but fetched from the portal's own domain: both
+ * portals require it (they ship SDK updates themselves). This is exactly
+ * the exception to the "no external requests" rule: the portal's own SDK.
  */
 export function loadScript(src: string, timeoutMs = 8000): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -11,8 +11,8 @@ export function loadScript(src: string, timeoutMs = 8000): Promise<void> {
     el.src = src
     el.async = true
 
-    // Zaman aşımı şart: reklam engelleyici script'i sessizce yutunca ne load
-    // ne error olayı geliyor ve oyun açılışta sonsuza kadar bekliyordu.
+    // The timeout is required: when an ad blocker silently swallows the
+    // script, neither load nor error fires and boot waited forever.
     const timer = window.setTimeout(() => {
       cleanup()
       reject(new Error(`SDK zaman aşımı: ${src}`))
