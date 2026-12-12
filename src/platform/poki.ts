@@ -20,10 +20,10 @@ export class PokiPlatform extends WebPlatform {
   override async init(): Promise<void> {
     await this.ads.init()
   }
-  override async share(url: string, text: string): Promise<boolean> {
+  /** The base class shares `linkFor(url)`: Poki's shareable URL, so the link opens on Poki. */
+  override async linkFor(url: string): Promise<string> {
     const sdk = (window as unknown as { PokiSDK?: PokiExtras }).PokiSDK
     const params = Object.fromEntries(new URL(url, location.href).searchParams)
-    const link = sdk?.shareableURL ? await sdk.shareableURL(params).catch(() => url) : url
-    return super.share(link, text)
+    return sdk?.shareableURL ? await sdk.shareableURL(params).catch(() => url) : url
   }
 }

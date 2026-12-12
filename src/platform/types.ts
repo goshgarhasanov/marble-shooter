@@ -47,6 +47,18 @@ export interface Platform {
   cloudSave(data: Record<string, string>): Promise<boolean>
   /** Share a link (native sheet, portal share, or copy). True if something happened. */
   share(url: string, text: string): Promise<boolean>
+  /**
+   * The link a friend should open for `url` (its query: `?duel=`, `?tomb`):
+   * on a portal the portal's own page (Poki shareable URL, CrazyGames
+   * invite link), else `url` itself.
+   */
+  linkFor(url: string): Promise<string>
+  /**
+   * Share a file (a highlight clip) with its link through the system share
+   * sheet. 'unsupported' when the platform cannot take files: the caller
+   * saves the file and shares the link with `share`.
+   */
+  shareFile(file: File, url: string, text: string): Promise<'shared' | 'cancelled' | 'unsupported'>
   /** Portal sign-in prompt; false when none or declined. */
   login(): Promise<boolean>
 }

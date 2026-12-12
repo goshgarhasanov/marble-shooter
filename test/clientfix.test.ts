@@ -221,3 +221,29 @@ test('stale level/size textures are dropped, live and shared ones kept', async (
   const stale = staleKeys(all, inUse, new Set(['cursor_frog_ff8800']))
   assert.deepEqual(stale.sort(), ['eg_sky_1280x800', 'frog_ff8800', 'frog_ff8800_rig', 'mech_card_300x200_ff0000', 'track_temple_1280x800_34_abc'].sort())
 })
+
+// ------------------------------------------------------------ clip share through the platform (known item)
+
+test('portal links keep the duel id: Poki shareable URL, CrazyGames invite link', async () => {
+  const g = globalThis as Record<string, unknown>
+  const hadLoc = 'location' in g
+  const hadWin = 'window' in g
+  if (!hadLoc) g.location = { href: 'https://game.example/', origin: 'https://game.example', pathname: '/' }
+  if (!hadWin) g.window = g
+  try {
+    const seen: Array<Record<string, string>> = []
+    g.PokiSDK = { shareableURL: async (p: Record<string, string>) => { seen.push(p); return `https://poki.com/x?${new URLSearchParams(p)}` } }
+    const { PokiPlatform } = await import('../src/platform/poki')
+    assert.equal(await new PokiPlatform().linkFor('https://game.example/?duel=abc'), 'https://poki.com/x?duel=abc')
+    assert.deepEqual(seen[0], { duel: 'abc' })
+    const { WebPlatform } = await import('../src/platform/web')
+    assert.equal(await new WebPlatform().linkFor('https://game.example/?tomb'), 'https://game.example/?tomb')
+    // No file sharing available (node): the caller saves the file instead.
+    const file = { name: 'clip.webm' } as unknown as File
+    assert.equal(await new WebPlatform().shareFile(file, 'u', 't'), 'unsupported')
+  } finally {
+    delete g.PokiSDK
+    if (!hadLoc) delete g.location
+    if (!hadWin) delete g.window
+  }
+})

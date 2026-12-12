@@ -34,7 +34,22 @@ export class WebPlatform implements Platform {
     return false
   }
   async share(url: string, text: string): Promise<boolean> {
-    return webShare(url, text)
+    return webShare(await this.linkFor(url), text)
+  }
+  async linkFor(url: string): Promise<string> {
+    return url
+  }
+  async shareFile(file: File, url: string, text: string): Promise<'shared' | 'cancelled' | 'unsupported'> {
+    try {
+      const data: ShareData = { files: [file], title: 'Marble Shooter', text: `${text} ${url}`.trim() }
+      if (typeof navigator.share !== 'function' || !navigator.canShare?.(data)) return 'unsupported'
+      await navigator.share(data)
+      return 'shared'
+    } catch (e) {
+      // AbortError: the player closed the sheet. Anything else (the gesture
+      // expired, NotAllowedError): fall back to saving the file.
+      return (e as Error)?.name === 'AbortError' ? 'cancelled' : 'unsupported'
+    }
   }
   async login(): Promise<boolean> {
     return false

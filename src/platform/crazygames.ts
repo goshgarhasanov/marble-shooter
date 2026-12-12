@@ -45,9 +45,10 @@ export class CrazyGamesPlatform extends WebPlatform {
     d.setItem(SAVE_KEY, JSON.stringify(data))
     return true
   }
-  override async share(url: string, text: string): Promise<boolean> {
-    const link = sdk()?.game?.inviteLink?.({ from: 'share' })
-    return super.share(link ?? url, text)
+  /** CrazyGames invite link, carrying the link's own params (a duel id, the tomb). */
+  override async linkFor(url: string): Promise<string> {
+    const params = Object.fromEntries(new URL(url, location.href).searchParams)
+    return sdk()?.game?.inviteLink?.({ ...params, from: 'share' }) ?? url
   }
   override async login(): Promise<boolean> {
     const u = sdk()?.user

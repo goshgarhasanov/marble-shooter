@@ -20,6 +20,7 @@ import * as net from '../../net/server'
 import { getProfile, isGuest } from '../../profile'
 import * as storage from '../../storage'
 import { copyText } from '../ProfileScene'
+import { platform } from '../../platform'
 import { renderClip, type ClipResult, type ClipStage } from './render'
 
 export const momentStore = { getItem: storage.getItem, setItem: storage.setItem }
@@ -124,19 +125,17 @@ function download(blob: Blob, name: string): void {
 
 /** Must run inside a tap (Web Share needs a fresh user gesture). */
 export async function shareClip(res: ClipResult, link: ShareLink): Promise<ShareOutcome> {
-  const text = `${tc('shareText')} ${link.url}`
-  try {
-    const file = new File([res.blob], res.fileName, { type: res.mime })
-    const data: ShareData = { files: [file], title: 'Marble Shooter', text }
-    if (typeof navigator.share === 'function' && navigator.canShare?.(data)) {
-      await navigator.share(data)
-      return 'shared'
-    }
-  } catch (e) {
-    if ((e as Error)?.name === 'AbortError') return 'cancelled'
-    // NotAllowedError (gesture expired) and friends: fall back to a download.
-  }
+  // Through the platform layer: on a portal the link is the portal's page
+  // (Poki shareable URL, CrazyGames invite), Telegram shares via its sheet.
+  const plat = platform()
+  const url = await plat.linkFor(link.url).catch(() => link.url)
+  const file = new File([res.blob], res.fileName, { type: res.mime })
+  const out = await plat.shareFile(file, url, tc('shareText')).catch(() => 'unsupported' as const)
+  if (out === 'shared') return 'shared'
+  if (out === 'cancelled') return 'cancelled'
   download(res.blob, res.fileName)
-  await copyText(link.url)
+  // The file is saved; the link goes out the platform's way (or to the clipboard).
+  const shared = await plat.share(url, tc('shareText')).catch(() => false)
+  if (!shared) await copyText(url)
   return 'saved'
 }

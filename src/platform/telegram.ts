@@ -83,6 +83,7 @@ export class TelegramPlatform extends WebPlatform {
   }
   override async share(url: string, text: string): Promise<boolean> {
     const app = tg()
+    url = await this.linkFor(url)
     if (!app?.openTelegramLink) return super.share(url, text)
     app.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`)
     return true
