@@ -194,3 +194,16 @@ test('end-screen buttons never cover the top HUD; the race bar stays out of the 
     assert.ok(right <= s.w && r.x >= 0)
   }
 })
+
+// ------------------------------------------------------------ DOM inputs on HiDPI (bugs.md HIGH-5)
+
+test('form fields map canvas pixels to CSS pixels at any DPR', async () => {
+  const { canvasToCss } = await import('../src/game/domOverlay')
+  // dpr 1: canvas = CSS size.
+  assert.deepEqual(canvasToCss({ left: 0, top: 0, width: 1280, height: 800 }, { width: 1280, height: 800 }, 640, 400), { left: 640, top: 400, k: 1 })
+  // dpr 2 (retina): a 2560-px canvas shown at 1280 CSS px — the centre stays the centre.
+  assert.deepEqual(canvasToCss({ left: 0, top: 0, width: 1280, height: 800 }, { width: 2560, height: 1600 }, 1280, 800), { left: 640, top: 400, k: 0.5 })
+  // Phone dpr 3 (RS capped at 2), with a page offset.
+  const p = canvasToCss({ left: 10, top: 20, width: 390, height: 844 }, { width: 780, height: 1688 }, 390, 844)
+  assert.deepEqual(p, { left: 205, top: 442, k: 0.5 })
+})

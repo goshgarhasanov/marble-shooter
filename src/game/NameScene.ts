@@ -7,6 +7,7 @@ import { layoutOf, onResize } from './layout'
 import { createAllTextures, frogCursorCss, TEX } from './textures'
 import { appear, fadeInScene, FONT, makeButton, panelTexture, PALETTE, transitionTo } from './ui'
 import { gildTitle, tombBackdrop } from './tombUi'
+import { overlayDom } from './domOverlay'
 
 const INPUT_ID = 'ms-name-input'
 
@@ -198,7 +199,7 @@ export class NameScene extends Phaser.Scene {
           box-shadow:0 0 0 3px rgba(245,217,10,0.18), inset 0 2px 8px rgba(0,0,0,0.6);
         " />`
 
-    const dom = this.add.dom(x, y).createFromHTML(html).setDepth(20)
+    const dom = overlayDom(this, html, x, y)
     const input = dom.getChildByID(INPUT_ID) as HTMLInputElement
 
     // Masaüstünde imleç hazır olsun; mobilde otomatik odak klavyeyi

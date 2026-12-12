@@ -8,6 +8,7 @@ import { createAllTextures, frogCursorCss } from './textures'
 import { copyText } from './ProfileScene'
 import { appear, fadeInScene, FONT, makeButton, panelTexture, PALETTE, transitionTo } from './ui'
 import { gildTitle, tombBackdrop } from './tombUi'
+import { overlayDom } from './domOverlay'
 
 const FORM_ID = 'ms-login-form'
 
@@ -300,7 +301,7 @@ export class AccountScene extends Phaser.Scene {
         <input id="${FORM_ID}-code" type="text" maxlength="16" autocomplete="off"
           autocapitalize="characters" spellcheck="false" placeholder="${t('loginCodePlaceholder')}" style="${style}" />
       </div>`
-    const dom = this.add.dom(x, y).createFromHTML(html).setDepth(20)
+    const dom = overlayDom(this, html, x, y)
     const id = dom.getChildByID(`${FORM_ID}-id`) as HTMLInputElement
     const code = dom.getChildByID(`${FORM_ID}-code`) as HTMLInputElement
     this.events.once('shutdown', () => dom.destroy())
